@@ -1,0 +1,151 @@
+package com.rtms.service;
+
+import com.rtms.config.AppProperties;
+import com.rtms.config.security.AuthUser;
+import com.rtms.config.security.JwtService;
+import com.rtms.config.security.TokenBlacklist;
+import com.rtms.dto.request.ChangePasswordRequest;
+import com.rtms.dto.request.LoginRequest;
+import com.rtms.dto.response.LoginResponse;
+import com.rtms.dto.response.UserInfo;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.RoleCode;
+import com.rtms.exception.ApiException;
+import com.rtms.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.Locale;
+
+@Service
+@RequiredArgsConstructor
+public class AuthService {
+
+    /** Same message for wrong email and wrong password (SRS BR: do not reveal which one). */
+    public static final String MSG_BAD_CREDENTIALS = "Email hoặc mật khẩu không đúng.";
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+    private final TokenBlacklist blacklist;
+    private final AppProperties props;
+
+    /** Used to spend the same BCrypt time when the email does not exist. */
+    private String dummyHash;
+
+    private String dummyHash() {
+        if (dummyHash == null) dummyHash = passwordEncoder.encode("dummy-password-for-timing");
+        return dummyHash;
+    }
+
+    // Failed-attempt counters must be saved even though the call ends with an error.
+    @Transactional(noRollbackFor = ApiException.class)
+    public LoginResponse login(LoginRequest req) {
+        String email = req.email().trim().toLowerCase(Locale.ROOT);
+        LocalDateTime now = LocalDateTime.now();
+
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null) {
+            passwordEncoder.matches(req.password(), dummyHash());
+            throw new ApiException(HttpStatus.UNAUTHORIZED, MSG_BAD_CREDENTIALS);
+        }
+
+        if (user.isLocked(now)) {
+            throw lockedError(user, now);
+        }
+
+        if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {
+            registerFailure(user, now);
+            if (user.isLocked(now)) throw lockedError(user, now);
+            throw new ApiException(HttpStatus.UNAUTHORIZED, MSG_BAD_CREDENTIALS);
+        }
+
+        // Password is correct from here on: it is safe to tell the real reason.
+        if (!user.isActive()) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "Tài khoản đã bị vô hiệu hoá. Vui lòng liên hệ Quản lý câu lạc bộ.");
+        }
+        if (user.getRole().getCode() == RoleCode.HORSE_OWNER && !user.isEmailVerified()) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "Email chưa được xác minh. Vui lòng nhập mã xác minh đã gửi tới email của bạn.");
+        }
+
+        user.setFailedLoginCount(0);
+        user.setLockedUntil(null);
+        user.setLastLoginAt(now);
+        userRepository.save(user);
+
+        return buildResponse(user);
+    }
+
+    public void logout(AuthUser principal) {
+        blacklist.revoke(principal.tokenId(), principal.tokenExpiresAt());
+    }
+
+    @Transactional(readOnly = true)
+    public UserInfo me(AuthUser principal) {
+        return UserInfo.from(loadActive(principal));
+    }
+
+    @Transactional
+    public LoginResponse changePassword(AuthUser principal, ChangePasswordRequest req) {
+        User user = loadActive(principal);
+        if (!passwordEncoder.matches(req.currentPassword(), user.getPasswordHash())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không đúng.");
+        }
+        if (!req.newPassword().equals(req.confirmPassword())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu nhập lại không khớp.");
+        }
+        if (passwordEncoder.matches(req.newPassword(), user.getPasswordHash())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải khác mật khẩu hiện tại.");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        user.setMustChangePassword(false);
+        userRepository.save(user);
+
+        // The old token still carries the "must change password" flag: discard it and issue a new one.
+        blacklist.revoke(principal.tokenId(), principal.tokenExpiresAt());
+        return buildResponse(user);
+    }
+
+    private User loadActive(AuthUser principal) {
+        User user = userRepository.findById(principal.id())
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED,
+                        "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."));
+        if (!user.isActive()) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "Tài khoản đã bị vô hiệu hoá. Vui lòng liên hệ Quản lý câu lạc bộ.");
+        }
+        return user;
+    }
+
+    private void registerFailure(User user, LocalDateTime now) {
+        int failures = user.getFailedLoginCount() + 1;
+        if (failures >= props.security().maxFailedAttempts()) {
+            user.setLockedUntil(now.plusMinutes(props.security().lockMinutes()));
+            failures = 0;
+        }
+        user.setFailedLoginCount(failures);
+        userRepository.save(user);
+    }
+
+    private ApiException lockedError(User user, LocalDateTime now) {
+        long seconds = Math.max(1, Duration.between(now, user.getLockedUntil()).toSeconds());
+        long minutes = (seconds + 59) / 60;
+        return new ApiException(HttpStatus.LOCKED,
+                "Bạn đã nhập sai quá " + props.security().maxFailedAttempts()
+                        + " lần. Vui lòng thử lại sau " + minutes + " phút.");
+    }
+
+    private LoginResponse buildResponse(User user) {
+        JwtService.IssuedToken token = jwtService.issue(user);
+        return new LoginResponse(token.value(), "Bearer", token.expiresAt(),
+                user.isMustChangePassword(), UserInfo.from(user));
+    }
+}

@@ -1,10 +1,10 @@
 package com.rtms.config;
 
-import com.rtms.user.Role;
-import com.rtms.user.RoleCode;
-import com.rtms.user.RoleRepository;
-import com.rtms.user.User;
-import com.rtms.user.UserRepository;
+import com.rtms.entity.Role;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.RoleCode;
+import com.rtms.repository.RoleRepository;
+import com.rtms.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;

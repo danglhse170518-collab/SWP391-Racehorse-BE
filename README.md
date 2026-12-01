@@ -1,36 +1,37 @@
 # RTMS Backend
 
-Spring Boot 3.4 (Java 21) + MySQL 8 + JWT.
+Racehorse Training Management System – Spring Boot 3.4 (Java 21) + MySQL 8 + JWT.
 
-## Run
+Cấu trúc thư mục, phân công module và quy ước làm việc: xem [CONTRIBUTING.md](CONTRIBUTING.md).
 
-1. Copy `application-local.yml.example` to `application-local.yml` and set your MySQL user and password
-   (or set the `DB_USERNAME` / `DB_PASSWORD` environment variables).
-   The `rtms` database is created on first start.
-2. Start: `mvn spring-boot:run` (or run `RtmsApplication` in IntelliJ).
+## Chạy
+
+1. Copy `application-local.yml.example` thành `application-local.yml`, điền user/mật khẩu MySQL
+   (hoặc đặt biến môi trường `DB_USERNAME` / `DB_PASSWORD`). Database `rtms` tự tạo khi chạy lần đầu.
+2. Chạy `RtmsApplication` trong IntelliJ (hoặc `mvn spring-boot:run`).
 3. Swagger UI: http://localhost:8080/swagger-ui.html
 
-Seeded first account (must change password at first log-in): `admin@rtms.local` / `Admin@123`
-(override with `ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+Tài khoản seed (phải đổi mật khẩu ở lần đăng nhập đầu): `admin@rtms.local` / `Admin@123`
+(đổi bằng `ADMIN_EMAIL` / `ADMIN_PASSWORD`).
 
 ## Auth API
 
-| Method | Path | Auth | Description |
+| Method | Path | Auth | Mô tả |
 |---|---|---|---|
-| POST | `/api/auth/login` | – | `{ "email", "password" }` → JWT + user info + `mustChangePassword` |
-| GET | `/api/auth/me` | Bearer | Current account |
-| POST | `/api/auth/change-password` | Bearer | `{ currentPassword, newPassword, confirmPassword }` → new JWT |
-| POST | `/api/auth/logout` | Bearer | Discards the token |
+| POST | `/api/auth/login` | – | `{ email, password }` → JWT + thông tin user + `mustChangePassword` |
+| GET | `/api/auth/me` | Bearer | Tài khoản đang đăng nhập |
+| POST | `/api/auth/change-password` | Bearer | `{ currentPassword, newPassword, confirmPassword }` → JWT mới |
+| POST | `/api/auth/logout` | Bearer | Huỷ token |
 
-Rules (SRS): same message for wrong email or password; 5 wrong tries lock the account for 5 minutes;
-inactive accounts and Horse Owners with an unverified email cannot log in; while `mustChangePassword`
-is true, only `/me`, `/change-password` and `/logout` are allowed.
+Luật (SRS): sai email hay sai mật khẩu báo cùng một câu; sai 5 lần khoá 5 phút; tài khoản bị vô hiệu hoá
+và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustChangePassword = true` chỉ gọi được
+`/me`, `/change-password`, `/logout`.
 
-## Environment variables
+## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,
 `CORS_ORIGINS`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `PORT`.
 
 ## Test
 
-`mvn test` (uses in-memory H2, no MySQL needed).
+`mvn test` (dùng H2 trong bộ nhớ, không cần MySQL).
