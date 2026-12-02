@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Hồ sơ nhập chuồng (horse_admissions, BR-53, BR-54). */
+/** Hồ sơ nhập chuồng (horse_admissions): Draft → Submitted → Returned/Scheduled → Admitted/Rejected (BR-53, BR-54). */
 @Entity
 @Table(name = "horse_admissions")
 @Getter
@@ -17,11 +17,7 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class HorseAdmission {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+public class HorseAdmission extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "horse_id", nullable = false)
@@ -44,7 +40,7 @@ public class HorseAdmission {
     @Column(name = "arrival_date")
     private LocalDate arrivalDate;
 
-    /** Quản lý đã đối chiếu giấy tờ gốc, phả hệ và quét microchip. */
+    /** Đã đối chiếu giấy tờ gốc và quét microchip khớp. */
     @Column(name = "papers_checked", nullable = false)
     @Builder.Default
     private boolean papersChecked = false;
@@ -64,7 +60,11 @@ public class HorseAdmission {
     private String decisionReason;
 
     @OneToMany(mappedBy = "admission", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("id ASC")
+    @OrderBy("id")
     @Builder.Default
     private List<AdmissionDocument> documents = new ArrayList<>();
+
+    public boolean isEditableByOwner() {
+        return status == AdmissionStatus.DRAFT || status == AdmissionStatus.RETURNED;
+    }
 }

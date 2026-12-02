@@ -1,16 +1,17 @@
 package com.rtms.repository;
 
 import com.rtms.entity.Horse;
+import com.rtms.entity.Stall;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
 
 public interface HorseRepository extends JpaRepository<Horse, Long> {
-    Optional<Horse> findByMicrochipId(String microchipId);
+    boolean existsByMicrochipId(String microchipId);
 
     boolean existsByMicrochipIdAndIdNot(String microchipId, Long id);
 
-    Optional<Horse> findFirstByExternalTrueAndRegistrationNoIgnoreCase(String registrationNo);
+    boolean existsByStall(Stall stall);
 
-    boolean existsByStall_Id(Integer stallId);
+    Optional<Horse> findFirstByExternalTrueAndRegistrationNoIgnoreCase(String registrationNo);
 }

@@ -1,0 +1,291 @@
+package com.rtms.controller;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rtms.service.EmailService;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Main-flow 01: đăng ký chủ ngựa → hồ sơ ngựa → duyệt → khám → nhận vào chuồng. */
+@SpringBootTest
+@AutoConfigureMockMvc
+class AdmissionFlowTest {
+
+    private static final AtomicInteger SEQ = new AtomicInteger();
+    private static final Pattern CODE = Pattern.compile("([0-9]{6})");
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @MockitoBean EmailService emailService;
+
+    // ------------------------------------------------------------------ helpers
+
+    private String json(Object o) throws Exception {
+        return json.writeValueAsString(o);
+    }
+
+    private JsonNode body(ResultActions r) throws Exception {
+        return json.readTree(r.andReturn().getResponse().getContentAsString());
+    }
+
+    private ResultActions call(MockHttpServletRequestBuilder req, String token, Object payload) throws Exception {
+        if (token != null) req.header("Authorization", "Bearer " + token);
+        if (payload != null) req.contentType(MediaType.APPLICATION_JSON).content(json(payload));
+        return mvc.perform(req);
+    }
+
+    private String login(String email, String password) throws Exception {
+        ResultActions r = call(post("/api/auth/login"), null, Map.of("email", email, "password", password))
+                .andExpect(status().isOk());
+        return body(r).get("accessToken").asText();
+    }
+
+    private String lastCodeSentTo(String email) {
+        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
+        verify(emailService, atLeastOnce()).send(eq(email), anyString(), bodyCaptor.capture());
+        Matcher m = CODE.matcher(bodyCaptor.getValue());
+        assertThat(m.find()).isTrue();
+        return m.group(1);
+    }
+
+    private static String uniqueChip() {
+        return String.format("9%014d", System.nanoTime() % 100_000_000_000_000L);
+    }
+
+    /** Đăng ký + xác minh + điền hồ sơ, trả về token chủ ngựa. */
+    private String verifiedOwner(boolean withProfile) throws Exception {
+        String email = "owner" + SEQ.incrementAndGet() + "@test.local";
+        call(post("/api/auth/register"), null, Map.of("fullName", "Chủ ngựa " + SEQ.get(), "email", email,
+                "phone", "0901234567", "password", "Owner@123", "confirmPassword", "Owner@123"))
+                .andExpect(status().isCreated());
+        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", lastCodeSentTo(email)))
+                .andExpect(status().isOk());
+        String token = login(email, "Owner@123");
+        if (withProfile) {
+            call(put("/api/owner/profile"), token, Map.of("address", "1 Lê Lợi, Q1, TP.HCM",
+                    "citizenId", String.format("%012d", SEQ.get())))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.complete").value(true));
+        }
+        return token;
+    }
+
+    private Map<String, Object> dossier(String name, String chip) {
+        return Map.of("name", name, "birthDate", "2021-03-15", "sex", "MALE", "color", "Nâu",
+                "microchipId", chip, "registrationNo", "VN-" + chip.substring(Math.max(0, chip.length() - 5)),
+                "sire", Map.of("name", "Thunder Bolt", "registrationNo", "EXT-001"));
+    }
+
+    private long createDossier(String token, String chip) throws Exception {
+        return body(call(post("/api/admissions"), token, dossier("Gió Bắc", chip))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))).get("id").asLong();
+    }
+
+    private void uploadPng(String token, long id) throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "giay-to.png", "image/png", new byte[]{1, 2, 3});
+        mvc.perform(multipart("/api/admissions/" + id + "/documents").file(file)
+                        .param("docType", "REGISTRATION_PAPER")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documents[0].docType").value("REGISTRATION_PAPER"));
+    }
+
+    // ------------------------------------------------------------------ tests
+
+    @Test
+    void ownerSignUpRequiresVerifiedEmail() throws Exception {
+        String email = "signup" + SEQ.incrementAndGet() + "@test.local";
+        Map<String, String> reg = Map.of("fullName", "Nguyễn Văn A", "email", email, "phone", "0912345678",
+                "password", "Owner@123", "confirmPassword", "Owner@123");
+        call(post("/api/auth/register"), null, reg).andExpect(status().isCreated());
+        call(post("/api/auth/register"), null, reg).andExpect(status().isConflict());
+
+        // Chưa xác minh thì chưa đăng nhập được
+        call(post("/api/auth/login"), null, Map.of("email", email, "password", "Owner@123"))
+                .andExpect(status().isForbidden());
+
+        // Gửi lại ngay bị chặn 60 giây
+        call(post("/api/auth/resend-code"), null, Map.of("email", email))
+                .andExpect(status().isTooManyRequests());
+
+        String code = lastCodeSentTo(email);
+        String wrong = code.equals("000000") ? "111111" : "000000";
+        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", wrong))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Mã xác minh không đúng."));
+        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", code))
+                .andExpect(status().isOk());
+
+        login(email, "Owner@123");
+    }
+
+    @Test
+    void signUpValidatesInput() throws Exception {
+        call(post("/api/auth/register"), null, Map.of("fullName", "", "email", "x", "phone", "123",
+                "password", "short", "confirmPassword", "short"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.phone").value("Số điện thoại không đúng định dạng."))
+                .andExpect(jsonPath("$.errors.password").exists());
+    }
+
+    @Test
+    void fullAdmissionFlow() throws Exception {
+        String owner = verifiedOwner(false);
+        String chip = uniqueChip();
+        long id = createDossier(owner, chip);
+
+        // Nộp khi chưa có hồ sơ cá nhân và chưa có giấy tờ
+        call(post("/api/admissions/" + id + "/submit"), owner, null).andExpect(status().isBadRequest());
+        call(put("/api/owner/profile"), owner, Map.of("address", "12 Nguyễn Huệ", "taxCode", "0312345678"))
+                .andExpect(status().isOk());
+        call(post("/api/admissions/" + id + "/submit"), owner, null)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Vui lòng tải lên ít nhất một ảnh giấy tờ của ngựa."));
+
+        uploadPng(owner, id);
+        call(post("/api/admissions/" + id + "/submit"), owner, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.horse.sire.external").value(true));
+
+        // Đã nộp thì không sửa được
+        call(put("/api/admissions/" + id), owner, dossier("Tên khác", chip)).andExpect(status().isConflict());
+
+        String manager = login("admin@rtms.local", "Admin@123");
+        // Quản lý seed phải đổi mật khẩu trước – dùng change-password để lấy token dùng được
+        JsonNode changed = body(call(post("/api/auth/change-password"), manager, Map.of(
+                "currentPassword", "Admin@123", "newPassword", "Admin@456", "confirmPassword", "Admin@456")));
+        if (changed.has("accessToken")) manager = changed.get("accessToken").asText();
+        else manager = login("admin@rtms.local", "Admin@456");
+
+        // Trả lại → chủ ngựa sửa → nộp lại
+        call(post("/api/admissions/" + id + "/return"), manager, Map.of("reason", "Ảnh giấy tờ bị mờ"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RETURNED"));
+        call(put("/api/admissions/" + id), owner, dossier("Gió Bắc 2", chip)).andExpect(status().isOk());
+        call(post("/api/admissions/" + id + "/submit"), owner, null).andExpect(status().isOk());
+
+        // Hẹn ngày đến hôm nay
+        call(post("/api/admissions/" + id + "/schedule"), manager, Map.of("arrivalDate", LocalDate.now().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SCHEDULED"));
+
+        // Microchip quét sai
+        call(post("/api/admissions/" + id + "/papers-check"), manager,
+                Map.of("scannedMicrochipId", "123456789012345", "papersMatch", true))
+                .andExpect(status().isBadRequest());
+        call(post("/api/admissions/" + id + "/papers-check"), manager,
+                Map.of("scannedMicrochipId", chip, "papersMatch", true))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.papersChecked").value(true));
+
+        // Chưa khám thì chưa nhận được
+        JsonNode stalls = body(call(get("/api/stalls/available"), manager, null).andExpect(status().isOk()));
+        int stallId = stalls.get(0).get("id").asInt();
+        String stallCode = stalls.get(0).get("code").asText();
+        call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
+                .andExpect(status().isBadRequest());
+
+        String vet = login("vet@rtms.local", "Demo@123");
+        call(get("/api/admissions/exam-queue"), vet, null).andExpect(status().isOk());
+        call(post("/api/admissions/" + id + "/exam"), vet, Map.of("diagnosis", "Khoẻ mạnh",
+                "healthStatus", "ELIGIBLE", "fitForTraining", true, "weightKg", 480.5, "examFee", 500000))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exam.healthStatus").value("ELIGIBLE"));
+
+        call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ADMITTED"))
+                .andExpect(jsonPath("$.horse.lifeStatus").value("ACTIVE"))
+                .andExpect(jsonPath("$.horse.stallCode").value(stallCode))
+                .andExpect(jsonPath("$.horse.admittedAt").value(LocalDate.now().toString()));
+
+        // Ô chuồng đã có ngựa không còn trong danh sách trống
+        JsonNode after = body(call(get("/api/stalls/available"), manager, null));
+        after.forEach(s -> assertThat(s.get("id").asInt()).isNotEqualTo(stallId));
+
+        // Chủ ngựa nhận được thông báo
+        JsonNode unread = body(call(get("/api/notifications/unread-count"), owner, null));
+        assertThat(unread.get("count").asLong()).isGreaterThanOrEqualTo(3);
+    }
+
+    @Test
+    void ownersSeeOnlyTheirOwnDossiersAndCannotUseManagerApis() throws Exception {
+        String ownerA = verifiedOwner(true);
+        String ownerB = verifiedOwner(true);
+        long id = createDossier(ownerA, uniqueChip());
+
+        call(get("/api/admissions/" + id), ownerB, null).andExpect(status().isNotFound());
+        call(put("/api/admissions/" + id), ownerB, dossier("X", uniqueChip())).andExpect(status().isNotFound());
+        call(get("/api/admissions"), ownerA, null).andExpect(status().isForbidden());
+        call(post("/api/admissions/" + id + "/schedule"), ownerA, Map.of("arrivalDate", LocalDate.now().toString()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void horseRules() throws Exception {
+        String owner = verifiedOwner(true);
+        String chip = uniqueChip();
+        long id = createDossier(owner, chip);
+        JsonNode created = body(call(get("/api/admissions/" + id), owner, null));
+        long horseId = created.get("horse").get("id").asLong();
+        assertThat(created.get("horse").get("code").asText()).matches("HR-[0-9]{4,}");
+
+        // Trùng microchip
+        call(post("/api/admissions"), owner, dossier("Trùng chip", chip)).andExpect(status().isConflict());
+
+        // Mẹ phải là ngựa cái: chọn ngựa đực đã có làm mẹ
+        Map<String, Object> badDam = new java.util.HashMap<>(dossier("Con", uniqueChip()));
+        badDam.put("dam", Map.of("horseId", horseId));
+        call(post("/api/admissions"), owner, badDam)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Ngựa mẹ phải là ngựa cái."));
+
+        // Ngựa không thể là bố của chính nó
+        Map<String, Object> self = new java.util.HashMap<>(dossier("Gió Bắc", chip));
+        self.put("sire", Map.of("horseId", horseId));
+        call(put("/api/admissions/" + id), owner, self)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Ngựa không thể là tổ tiên của chính nó."));
+
+        // Ngày sinh tương lai, microchip sai định dạng
+        Map<String, Object> bad = new java.util.HashMap<>(dossier("X", "12345"));
+        bad.put("birthDate", LocalDate.now().plusDays(1).toString());
+        call(post("/api/admissions"), owner, bad)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.microchipId").exists())
+                .andExpect(jsonPath("$.errors.birthDate").exists());
+
+        // File không phải PDF/JPG/PNG
+        MockMultipartFile txt = new MockMultipartFile("file", "note.txt", "text/plain", new byte[]{1});
+        mvc.perform(multipart("/api/admissions/" + id + "/documents").file(txt)
+                        .header("Authorization", "Bearer " + owner))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Chỉ nhận file PDF, JPG hoặc PNG."));
+    }
+}

@@ -1,9 +1,16 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.AdmissionExamRequest;
+import com.rtms.dto.request.AdmitRequest;
 import com.rtms.dto.request.DossierRequest;
+import com.rtms.dto.request.PapersCheckRequest;
+import com.rtms.dto.request.ReasonRequest;
+import com.rtms.dto.request.ScheduleArrivalRequest;
 import com.rtms.dto.response.AdmissionResponse;
+import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
+import com.rtms.response.PageResponse;
 import com.rtms.service.AdmissionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -24,8 +31,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-/** Main-flow 01 – phía chủ ngựa: tạo, sửa, tải giấy tờ, nộp hồ sơ. Người làm: BE2. */
-@Tag(name = "Flow 01 – Hồ sơ nhập chuồng (chủ ngựa)")
+/** Main-flow 01: hồ sơ nhập chuồng ngựa. */
+@Tag(name = "Hồ sơ nhập chuồng (Flow 01)")
 @SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/api/admissions")
@@ -103,5 +110,74 @@ public class AdmissionController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
                         .filename(f.fileName(), StandardCharsets.UTF_8).build().toString())
                 .body(f.resource());
+    }
+
+    // ---------------------------------------------------------------- Quản lý câu lạc bộ
+
+    @Operation(summary = "[Quản lý] Hàng chờ duyệt (mặc định: Đã nộp + Đã hẹn ngày đến)")
+    @GetMapping
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public PageResponse<AdmissionResponse> queue(@RequestParam(required = false) List<AdmissionStatus> status,
+                                                 @RequestParam(defaultValue = "0") int page,
+                                                 @RequestParam(defaultValue = "20") int size) {
+        return admissionService.queue(status, page, size);
+    }
+
+    @Operation(summary = "[Quản lý] Trả hồ sơ cho chủ ngựa bổ sung, kèm lý do")
+    @PostMapping("/{id}/return")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse returnDossier(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                           @Valid @RequestBody ReasonRequest request) {
+        return admissionService.returnDossier(me, id, request.reason());
+    }
+
+    @Operation(summary = "[Quản lý] Hẹn ngày ngựa đến")
+    @PostMapping("/{id}/schedule")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse schedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                      @Valid @RequestBody ScheduleArrivalRequest request) {
+        return admissionService.scheduleArrival(me, id, request.arrivalDate());
+    }
+
+    @Operation(summary = "[Quản lý] Ghi kết quả đối chiếu giấy tờ gốc và quét microchip")
+    @PostMapping("/{id}/papers-check")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse papersCheck(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                         @Valid @RequestBody PapersCheckRequest request) {
+        return admissionService.checkPapers(me, id, request);
+    }
+
+    @Operation(summary = "[Quản lý] Nhận ngựa và xếp ô chuồng")
+    @PostMapping("/{id}/admit")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse admit(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                   @Valid @RequestBody AdmitRequest request) {
+        return admissionService.admit(me, id, request.stallId());
+    }
+
+    @Operation(summary = "[Quản lý] Từ chối hồ sơ, kèm lý do")
+    @PostMapping("/{id}/reject")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse reject(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                    @Valid @RequestBody ReasonRequest request) {
+        return admissionService.reject(me, id, request.reason());
+    }
+
+    // ---------------------------------------------------------------- Bác sĩ thú y
+
+    @Operation(summary = "[Bác sĩ thú y] Danh sách ngựa đã hẹn ngày đến, chờ khám nhập chuồng")
+    @GetMapping("/exam-queue")
+    @PreAuthorize("hasRole('VETERINARIAN')")
+    public PageResponse<AdmissionResponse> examQueue(@RequestParam(defaultValue = "0") int page,
+                                                     @RequestParam(defaultValue = "20") int size) {
+        return admissionService.examQueue(page, size);
+    }
+
+    @Operation(summary = "[Bác sĩ thú y] Ghi kết quả khám nhập chuồng")
+    @PostMapping("/{id}/exam")
+    @PreAuthorize("hasRole('VETERINARIAN')")
+    public AdmissionResponse exam(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                  @Valid @RequestBody AdmissionExamRequest request) {
+        return admissionService.recordExam(me, id, request);
     }
 }

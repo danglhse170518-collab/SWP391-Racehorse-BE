@@ -5,7 +5,7 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 
-/** Nhật ký thao tác quan trọng, chỉ thêm, không sửa (audit_logs, BR-33). */
+/** Nhật ký thao tác quan trọng, chỉ ghi thêm (audit_logs, BR-33). */
 @Entity
 @Table(name = "audit_logs")
 @Getter
@@ -18,27 +18,22 @@ public class AuditLog {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
     private User user;
 
-    @Column(nullable = false, length = 50, updatable = false)
+    @Column(nullable = false, length = 50)
     private String action;
 
-    @Column(length = 50, updatable = false)
+    @Column(nullable = false, length = 50)
     private String entity;
 
-    @Column(name = "entity_id", updatable = false)
+    @Column(name = "entity_id")
     private Long entityId;
 
-    @Column(columnDefinition = "TEXT", updatable = false)
+    @Column(columnDefinition = "TEXT")
     private String details;
 
-    @Column(name = "created_at", updatable = false)
+    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
-
-    @PrePersist
-    void onCreate() {
-        if (createdAt == null) createdAt = LocalDateTime.now();
-    }
 }

@@ -3,7 +3,7 @@ package com.rtms.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
-/** Ô chuồng (stalls): thuộc một khu, có một người chăm ngựa phụ trách, chứa tối đa một ngựa (BR-11). */
+/** Ô chuồng (stalls): thuộc một khu, có một người chăm ngựa, chứa tối đa một ngựa (BR-11). */
 @Entity
 @Table(name = "stalls")
 @Getter

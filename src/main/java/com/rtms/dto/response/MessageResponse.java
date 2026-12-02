@@ -1,3 +1,5 @@
 package com.rtms.dto.response;
 
-public record MessageResponse(String message) {}
+/** Phản hồi chỉ có một câu thông báo cho người dùng. */
+public record MessageResponse(String message) {
+}

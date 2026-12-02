@@ -1,6 +1,6 @@
 package com.rtms.entity.enums;
 
-/** Vòng đời của ngựa (bảng horses, ck_horses_3). */
+/** Trạng thái vòng đời của ngựa. EXTERNAL là ngựa bố/mẹ ngoài câu lạc bộ (BR-07). */
 public enum LifeStatus {
-    PENDING_ADMISSION, ACTIVE, RETIRED, SOLD, WITHDRAWN, DECEASED, EXTERNAL
+    PENDING_ADMISSION, ACTIVE, RETIRED, SOLD, EXTERNAL
 }

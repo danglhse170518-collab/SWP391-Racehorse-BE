@@ -7,13 +7,15 @@ import org.springframework.data.jpa.repository.Query;
 import java.util.List;
 
 public interface StallRepository extends JpaRepository<Stall, Integer> {
-    boolean existsByCode(String code);
 
-    /** Ô chuồng đang dùng, không thuộc kho thuốc và chưa có ngựa (BR-11). */
+    /** Ô chuồng đang hoạt động, chưa có ngựa nào ở. */
     @Query("""
-            select s from Stall s join fetch s.area a left join fetch s.groom
-            where s.active = true and a.medicineStore = false
+            select s from Stall s join fetch s.area left join fetch s.groom
+            where s.active = true and s.area.medicineStore = false
               and not exists (select h.id from Horse h where h.stall = s)
-            order by s.code""")
+            order by s.area.name, s.code
+            """)
     List<Stall> findAvailable();
+
+    boolean existsByCode(String code);
 }

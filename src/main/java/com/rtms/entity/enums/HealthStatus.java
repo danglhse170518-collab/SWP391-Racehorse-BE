@@ -1,16 +1,6 @@
 package com.rtms.entity.enums;
 
-/** Tình trạng sức khoẻ (BR-09). */
+/** Tình trạng sức khoẻ (BR-09). Bác sĩ thú y đặt lần đầu khi khám nhập chuồng. */
 public enum HealthStatus {
-    ELIGIBLE("Đủ điều kiện"), MONITORING("Theo dõi"), INJURED("Chấn thương"), QUARANTINE("Cách ly");
-
-    private final String label;
-
-    HealthStatus(String label) {
-        this.label = label;
-    }
-
-    public String label() {
-        return label;
-    }
+    ELIGIBLE, MONITORING, INJURED, QUARANTINE
 }

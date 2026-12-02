@@ -5,7 +5,7 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 
-/** Thông báo trong ứng dụng (notifications, BR-32). */
+/** Thông báo trong ứng dụng (notifications). */
 @Entity
 @Table(name = "notifications")
 @Getter
@@ -26,9 +26,10 @@ public class Notification {
     @Column(nullable = false, length = 200)
     private String title;
 
-    @Column(nullable = false, length = 1000)
+    @Column(length = 1000)
     private String content;
 
+    /** Đường dẫn trang frontend liên quan, ví dụ /owner/dossiers/5 */
     @Column(length = 300)
     private String link;
 
@@ -36,11 +37,6 @@ public class Notification {
     @Builder.Default
     private boolean read = false;
 
-    @Column(name = "created_at", updatable = false)
+    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
-
-    @PrePersist
-    void onCreate() {
-        if (createdAt == null) createdAt = LocalDateTime.now();
-    }
 }

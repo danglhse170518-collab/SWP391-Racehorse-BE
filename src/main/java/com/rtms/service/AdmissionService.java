@@ -1,101 +1,351 @@
 package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.AdmissionExamRequest;
 import com.rtms.dto.request.DossierRequest;
+import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.response.AdmissionResponse;
+import com.rtms.entity.AdmissionDocument;
+import com.rtms.entity.Horse;
 import com.rtms.entity.HorseAdmission;
+import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.Stall;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
+import com.rtms.entity.enums.LifeStatus;
+import com.rtms.entity.enums.RoleCode;
 import com.rtms.exception.ApiException;
-import com.rtms.repository.AdmissionDocumentRepository;
 import com.rtms.repository.HorseAdmissionRepository;
+import com.rtms.repository.MedicalRecordRepository;
 import com.rtms.repository.UserRepository;
+import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Flow 01 – phía chủ ngựa: hồ sơ nhập chuồng (horse_admissions). Người làm: BE2.
- * Trạng thái: DRAFT → SUBMITTED → (RETURNED → SUBMITTED) → SCHEDULED → ADMITTED / REJECTED.
- * Phần quản lý và bác sĩ thú y nằm ở AdmissionReviewService (BE3).
+ * Main-flow 01: hồ sơ nhập chuồng (UC Submit horse dossier, Review dossier and admit horse,
+ * Record admission examination; BR-53, BR-54, BR-55).
  */
 @Service
 @RequiredArgsConstructor
 public class AdmissionService {
 
+    private static final DateTimeFormatter VN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final int MAX_DOCUMENTS = 10;
+
     private final HorseAdmissionRepository admissionRepository;
-    private final AdmissionDocumentRepository documentRepository;
+    private final MedicalRecordRepository medicalRecordRepository;
     private final UserRepository userRepository;
     private final HorseService horseService;
+    private final StallService stallService;
     private final OwnerProfileService ownerProfileService;
-    private final FileStorageService fileStorageService;
+    private final FileStorageService fileStorage;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
 
-    /** TODO BE2: horseService.createPending + tạo HorseAdmission DRAFT của chủ ngựa đang đăng nhập. */
+    // ------------------------------------------------------------------ Chủ ngựa
+
     @Transactional
     public AdmissionResponse createDossier(AuthUser me, DossierRequest req) {
-        throw ApiException.todo("BE2", "Tạo hồ sơ ngựa");
+        User owner = user(me);
+        Horse horse = horseService.createPending(owner, req);
+        HorseAdmission admission = admissionRepository.save(HorseAdmission.builder()
+                .horse(horse).status(AdmissionStatus.DRAFT).build());
+        auditLogService.log(owner, "HORSE_CREATE", "horses", horse.getId(),
+                "Tạo hồ sơ ngựa " + horse.getCode() + " - " + horse.getName());
+        return AdmissionResponse.from(admission);
     }
 
-    /** TODO BE2: chỉ chủ của hồ sơ; chỉ khi DRAFT / RETURNED → "Chỉ sửa được hồ sơ ở trạng thái Nháp hoặc Bị trả lại." */
     @Transactional
     public AdmissionResponse updateDossier(AuthUser me, Long id, DossierRequest req) {
-        throw ApiException.todo("BE2", "Sửa hồ sơ ngựa");
+        HorseAdmission a = ownedEditable(me, id);
+        horseService.updatePending(a.getHorse(), req);
+        return AdmissionResponse.from(a);
     }
 
-    /** TODO BE2: chỉ khi DRAFT / RETURNED, tối đa số file mỗi hồ sơ, lưu qua fileStorageService. */
     @Transactional
     public AdmissionResponse uploadDocument(AuthUser me, Long id, DocumentType type, MultipartFile file) {
-        throw ApiException.todo("BE2", "Tải giấy tờ");
+        HorseAdmission a = ownedEditable(me, id);
+        if (a.getDocuments().size() >= MAX_DOCUMENTS) {
+            throw ApiException.badRequest("Mỗi hồ sơ tối đa " + MAX_DOCUMENTS + " file giấy tờ.");
+        }
+        FileStorageService.StoredFile stored = fileStorage.storeDocument(file, "admissions/" + a.getId());
+        a.getDocuments().add(AdmissionDocument.builder()
+                .admission(a)
+                .docType(type == null ? DocumentType.OTHER : type)
+                .fileUrl(stored.path())
+                .originalName(stored.originalName())
+                .contentType(stored.contentType())
+                .uploadedAt(LocalDateTime.now())
+                .build());
+        admissionRepository.flush();
+        return AdmissionResponse.from(a);
     }
 
-    /** TODO BE2 */
     @Transactional
     public AdmissionResponse deleteDocument(AuthUser me, Long id, Long docId) {
-        throw ApiException.todo("BE2", "Xoá giấy tờ");
+        HorseAdmission a = ownedEditable(me, id);
+        AdmissionDocument doc = document(a, docId);
+        a.getDocuments().remove(doc);
+        fileStorage.delete(doc.getFileUrl());
+        return AdmissionResponse.from(a);
     }
 
-    /**
-     * TODO BE2:
-     * - ownerProfileService.isComplete → "Vui lòng cập nhật địa chỉ và số CCCD hoặc mã số thuế ..."
-     * - ít nhất 1 giấy tờ → "Vui lòng tải lên ít nhất một ảnh giấy tờ của ngựa."
-     * - DRAFT / RETURNED → SUBMITTED, báo cho CLUB_MANAGER (notificationService.notifyRole), ghi audit log
-     */
     @Transactional
     public AdmissionResponse submit(AuthUser me, Long id) {
-        throw ApiException.todo("BE2", "Nộp hồ sơ");
+        HorseAdmission a = ownedEditable(me, id);
+        if (!ownerProfileService.isComplete(me.id())) {
+            throw ApiException.badRequest("Vui lòng cập nhật địa chỉ và số CCCD hoặc mã số thuế "
+                    + "trong hồ sơ cá nhân trước khi nộp hồ sơ ngựa.");
+        }
+        if (a.getDocuments().isEmpty()) {
+            throw ApiException.badRequest("Vui lòng tải lên ít nhất một ảnh giấy tờ của ngựa.");
+        }
+        a.setStatus(AdmissionStatus.SUBMITTED);
+        a.setSubmittedAt(LocalDateTime.now());
+        notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Hồ sơ nhập chuồng mới",
+                "Chủ ngựa " + a.getHorse().getOwner().getFullName() + " đã nộp hồ sơ ngựa "
+                        + a.getHorse().getName() + ".", "/manager/admissions/" + a.getId());
+        return AdmissionResponse.from(a);
     }
 
-    /** TODO BE2: hồ sơ của tôi, mới nhất trước. */
     @Transactional(readOnly = true)
     public List<AdmissionResponse> myDossiers(AuthUser me) {
-        throw ApiException.todo("BE2", "Hồ sơ của tôi");
+        return admissionRepository.findByHorse_Owner_IdOrderByIdDesc(me.id()).stream()
+                .map(AdmissionResponse::summary).toList();
     }
 
-    /** TODO BE2: chủ ngựa chỉ xem hồ sơ của mình (forbidden); quản lý và bác sĩ thú y xem được tất cả. */
+    // ------------------------------------------------------------------ Xem chung
+
     @Transactional(readOnly = true)
     public AdmissionResponse get(AuthUser me, Long id) {
-        throw ApiException.todo("BE2", "Chi tiết hồ sơ");
+        return AdmissionResponse.from(readable(me, id));
     }
 
     public record DocumentFile(Resource resource, String contentType, String fileName) {}
 
-    /** TODO BE2: cùng quyền xem như get(); không có → "Không tìm thấy file giấy tờ." */
     @Transactional(readOnly = true)
     public DocumentFile documentFile(AuthUser me, Long id, Long docId) {
-        throw ApiException.todo("BE2", "Xem file giấy tờ");
+        AdmissionDocument doc = document(readable(me, id), docId);
+        return new DocumentFile(fileStorage.load(doc.getFileUrl()), doc.getContentType(), doc.getOriginalName());
     }
 
-    /**
-     * TODO BE2: dùng chung cho BE3 – lấy hồ sơ hoặc notFound "Không tìm thấy hồ sơ nhập chuồng."
-     * AdmissionReviewService gọi hàm này thay vì tự dùng repository.
-     */
+    // ------------------------------------------------------------------ Quản lý câu lạc bộ
+
     @Transactional(readOnly = true)
-    public HorseAdmission getEntity(Long id) {
-        throw ApiException.todo("BE2", "Lấy hồ sơ theo id");
+    public PageResponse<AdmissionResponse> queue(Collection<AdmissionStatus> statuses, int page, int size) {
+        Set<AdmissionStatus> filter = statuses == null || statuses.isEmpty()
+                ? EnumSet.of(AdmissionStatus.SUBMITTED, AdmissionStatus.SCHEDULED)
+                : EnumSet.copyOf(statuses);
+        filter.remove(AdmissionStatus.DRAFT); // Bản nháp chỉ chủ ngựa thấy.
+        if (filter.isEmpty()) filter = EnumSet.of(AdmissionStatus.SUBMITTED);
+        var pageable = PageRequest.of(page, Math.min(size, 100), Sort.by("submittedAt").ascending());
+        return PageResponse.of(admissionRepository.findByStatusIn(filter, pageable), AdmissionResponse::summary);
+    }
+
+    @Transactional
+    public AdmissionResponse returnDossier(AuthUser me, Long id, String reason) {
+        HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED);
+        a.setStatus(AdmissionStatus.RETURNED);
+        a.setReviewedBy(user(me));
+        a.setReturnReason(reason.trim());
+        notifyOwner(a, "Hồ sơ ngựa cần bổ sung",
+                "Hồ sơ ngựa " + a.getHorse().getName() + " được trả lại: " + reason.trim());
+        return AdmissionResponse.from(a);
+    }
+
+    @Transactional
+    public AdmissionResponse scheduleArrival(AuthUser me, Long id, LocalDate arrivalDate) {
+        HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED);
+        if (arrivalDate.isBefore(LocalDate.now())) {
+            throw ApiException.badRequest("Ngày ngựa đến không được ở quá khứ.");
+        }
+        a.setStatus(AdmissionStatus.SCHEDULED);
+        a.setReviewedBy(user(me));
+        a.setArrivalDate(arrivalDate);
+        a.setReturnReason(null);
+        String date = arrivalDate.format(VN_DATE);
+        notifyOwner(a, "Đã hẹn ngày đưa ngựa đến",
+                "Vui lòng đưa ngựa " + a.getHorse().getName() + " cùng giấy tờ gốc đến câu lạc bộ ngày " + date + ".");
+        notificationService.notifyRole(RoleCode.VETERINARIAN, "Lịch khám nhập chuồng",
+                "Ngựa " + a.getHorse().getName() + " sẽ đến ngày " + date + ", cần khám nhập chuồng.",
+                "/vet/admission-exams/" + a.getId());
+        return AdmissionResponse.from(a);
+    }
+
+    @Transactional
+    public AdmissionResponse checkPapers(AuthUser me, Long id, PapersCheckRequest req) {
+        HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
+        requireArrived(a);
+        if (!req.scannedMicrochipId().trim().equals(a.getHorse().getMicrochipId())) {
+            throw ApiException.badRequest("Số microchip quét được không khớp với hồ sơ ("
+                    + a.getHorse().getMicrochipId() + "). Kiểm tra lại hoặc từ chối hồ sơ.");
+        }
+        if (!Boolean.TRUE.equals(req.papersMatch())) {
+            throw ApiException.badRequest("Giấy tờ gốc không khớp với hồ sơ. Hãy từ chối hồ sơ kèm lý do.");
+        }
+        a.setPapersChecked(true);
+        auditLogService.log(user(me), "ADMISSION_PAPERS_CHECK", "horse_admissions", a.getId(),
+                "Đã đối chiếu giấy tờ và microchip " + a.getHorse().getMicrochipId());
+        return AdmissionResponse.from(a);
+    }
+
+    @Transactional
+    public AdmissionResponse admit(AuthUser me, Long id, Integer stallId) {
+        HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
+        requireArrived(a);
+        if (!a.isPapersChecked()) {
+            throw ApiException.badRequest("Cần đối chiếu giấy tờ gốc và quét microchip trước khi nhận ngựa.");
+        }
+        if (a.getExamRecord() == null) {
+            throw ApiException.badRequest("Bác sĩ thú y chưa ghi kết quả khám nhập chuồng.");
+        }
+        Stall stall = stallService.getFreeStall(stallId);
+        User manager = user(me);
+        Horse horse = a.getHorse();
+        horse.setStall(stall);
+        horse.setLifeStatus(LifeStatus.ACTIVE);
+        horse.setAdmittedAt(LocalDate.now()); // BR-55: chi phí tính từ ngày này.
+
+        a.setStatus(AdmissionStatus.ADMITTED);
+        a.setDecidedBy(manager);
+        a.setDecidedAt(LocalDateTime.now());
+        a.setDecisionReason(null);
+
+        auditLogService.log(manager, "HORSE_ADMIT", "horses", horse.getId(),
+                "Nhận ngựa " + horse.getCode() + " vào ô chuồng " + stall.getCode());
+        notifyOwner(a, "Ngựa đã được nhận vào câu lạc bộ",
+                "Ngựa " + horse.getName() + " (" + horse.getCode() + ") đã được nhận vào ô chuồng " + stall.getCode() + ".");
+        if (stall.getGroom() != null) {
+            notificationService.notify(stall.getGroom(), "Ngựa mới trong chuồng của bạn",
+                    "Ngựa " + horse.getName() + " được xếp vào ô chuồng " + stall.getCode() + ".",
+                    "/groom/horses/" + horse.getId());
+        }
+        return AdmissionResponse.from(a);
+    }
+
+    @Transactional
+    public AdmissionResponse reject(AuthUser me, Long id, String reason) {
+        HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED, AdmissionStatus.SCHEDULED);
+        User manager = user(me);
+        a.setStatus(AdmissionStatus.REJECTED);
+        a.setDecidedBy(manager);
+        a.setDecidedAt(LocalDateTime.now());
+        a.setDecisionReason(reason.trim());
+        auditLogService.log(manager, "ADMISSION_REJECT", "horse_admissions", a.getId(), reason.trim());
+        notifyOwner(a, "Hồ sơ ngựa bị từ chối",
+                "Hồ sơ ngựa " + a.getHorse().getName() + " bị từ chối: " + reason.trim());
+        return AdmissionResponse.from(a);
+    }
+
+    // ------------------------------------------------------------------ Bác sĩ thú y
+
+    @Transactional(readOnly = true)
+    public PageResponse<AdmissionResponse> examQueue(int page, int size) {
+        var pageable = PageRequest.of(page, Math.min(size, 100), Sort.by("arrivalDate").ascending());
+        return PageResponse.of(admissionRepository.findByStatusIn(EnumSet.of(AdmissionStatus.SCHEDULED), pageable),
+                AdmissionResponse::summary);
+    }
+
+    @Transactional
+    public AdmissionResponse recordExam(AuthUser me, Long id, AdmissionExamRequest req) {
+        HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
+        requireArrived(a);
+        if (a.getExamRecord() != null) {
+            throw ApiException.conflict("Đã ghi kết quả khám nhập chuồng cho ngựa này.");
+        }
+        User vet = user(me);
+        Horse horse = a.getHorse();
+        MedicalRecord record = medicalRecordRepository.save(MedicalRecord.builder()
+                .horse(horse)
+                .vet(vet)
+                .examDate(LocalDateTime.now())
+                .symptoms(req.symptoms())
+                .diagnosis(req.diagnosis().trim())
+                .healthStatusAfter(req.healthStatus())
+                .fitForTraining(req.fitForTraining())
+                .examFee(req.examFee())
+                .build());
+        a.setExamRecord(record);
+        horse.setHealthStatus(req.healthStatus()); // BR-09: tình trạng đầu tiên do lần khám nhập chuồng đặt.
+        if (req.weightKg() != null) horse.setWeightKg(req.weightKg());
+
+        auditLogService.log(vet, "ADMISSION_EXAM", "medical_records", record.getId(),
+                "Khám nhập chuồng ngựa " + horse.getCode() + ": " + req.healthStatus());
+        notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Đã có kết quả khám nhập chuồng",
+                "Ngựa " + horse.getName() + " đã được khám nhập chuồng.", "/manager/admissions/" + a.getId());
+        return AdmissionResponse.from(a);
+    }
+
+    // ------------------------------------------------------------------ Hỗ trợ
+
+    private User user(AuthUser me) {
+        return userRepository.findById(me.id()).orElseThrow();
+    }
+
+    private HorseAdmission find(Long id) {
+        return admissionRepository.findById(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng."));
+    }
+
+    /** Chủ ngựa chỉ xem hồ sơ của mình; quản lý và bác sĩ thú y xem mọi hồ sơ đã nộp. */
+    private HorseAdmission readable(AuthUser me, Long id) {
+        HorseAdmission a = find(id);
+        boolean owner = a.getHorse().getOwner() != null && a.getHorse().getOwner().getId().equals(me.id());
+        boolean staff = (me.role() == RoleCode.CLUB_MANAGER || me.role() == RoleCode.VETERINARIAN)
+                && a.getStatus() != AdmissionStatus.DRAFT;
+        if (!owner && !staff) {
+            throw ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng.");
+        }
+        return a;
+    }
+
+    private HorseAdmission ownedEditable(AuthUser me, Long id) {
+        HorseAdmission a = find(id);
+        if (a.getHorse().getOwner() == null || !a.getHorse().getOwner().getId().equals(me.id())) {
+            throw ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng.");
+        }
+        if (!a.isEditableByOwner()) {
+            throw ApiException.conflict("Chỉ sửa được hồ sơ ở trạng thái Nháp hoặc Bị trả lại.");
+        }
+        return a;
+    }
+
+    private HorseAdmission withStatus(Long id, AdmissionStatus... allowed) {
+        HorseAdmission a = find(id);
+        if (!List.of(allowed).contains(a.getStatus())) {
+            throw ApiException.conflict("Hồ sơ đang ở trạng thái " + AdmissionResponse.statusLabel(a.getStatus())
+                    + ", không thực hiện được thao tác này.");
+        }
+        return a;
+    }
+
+    private void requireArrived(HorseAdmission a) {
+        if (a.getArrivalDate() != null && LocalDate.now().isBefore(a.getArrivalDate())) {
+            throw ApiException.badRequest("Chưa đến ngày ngựa đến (" + a.getArrivalDate().format(VN_DATE) + ").");
+        }
+    }
+
+    private AdmissionDocument document(HorseAdmission a, Long docId) {
+        return a.getDocuments().stream().filter(d -> d.getId().equals(docId)).findFirst()
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy file giấy tờ."));
+    }
+
+    private void notifyOwner(HorseAdmission a, String title, String content) {
+        notificationService.notify(a.getHorse().getOwner(), title, content, "/owner/dossiers/" + a.getId());
     }
 }

@@ -1,8 +1,16 @@
 package com.rtms.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.rtms.entity.*;
-import com.rtms.entity.enums.*;
+import com.rtms.entity.AdmissionDocument;
+import com.rtms.entity.Horse;
+import com.rtms.entity.HorseAdmission;
+import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.AdmissionStatus;
+import com.rtms.entity.enums.DocumentType;
+import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.LifeStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -10,8 +18,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Hồ sơ nhập chuồng. Các trường *Label là chữ tiếng Việt để hiển thị (BR-35).
- * Bản tóm tắt (danh sách) không kèm giấy tờ, cuộc đua trước và kết quả khám.
+ * Hồ sơ nhập chuồng. statusLabel là chữ tiếng Việt để hiển thị (SRS: không hiện mã trạng thái).
+ * Danh sách (summary) không kèm documents và exam.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AdmissionResponse(
@@ -27,33 +35,28 @@ public record AdmissionResponse(
         ExamInfo exam,
         LocalDateTime decidedAt,
         String decisionReason,
-        List<DocumentInfo> documents
+        List<DocumentInfo> documents,
+        LocalDateTime createdAt,
+        LocalDateTime updatedAt
 ) {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record HorseInfo(Long id, String code, String name, String photoUrl,
-                            HorseBreed breed, String breedLabel, LocalDate birthDate,
-                            HorseSex sex, String sexLabel, String color, String microchipId, String registrationNo,
-                            ParentInfo sire, ParentInfo dam, String declaredMedicalHistory,
-                            List<PreviousRaceInfo> previousRaces,
-                            HealthStatus healthStatus, String healthStatusLabel, LifeStatus lifeStatus,
-                            String stallCode, LocalDate admittedAt, BigDecimal weightKg) {}
+    public record HorseInfo(Long id, String code, String name, LocalDate birthDate, HorseSex sex, String color,
+                            String microchipId, String registrationNo, ParentInfo sire, ParentInfo dam,
+                            HealthStatus healthStatus, LifeStatus lifeStatus, String stallCode,
+                            LocalDate admittedAt, BigDecimal weightKg) {}
 
     public record ParentInfo(Long id, String code, String name, String registrationNo, boolean external) {}
-
-    public record PreviousRaceInfo(Long id, String raceName, LocalDate raceDate, String racecourse,
-                                   Integer distanceM, Integer finishPosition, BigDecimal prizeAmount) {}
 
     public record OwnerInfo(Long id, String fullName, String email, String phone) {}
 
     public record ExamInfo(Long id, String vetName, LocalDateTime examDate, String symptoms, String diagnosis,
-                           String treatmentPlan, HealthStatus healthStatus, String healthStatusLabel,
-                           BigDecimal examFee) {}
+                           HealthStatus healthStatus, Boolean fitForTraining, BigDecimal examFee) {}
 
-    public record DocumentInfo(Long id, DocumentType docType, String docTypeLabel, String downloadUrl,
+    public record DocumentInfo(Long id, DocumentType docType, String originalName, String contentType,
                                LocalDateTime uploadedAt) {}
 
-    public static AdmissionResponse detail(HorseAdmission a) {
+    public static AdmissionResponse from(HorseAdmission a) {
         return build(a, true);
     }
 
@@ -65,40 +68,37 @@ public record AdmissionResponse(
         Horse h = a.getHorse();
         User o = h.getOwner();
         MedicalRecord m = detail ? a.getExamRecord() : null;
-        String base = "/api/admissions/" + a.getId();
-        HorseInfo horse = new HorseInfo(h.getId(), h.getCode(), h.getName(),
-                h.hasPhoto() ? base + "/photo" : null,
-                h.getBreed(), h.getBreed() == null ? null : h.getBreed().label(), h.getBirthDate(),
-                h.getSex(), h.getSex().label(), h.getColor(), h.getMicrochipId(), h.getRegistrationNo(),
-                parent(h.getSire()), parent(h.getDam()),
-                detail ? h.getDeclaredMedicalHistory() : null,
-                detail ? h.getPreviousRaces().stream().map(AdmissionResponse::race).toList() : null,
-                h.getHealthStatus(), h.getHealthStatus() == null ? null : h.getHealthStatus().label(),
-                h.getLifeStatus(), h.getStall() == null ? null : h.getStall().getCode(),
-                h.getAdmittedAt(), h.getWeightKg());
         return new AdmissionResponse(
-                a.getId(), a.getStatus(), a.getStatus().label(), horse,
+                a.getId(), a.getStatus(), statusLabel(a.getStatus()),
+                new HorseInfo(h.getId(), h.getCode(), h.getName(), h.getBirthDate(), h.getSex(), h.getColor(),
+                        h.getMicrochipId(), h.getRegistrationNo(), parent(h.getSire()), parent(h.getDam()),
+                        h.getHealthStatus(), h.getLifeStatus(), h.getStall() == null ? null : h.getStall().getCode(),
+                        h.getAdmittedAt(), h.getWeightKg()),
                 o == null ? null : new OwnerInfo(o.getId(), o.getFullName(), o.getEmail(), o.getPhone()),
                 a.getSubmittedAt(), a.getReturnReason(), a.getArrivalDate(), a.isPapersChecked(),
-                m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(),
-                        m.getSymptoms(), m.getDiagnosis(), m.getTreatmentPlan(), m.getHealthStatusAfter(),
-                        m.getHealthStatusAfter() == null ? null : m.getHealthStatusAfter().label(), m.getExamFee()),
+                m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),
+                        m.getDiagnosis(), m.getHealthStatusAfter(), m.getFitForTraining(), m.getExamFee()),
                 a.getDecidedAt(), a.getDecisionReason(),
-                detail ? a.getDocuments().stream().map(d -> document(base, d)).toList() : null);
+                detail ? a.getDocuments().stream().map(AdmissionResponse::document).toList() : null,
+                a.getCreatedAt(), a.getUpdatedAt());
     }
 
     private static ParentInfo parent(Horse p) {
-        return p == null ? null
-                : new ParentInfo(p.getId(), p.getCode(), p.getName(), p.getRegistrationNo(), p.isExternal());
+        return p == null ? null : new ParentInfo(p.getId(), p.getCode(), p.getName(), p.getRegistrationNo(), p.isExternal());
     }
 
-    private static PreviousRaceInfo race(PreviousRaceRecord r) {
-        return new PreviousRaceInfo(r.getId(), r.getRaceName(), r.getRaceDate(), r.getRacecourse(),
-                r.getDistanceM(), r.getFinishPosition(), r.getPrizeAmount());
+    private static DocumentInfo document(AdmissionDocument d) {
+        return new DocumentInfo(d.getId(), d.getDocType(), d.getOriginalName(), d.getContentType(), d.getUploadedAt());
     }
 
-    private static DocumentInfo document(String base, AdmissionDocument d) {
-        return new DocumentInfo(d.getId(), d.getDocType(), d.getDocType().label(),
-                base + "/documents/" + d.getId() + "/file", d.getUploadedAt());
+    public static String statusLabel(AdmissionStatus s) {
+        return switch (s) {
+            case DRAFT -> "Nháp";
+            case SUBMITTED -> "Đã nộp";
+            case RETURNED -> "Bị trả lại";
+            case SCHEDULED -> "Đã hẹn ngày đến";
+            case ADMITTED -> "Đã nhận vào chuồng";
+            case REJECTED -> "Bị từ chối";
+        };
     }
 }

@@ -2,69 +2,159 @@ package com.rtms.service;
 
 import com.rtms.config.AppProperties;
 import com.rtms.dto.request.RegisterRequest;
+import com.rtms.entity.EmailVerification;
+import com.rtms.entity.Role;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.RoleCode;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.EmailVerificationRepository;
-import com.rtms.repository.OwnerProfileRepository;
 import com.rtms.repository.RoleRepository;
 import com.rtms.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Flow 01 – bước 1, 2: chủ ngựa tự đăng ký và xác minh email (BR-52). Người làm: BE1.
- * Cấu hình nằm ở app.verification trong application.yml (props.verification()).
- */
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.Locale;
+
+/** Đăng ký chủ ngựa và xác minh email (UC-01, UC-02, BR-52). */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RegistrationService {
 
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
-    private final OwnerProfileRepository ownerProfileRepository;
     private final EmailVerificationRepository verificationRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final AuditLogService auditLogService;
     private final AppProperties props;
 
-    /**
-     * TODO BE1:
-     * - password và confirmPassword phải giống nhau, nếu không: "Mật khẩu nhập lại không khớp."
-     * - email đã có (không phân biệt hoa thường) → conflict "Email này đã được sử dụng."
-     * - tạo User role HORSE_OWNER, emailVerified = false, active = true, mật khẩu BCrypt
-     * - tạo OwnerProfile rỗng gắn với user
-     * - sinh mã 6 số, lưu EmailVerification (hết hạn sau codeValidHours), gửi qua emailService
-     */
     @Transactional
     public void register(RegisterRequest req) {
-        throw ApiException.todo("BE1", "Đăng ký chủ ngựa");
+        String email = normalize(req.email());
+        if (!req.password().equals(req.confirmPassword())) {
+            throw ApiException.badRequest("Mật khẩu nhập lại không khớp.");
+        }
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw ApiException.conflict("Email này đã được sử dụng.");
+        }
+        Role ownerRole = roleRepository.findByCode(RoleCode.HORSE_OWNER).orElseThrow();
+        User user = userRepository.save(User.builder()
+                .role(ownerRole)
+                .fullName(req.fullName().trim())
+                .email(email)
+                .phone(req.phone().trim())
+                .passwordHash(passwordEncoder.encode(req.password()))
+                .active(true)
+                .emailVerified(false)
+                .build());
+        auditLogService.log(user, "OWNER_SIGN_UP", "users", user.getId(), email);
+        sendNewCode(user, null, LocalDateTime.now());
     }
 
-    /**
-     * TODO BE1:
-     * - không có tài khoản chờ xác minh → "Không tìm thấy tài khoản chờ xác minh với email này."
-     * - đã xác minh → conflict "Email đã được xác minh. Bạn có thể đăng nhập."
-     * - mã hết hạn → "Mã xác minh đã hết hạn. Vui lòng gửi lại mã mới."
-     * - sai mã: tăng số lần sai; sai quá maxWrongAttempts thì bắt gửi lại mã mới
-     * - đúng: user.emailVerified = true
-     */
-    @Transactional
+    // Số lần nhập sai phải được lưu dù kết quả là lỗi.
+    @Transactional(noRollbackFor = ApiException.class)
     public void verify(String rawEmail, String code) {
-        throw ApiException.todo("BE1", "Xác minh email");
+        User user = findPendingOwner(rawEmail);
+        EmailVerification ev = verificationRepository.findByUser(user)
+                .orElseThrow(() -> ApiException.badRequest("Mã xác minh không đúng. Vui lòng gửi lại mã mới."));
+        LocalDateTime now = LocalDateTime.now();
+        int maxAttempts = props.verification().maxWrongAttempts();
+
+        if (ev.getAttempts() >= maxAttempts) {
+            throw ApiException.badRequest("Bạn đã nhập sai quá " + maxAttempts + " lần. Vui lòng gửi lại mã mới.");
+        }
+        if (ev.getExpiresAt().isBefore(now)) {
+            throw ApiException.badRequest("Mã xác minh đã hết hạn. Vui lòng gửi lại mã mới.");
+        }
+        if (!passwordEncoder.matches(code.trim(), ev.getCodeHash())) {
+            ev.setAttempts(ev.getAttempts() + 1);
+            verificationRepository.save(ev);
+            throw ApiException.badRequest("Mã xác minh không đúng.");
+        }
+
+        ev.setVerifiedAt(now);
+        user.setEmailVerified(true);
+        userRepository.save(user);
+        verificationRepository.save(ev);
     }
 
-    /** TODO BE1: gửi lại mã mới sau resendCooldownSeconds, tối đa maxSendsPerDay lần/ngày. */
     @Transactional
     public void resend(String rawEmail) {
-        throw ApiException.todo("BE1", "Gửi lại mã xác minh");
+        User user = findPendingOwner(rawEmail);
+        EmailVerification ev = verificationRepository.findByUser(user).orElse(null);
+        LocalDateTime now = LocalDateTime.now();
+
+        if (ev != null) {
+            long waited = Duration.between(ev.getSentAt(), now).toSeconds();
+            int cooldown = props.verification().resendCooldownSeconds();
+            if (waited < cooldown) {
+                throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
+                        "Vui lòng đợi " + (cooldown - waited) + " giây trước khi gửi lại mã.");
+            }
+            boolean sameDay = ev.getSentAt().toLocalDate().equals(now.toLocalDate());
+            if (sameDay && ev.getResendCount() >= props.verification().maxSendsPerDay()) {
+                throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
+                        "Bạn đã gửi mã quá " + props.verification().maxSendsPerDay()
+                                + " lần hôm nay. Vui lòng thử lại vào ngày mai.");
+            }
+        }
+        sendNewCode(user, ev, now);
     }
 
-    /** TODO BE1: 03:00 hằng ngày xoá chủ ngựa chưa xác minh quá unverifiedRetentionDays ngày. */
+    /** BR-52: xoá tài khoản chủ ngựa chưa xác minh sau 7 ngày (chỉ khi chưa có hồ sơ ngựa). Chạy 03:00 mỗi ngày. */
     @Scheduled(cron = "0 0 3 * * *")
     @Transactional
     public void deleteExpiredUnverifiedOwners() {
-        // chưa làm – để trống cho job không báo lỗi mỗi đêm
+        LocalDateTime before = LocalDateTime.now().minusDays(props.verification().unverifiedRetentionDays());
+        for (User u : userRepository.findUnverifiedOwnersCreatedBefore(before)) {
+            verificationRepository.deleteByUser(u);
+            userRepository.delete(u);
+            log.info("Đã xoá tài khoản chủ ngựa chưa xác minh: {}", u.getEmail());
+        }
+    }
+
+    private void sendNewCode(User user, EmailVerification ev, LocalDateTime now) {
+        String code = String.format("%06d", RANDOM.nextInt(1_000_000));
+        if (ev == null) {
+            ev = EmailVerification.builder().user(user).build();
+        }
+        boolean sameDay = ev.getSentAt() != null && ev.getSentAt().toLocalDate().equals(now.toLocalDate());
+        ev.setResendCount(sameDay ? ev.getResendCount() + 1 : 1);
+        ev.setCodeHash(passwordEncoder.encode(code));
+        ev.setExpiresAt(now.plusHours(props.verification().codeValidHours()));
+        ev.setAttempts(0);
+        ev.setSentAt(now);
+        verificationRepository.save(ev);
+
+        emailService.send(user.getEmail(), "Mã xác minh tài khoản RTMS",
+                "Xin chào " + user.getFullName() + ",\n\n"
+                        + "Mã xác minh email của bạn là: " + code + "\n"
+                        + "Mã có hiệu lực trong " + props.verification().codeValidHours() + " giờ.\n\n"
+                        + "Nếu bạn không đăng ký tài khoản RTMS, hãy bỏ qua email này.");
+    }
+
+    private User findPendingOwner(String rawEmail) {
+        User user = userRepository.findByEmailIgnoreCase(normalize(rawEmail))
+                .filter(u -> u.getRole().getCode() == RoleCode.HORSE_OWNER)
+                .orElseThrow(() -> ApiException.badRequest("Không tìm thấy tài khoản chờ xác minh với email này."));
+        if (user.isEmailVerified()) {
+            throw ApiException.conflict("Email đã được xác minh. Bạn có thể đăng nhập.");
+        }
+        return user;
+    }
+
+    private static String normalize(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 }

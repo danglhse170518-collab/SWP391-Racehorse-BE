@@ -1,43 +1,142 @@
 package com.rtms.service;
 
 import com.rtms.dto.request.DossierRequest;
+import com.rtms.dto.request.ParentRequest;
 import com.rtms.entity.Horse;
 import com.rtms.entity.User;
+import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.LifeStatus;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.HorseRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Hồ sơ ngựa và phả hệ (horses). Người làm: BE2. Các flow sau lấy ngựa qua getById. */
+import java.time.LocalDate;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.Set;
+
+/** Hồ sơ ngựa và phả hệ (BR-06, BR-07). */
 @Service
 @RequiredArgsConstructor
 public class HorseService {
 
     private final HorseRepository horseRepository;
 
-    /** TODO BE2: không có → notFound "Không tìm thấy ngựa." */
     @Transactional(readOnly = true)
     public Horse getById(Long id) {
-        throw ApiException.todo("BE2", "Lấy ngựa theo id");
+        return horseRepository.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+    }
+
+    /** Tạo ngựa chờ nhập chuồng từ hồ sơ của chủ ngựa. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Horse createPending(User owner, DossierRequest req) {
+        String chip = req.microchipId().trim();
+        if (horseRepository.existsByMicrochipId(chip)) {
+            throw ApiException.conflict("Số microchip " + chip + " đã có trong hệ thống.");
+        }
+        Horse horse = Horse.builder()
+                .owner(owner)
+                .lifeStatus(LifeStatus.PENDING_ADMISSION)
+                .build();
+        applyProfile(horse, req);
+        horse = horseRepository.save(horse);
+        horse.setCode(String.format("HR-%04d", horse.getId()));
+        // Bố mẹ gán sau khi ngựa có id để kiểm tra vòng lặp phả hệ.
+        horse.setSire(resolveParent(req.sire(), HorseSex.MALE, horse));
+        horse.setDam(resolveParent(req.dam(), HorseSex.FEMALE, horse));
+        return horse;
+    }
+
+    /** Sửa thông tin ngựa khi hồ sơ còn Draft/Returned. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void updatePending(Horse horse, DossierRequest req) {
+        String chip = req.microchipId().trim();
+        if (horseRepository.existsByMicrochipIdAndIdNot(chip, horse.getId())) {
+            throw ApiException.conflict("Số microchip " + chip + " đã có trong hệ thống.");
+        }
+        applyProfile(horse, req);
+        horse.setSire(resolveParent(req.sire(), HorseSex.MALE, horse));
+        horse.setDam(resolveParent(req.dam(), HorseSex.FEMALE, horse));
+    }
+
+    private void applyProfile(Horse horse, DossierRequest req) {
+        if (req.birthDate() != null && req.birthDate().isAfter(LocalDate.now())) {
+            throw ApiException.badRequest("Ngày sinh không được ở tương lai.");
+        }
+        horse.setName(req.name().trim());
+        horse.setBirthDate(req.birthDate());
+        horse.setSex(req.sex());
+        horse.setColor(trimToNull(req.color()));
+        horse.setMicrochipId(req.microchipId().trim());
+        horse.setRegistrationNo(trimToNull(req.registrationNo()));
     }
 
     /**
-     * TODO BE2 – tạo ngựa PENDING_ADMISSION từ hồ sơ:
-     * - ngày sinh không ở tương lai; microchip 15 số, không trùng → conflict "Số microchip ... đã tồn tại."
-     * - mã HR-0001… sinh sau khi có id (BR-06)
-     * - bố/mẹ: chọn ngựa có sẵn (sireId/damId) hoặc khai ngựa ngoài (external = true, BR-07)
-     * - kiểm tra vòng phả hệ: "Ngựa không thể là tổ tiên của chính nó."
-     * - lưu danh sách cuộc đua trước (PreviousRaceRecord), giống ngựa HorseBreed, tiền sử bệnh (BR-53)
+     * Ngựa bố/mẹ: chọn ngựa có sẵn (horseId) hoặc nhập tên + số đăng ký của ngựa ngoài (lưu thành ngựa External).
+     * Bố phải là ngựa đực, mẹ là ngựa cái, và ngựa không được là tổ tiên của chính nó.
      */
-    @Transactional
-    public Horse createPending(User owner, DossierRequest req) {
-        throw ApiException.todo("BE2", "Tạo ngựa từ hồ sơ");
+    private Horse resolveParent(ParentRequest p, HorseSex requiredSex, Horse child) {
+        if (p == null || (p.horseId() == null && isBlank(p.name()))) {
+            return null;
+        }
+        String label = requiredSex == HorseSex.MALE ? "Ngựa bố" : "Ngựa mẹ";
+        Horse parent;
+        if (p.horseId() != null) {
+            parent = horseRepository.findById(p.horseId())
+                    .orElseThrow(() -> ApiException.badRequest(label + " không tồn tại trong hệ thống."));
+            if (parent.getSex() != requiredSex) {
+                throw ApiException.badRequest(label + (requiredSex == HorseSex.MALE
+                        ? " phải là ngựa đực." : " phải là ngựa cái."));
+            }
+            if (isSelfOrDescendant(parent, child)) {
+                throw ApiException.badRequest("Ngựa không thể là tổ tiên của chính nó.");
+            }
+        } else {
+            String regNo = trimToNull(p.registrationNo());
+            parent = regNo == null ? null
+                    : horseRepository.findFirstByExternalTrueAndRegistrationNoIgnoreCase(regNo).orElse(null);
+            if (parent == null) {
+                parent = horseRepository.save(Horse.builder()
+                        .name(p.name().trim())
+                        .registrationNo(regNo)
+                        .sex(requiredSex)
+                        .external(true)
+                        .lifeStatus(LifeStatus.EXTERNAL)
+                        .build());
+                parent.setCode(String.format("HR-%04d", parent.getId()));
+            } else if (parent.getSex() != requiredSex) {
+                throw ApiException.badRequest(label + (requiredSex == HorseSex.MALE
+                        ? " phải là ngựa đực." : " phải là ngựa cái."));
+            }
+        }
+        return parent;
     }
 
-    /** TODO BE2: sửa thông tin ngựa khi hồ sơ đang Nháp / Bị trả lại, cùng các kiểm tra như createPending. */
-    @Transactional
-    public void updatePending(Horse horse, DossierRequest req) {
-        throw ApiException.todo("BE2", "Sửa thông tin ngựa");
+    /** true nếu candidate chính là child hoặc có child trong tổ tiên của nó. */
+    private boolean isSelfOrDescendant(Horse candidate, Horse child) {
+        if (child.getId() == null) return false;
+        Deque<Horse> queue = new ArrayDeque<>();
+        Set<Long> seen = new HashSet<>();
+        queue.add(candidate);
+        while (!queue.isEmpty()) {
+            Horse h = queue.poll();
+            if (h == null || !seen.add(h.getId())) continue;
+            if (h.getId().equals(child.getId())) return true;
+            queue.add(h.getSire());
+            queue.add(h.getDam());
+        }
+        return false;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    private static String trimToNull(String s) {
+        return isBlank(s) ? null : s.trim();
     }
 }

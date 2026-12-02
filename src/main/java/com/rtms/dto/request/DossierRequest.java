@@ -1,24 +1,20 @@
 package com.rtms.dto.request;
 
-import com.rtms.entity.enums.HorseBreed;
 import com.rtms.entity.enums.HorseSex;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.*;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
-import java.util.List;
 
-/**
- * Thông tin ngựa trong hồ sơ nhập chuồng (BR-06, BR-07, BR-53).
- * Ảnh ngựa và giấy tờ tải lên bằng API riêng; previousRaces gửi cả danh sách, thay thế danh sách cũ.
- */
+/** Thông tin ngựa trong hồ sơ nhập chuồng (BR-53). */
 public record DossierRequest(
         @NotBlank(message = "Vui lòng nhập tên ngựa.")
         @Size(max = 100, message = "Tên ngựa tối đa 100 ký tự.")
         String name,
-
-        @NotNull(message = "Vui lòng chọn giống ngựa.")
-        HorseBreed breed,
 
         @NotNull(message = "Vui lòng nhập ngày sinh.")
         @PastOrPresent(message = "Ngày sinh không được ở tương lai.")
@@ -39,11 +35,5 @@ public record DossierRequest(
 
         @Valid ParentRequest sire,
 
-        @Valid ParentRequest dam,
-
-        @Size(max = 1000, message = "Tiền sử bệnh tối đa 1000 ký tự.")
-        String declaredMedicalHistory,
-
-        @Size(max = 50, message = "Tối đa 50 cuộc đua trước đây.")
-        List<@Valid PreviousRaceRequest> previousRaces
+        @Valid ParentRequest dam
 ) {}

@@ -1,19 +1,6 @@
 package com.rtms.entity.enums;
 
-/** Loại giấy tờ đính kèm hồ sơ (bảng admission_documents). */
+/** Loại giấy tờ đính kèm hồ sơ nhập chuồng. */
 public enum DocumentType {
-    REGISTRATION_PAPER("Giấy đăng ký ngựa"),
-    OWNERSHIP_PROOF("Giấy chứng nhận sở hữu"),
-    VACCINATION_BOOK("Sổ tiêm phòng"),
-    OTHER("Giấy tờ khác");
-
-    private final String label;
-
-    DocumentType(String label) {
-        this.label = label;
-    }
-
-    public String label() {
-        return label;
-    }
+    REGISTRATION_PAPER, OWNERSHIP_PROOF, VACCINATION_BOOK, OTHER
 }

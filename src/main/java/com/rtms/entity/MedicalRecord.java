@@ -7,7 +7,10 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** Lần khám của ngựa (medical_records). Flow 01 dùng cho lần khám nhập chuồng. */
+/**
+ * Bệnh án / lần khám (medical_records).
+ * Flow 01 chỉ dùng cho lần khám nhập chuồng; BE2 mở rộng cho Flow 03 (sự cố, chấn thương, đơn thuốc).
+ */
 @Entity
 @Table(name = "medical_records")
 @Getter
@@ -38,6 +41,12 @@ public class MedicalRecord {
     @Column(length = 1000)
     private String diagnosis;
 
+    @Column(name = "injury_location", length = 50)
+    private String injuryLocation;
+
+    @Column(length = 20)
+    private String severity;
+
     @Column(name = "treatment_plan", length = 1000)
     private String treatmentPlan;
 
@@ -45,6 +54,10 @@ public class MedicalRecord {
     @Column(name = "health_status_after", length = 20)
     private HealthStatus healthStatusAfter;
 
-    @Column(name = "exam_fee", precision = 12, scale = 0)
+    /** Khám nhập chuồng: ngựa có đủ sức khoẻ để tập luyện không. */
+    @Column(name = "fit_for_training")
+    private Boolean fitForTraining;
+
+    @Column(name = "exam_fee", precision = 14, scale = 0)
     private BigDecimal examFee;
 }
