@@ -110,21 +110,20 @@ Không commit: `application-local.yml` (mật khẩu), `target/`, `.idea/`.
 
 ## 6a. Entity mới và database trên bản deploy
 
-Bản deploy (Render + TiDB, xem README) chạy với `DDL_AUTO=validate`: Hibernate **chỉ kiểm tra** entity khớp bảng,
-**không** tự tạo/sửa bảng. Mỗi lần có code mới trên `main`, Render tự build lại.
+Bản deploy (Render + TiDB, xem README) chạy với `DDL_AUTO=update` (giống EXE101): mỗi lần Render build lại từ `main`,
+Hibernate **tự tạo bảng / thêm cột còn thiếu** theo entity. Thêm entity rồi push là xong, không phải chạy SQL tay.
 
-- **Entity đúng ERD** (bảng/cột đã có trong `V1__create_tables.sql`): TiDB đã có đủ 48 bảng → không cần làm gì thêm.
-- **Thêm bảng/cột ngoài ERD, đổi kiểu, đổi tên cột:** nếu không sửa database trước, Render báo
-  `Schema-validation: missing column ...` và bản mới không lên (bản cũ vẫn chạy). Làm theo thứ tự:
-  1. Viết `database/mysql/V4__<mo_ta>.sql` (số tiếp theo, không sửa V1–V3 đã chạy), kèm file `down/U4__<mo_ta>.sql`; cập nhật ERD.
-  2. Chạy thử trên MySQL local rồi chạy app local với `ddl-auto: validate`, `mvn test` xanh.
-  3. Báo trong nhóm, **một người** (người giữ mật khẩu TiDB) chạy file lên TiDB:
-     ```powershell
-     powershell -ExecutionPolicy Bypass -File database\mysql\load-tidb.ps1 -DbHost <host> -User <prefix>.root -Files V4__<mo_ta>.sql
-     ```
-  4. Sau đó mới merge/push code lên `main`.
-- **Không** đổi `DDL_AUTO` trên Render sang `update`: Hibernate sẽ tự sửa database thật và làm lệch khỏi ERD/script.
-- Mật khẩu TiDB và các biến bí mật trên Render không ghi vào repo, không dán vào chat nhóm công khai.
+Hibernate `update` **không** làm những việc sau, nên phải tự xử lý:
+- **Đổi tên cột / bảng:** Hibernate tạo cột mới bên cạnh, cột cũ (và dữ liệu) vẫn nằm đó.
+- **Xoá cột, đổi kiểu, thêm NOT NULL / UNIQUE cho cột đã có dữ liệu:** không tự đổi hoặc báo lỗi khi khởi động.
+  → Viết `database/mysql/V4__<mo_ta>.sql` và chạy lên TiDB (người giữ mật khẩu TiDB):
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File databasemysqlload-tidb.ps1 -DbHost <host> -User <prefix>.root -Files V4__<mo_ta>.sql
+  ```
+
+Để ERD và script không lệch khỏi code: ai thêm bảng/cột thì **cập nhật ERD và `V1__create_tables.sql`** trong cùng commit.
+Trước khi push chạy `mvn test` và chạy thử app local.
+Mật khẩu TiDB và các biến bí mật trên Render không ghi vào repo, không dán vào chat nhóm công khai.
 
 ## 7. Làm việc với frontend
 

@@ -76,7 +76,7 @@ và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustC
 | `JWT_SECRET` | chuỗi Base64 ≥ 32 byte, khác bản dev |
 | `ADMIN_PASSWORD` | mật khẩu tài khoản quản lý đầu tiên |
 | `CORS_ORIGINS` | domain frontend, ví dụ `https://rtms-fe.vercel.app` |
-| `DDL_AUTO` | `validate` (database đã tạo bằng script) |
+| `DDL_AUTO` | `update` (giống EXE101: Hibernate tự thêm bảng/cột mới; xem CONTRIBUTING 6a) |
 | `SEED_DEMO_DATA` | `false` khi chạy thật |
 
 Render tự đặt `PORT`. Sau khi deploy: `https://<tên-service>.onrender.com/swagger-ui.html`.
