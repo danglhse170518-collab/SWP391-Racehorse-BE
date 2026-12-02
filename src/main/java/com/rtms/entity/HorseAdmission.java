@@ -1,15 +1,17 @@
 package com.rtms.entity;
 
 import com.rtms.entity.enums.AdmissionStatus;
+import com.rtms.entity.enums.QueueReason;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
-/** Hồ sơ nhập chuồng (horse_admissions, BR-53, BR-54). */
+/**
+ * Hồ sơ nhập chuồng của một ngựa (horse_admissions): trạng thái, duyệt, hàng chờ ô chuồng, ô giữ chỗ,
+ * ngày đến, đối chiếu giấy tờ và microchip, kết quả khám nhập chuồng (cờ không đủ sức khoẻ), quyết định, huỷ.
+ */
 @Entity
 @Table(name = "horse_admissions")
 @Getter
@@ -41,17 +43,34 @@ public class HorseAdmission {
     @Column(name = "return_reason", length = 500)
     private String returnReason;
 
+    @Column(name = "queued_at")
+    private LocalDateTime queuedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "queue_reason", length = 20)
+    private QueueReason queueReason;
+
+    @Column(name = "skip_reason", length = 500)
+    private String skipReason;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reserved_stall_id")
+    private Stall reservedStall;
+
     @Column(name = "arrival_date")
     private LocalDate arrivalDate;
 
-    /** Quản lý đã đối chiếu giấy tờ gốc, phả hệ và quét microchip. */
     @Column(name = "papers_checked", nullable = false)
     @Builder.Default
     private boolean papersChecked = false;
 
-    @OneToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "exam_record_id")
     private MedicalRecord examRecord;
+
+    @Column(name = "not_fit", nullable = false)
+    @Builder.Default
+    private boolean notFit = false;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "decided_by")
@@ -63,8 +82,6 @@ public class HorseAdmission {
     @Column(name = "decision_reason", length = 500)
     private String decisionReason;
 
-    @OneToMany(mappedBy = "admission", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("id ASC")
-    @Builder.Default
-    private List<AdmissionDocument> documents = new ArrayList<>();
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
 }

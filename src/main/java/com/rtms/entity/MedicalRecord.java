@@ -1,13 +1,15 @@
 package com.rtms.entity;
 
+import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.Severity;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** Lần khám của ngựa (medical_records). Flow 01 dùng cho lần khám nhập chuồng. */
+/** Lần khám của ngựa (medical_records). Flow 01 dùng examType = ADMISSION (khám nhập chuồng). */
 @Entity
 @Table(name = "medical_records")
 @Getter
@@ -29,6 +31,14 @@ public class MedicalRecord {
     @JoinColumn(name = "vet_id", nullable = false)
     private User vet;
 
+    /** FK tới incidents (Flow 03, BE2). Khi có entity Incident thì đổi thành @ManyToOne Incident incident. */
+    @Column(name = "incident_id")
+    private Long incidentId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "exam_type", nullable = false, length = 20)
+    private ExamType examType;
+
     @Column(name = "exam_date", nullable = false)
     private LocalDateTime examDate;
 
@@ -37,6 +47,13 @@ public class MedicalRecord {
 
     @Column(length = 1000)
     private String diagnosis;
+
+    @Column(name = "injury_location", length = 50)
+    private String injuryLocation;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private Severity severity;
 
     @Column(name = "treatment_plan", length = 1000)
     private String treatmentPlan;

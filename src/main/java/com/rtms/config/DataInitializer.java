@@ -70,7 +70,7 @@ public class DataInitializer implements ApplicationRunner {
                         .name("Khu " + areaCode).description("Khu chuồng mẫu " + areaCode).build());
                 for (int i = 1; i <= 5; i++) {
                     stallRepository.save(Stall.builder().area(area).code(areaCode + "-" + String.format("%02d", i))
-                            .groom(groom).active(true).build());
+                            .groom(groom).build());
                 }
             }
             log.info("Seeded demo stable areas and stalls");

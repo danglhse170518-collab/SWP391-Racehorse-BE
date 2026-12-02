@@ -1,6 +1,6 @@
 package com.rtms.entity.enums;
 
-/** Loại giấy tờ đính kèm hồ sơ (bảng admission_documents). */
+/** Loại giấy tờ đính kèm hồ sơ (admission_documents.doc_type). */
 public enum DocumentType {
     REGISTRATION_PAPER("Giấy đăng ký ngựa"),
     OWNERSHIP_PROOF("Giấy chứng nhận sở hữu"),

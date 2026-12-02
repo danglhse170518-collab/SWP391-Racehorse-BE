@@ -5,7 +5,7 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 
-/** Mã xác minh email khi chủ ngựa đăng ký (email_verifications, BR-52). Mã được lưu dạng băm BCrypt. */
+/** Mã xác minh email khi chủ ngựa đăng ký (email_verifications, BR-52): mã đã băm, hạn, số lần sai, số lần gửi lại. */
 @Entity
 @Table(name = "email_verifications")
 @Getter
@@ -29,14 +29,12 @@ public class EmailVerification {
     @Column(name = "expires_at", nullable = false)
     private LocalDateTime expiresAt;
 
-    /** Số lần nhập sai mã hiện tại. */
     @Builder.Default
-    private int attempts = 0;
+    private Integer attempts = 0;
 
-    /** Số lần gửi lại trong ngày của sentAt. */
     @Column(name = "resend_count")
     @Builder.Default
-    private int resendCount = 0;
+    private Integer resendCount = 0;
 
     @Column(name = "sent_at", nullable = false)
     private LocalDateTime sentAt;

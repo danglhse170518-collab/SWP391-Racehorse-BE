@@ -42,27 +42,24 @@ BE3 làm Flow 04, 05, 06 (chăm sóc, đua, hoá đơn).
 
 Mỗi người chỉ sửa file có tiền tố của mình. Cần sửa file của người khác thì nhắn người đó.
 
-## 2a. Flow 01 – chia việc cho 3 BE (nhánh `feature/flow01-skeleton`)
+## 2a. Flow 01 – khung đã có trên `main`
 
-Khung đã có sẵn: **entity, enum, repository, DTO, controller** (đủ API trên Swagger).
-Mỗi hàm trong service đang `throw ApiException.todo(...)` → gọi API sẽ nhận **501 "Chức năng chưa làm"**.
-Việc của từng người là thay phần `TODO` bằng code thật theo ghi chú ngay trên hàm.
+Entity viết **đúng theo ERD** (`database/mysql/V1__create_tables.sql`, `V2__add_foreign_keys.sql`): đúng tên bảng, tên cột, độ dài, khoá ngoại.
+Mỗi entity có sẵn một repository trống (`JpaRepository`), cần truy vấn gì thì tự thêm.
 
-| Người | Service (code ở đây) | Controller (đã nối sẵn) | API |
-|---|---|---|---|
-| **BE1** | `RegistrationService`, `OwnerProfileService`, `EmailService`, `NotificationService`, `AuditLogService` | `RegistrationController`, `OwnerProfileController`, `NotificationController` | `/api/auth/register`, `/verify-email`, `/resend-code`, `/api/owner/profile`, `/api/notifications` |
-| **BE2** | `HorseService`, `FileStorageService`, `AdmissionService` | `AdmissionController` | `POST /api/admissions`, `PUT /{id}`, `/{id}/documents`, `/{id}/submit`, `/my`, `GET /{id}` |
-| **BE3** | `AdmissionReviewService`, `StallService` | `AdmissionReviewController`, `StallController` | `GET /api/admissions`, `/{id}/return`, `/schedule`, `/papers-check`, `/exam-queue`, `/exam`, `/admit`, `/reject`, `/api/stalls/available` |
+| Bảng (ERD) | Entity | Enum dùng |
+|---|---|---|
+| users, roles, permissions, role_permissions | `User`, `Role`, `Permission` | `RoleCode` |
+| owner_profiles, email_verifications | `OwnerProfile`, `EmailVerification` | |
+| stable_areas, stalls, stall_assignments | `StableArea`, `Stall`, `StallAssignment` | `StallStatus` |
+| horses, previous_race_records | `Horse`, `PreviousRaceRecord` | `HorseSex`, `HorseBreed`, `HealthStatus`, `LifeStatus`, `DepartureType` |
+| horse_admissions, admission_documents | `HorseAdmission`, `AdmissionDocument` | `AdmissionStatus`, `QueueReason`, `DocumentType` |
+| medical_records | `MedicalRecord` | `ExamType`, `Severity`, `HealthStatus` |
+| notifications, audit_logs | `Notification`, `AuditLog` | |
 
-Phụ thuộc giữa các người (gọi service của nhau, không dùng repository của nhau):
-- BE2 `submit` gọi `ownerProfileService.isComplete` (BE1) và `notificationService`, `auditLogService` (BE1).
-- BE3 lấy hồ sơ qua `admissionService.getEntity(id)` (BE2), chọn chuồng qua `stallService` (BE3).
-- `notify`, `notifyRole`, `log` (BE1) tạm thời **không làm gì** và `EmailService` chỉ in ra log,
-  nên BE2/BE3 chạy thử được trước khi BE1 làm xong.
-
-Thứ tự gợi ý: BE1 làm `register/verify` + `OwnerProfileService.isComplete` trước; BE2 làm `getEntity`,
-`createDossier`, `submit` trước để BE3 có hồ sơ mà duyệt.
-Mỗi người tách nhánh từ `feature/flow01-skeleton`: `feature/flow01-be1`, `feature/flow01-be2`, `feature/flow01-be3`.
+Chưa có service, controller, DTO của Flow 01 – mỗi người tự tạo theo bảng phân công ở mục 2.
+Lưu ý: `users.phone` để nullable (ERD là NOT NULL) vì tài khoản quản lý đầu tiên tạo lúc khởi động chưa có số điện thoại;
+`medical_records.incident_id` tạm là cột `Long`, BE2 đổi thành `@ManyToOne Incident` khi làm Flow 03.
 
 ## 3. Luật giữa các tầng
 
@@ -86,7 +83,7 @@ Mỗi người tách nhánh từ `feature/flow01-skeleton`: `feature/flow01-be1`
 
 ## 5. Viết code
 
-- Entity có `id`, `created_at`, `updated_at` thì `extends BaseEntity`.
+- Entity viết theo ERD (`database/mysql`). Bảng nào có đủ `id`, `created_at`, `updated_at` mới `extends BaseEntity`.
 - Báo lỗi nghiệp vụ: `throw ApiException.notFound("Không tìm thấy ngựa.")`, hoặc `badRequest`, `conflict`, `forbidden`.
   Thông báo bằng **tiếng Việt, câu dễ hiểu**, không đưa mã lỗi nội bộ (SRS).
 - Danh sách có phân trang trả `PageResponse.of(page, HorseResponse::from)`.

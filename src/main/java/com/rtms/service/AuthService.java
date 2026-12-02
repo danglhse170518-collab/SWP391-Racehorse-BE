@@ -77,7 +77,6 @@ public class AuthService {
 
         user.setFailedLoginCount(0);
         user.setLockedUntil(null);
-        user.setLastLoginAt(now);
         userRepository.save(user);
 
         return buildResponse(user);

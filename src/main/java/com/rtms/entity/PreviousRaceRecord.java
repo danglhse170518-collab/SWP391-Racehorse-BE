@@ -6,7 +6,7 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-/** Cuộc đua ngựa đã chạy trước khi về trung tâm (previous_race_records, BR-53). */
+/** Cuộc đua ngựa đã chạy trước khi về trung tâm, chủ ngựa khai trong hồ sơ (previous_race_records). */
 @Entity
 @Table(name = "previous_race_records")
 @Getter
@@ -33,9 +33,11 @@ public class PreviousRaceRecord {
     @Column(length = 150)
     private String racecourse;
 
+    /** > 0 nếu có. */
     @Column(name = "distance_m")
     private Integer distanceM;
 
+    /** >= 1 nếu có. */
     @Column(name = "finish_position")
     private Integer finishPosition;
 

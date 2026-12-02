@@ -1,9 +1,6 @@
 package com.rtms.entity.enums;
 
-/**
- * Danh sách giống ngựa cố định (BR-53). Lưu vào cột horses.breed VARCHAR(50) bằng tên hằng.
- * Ngựa lai chọn CROSSBRED; độ thuần chủng được thể hiện qua phả hệ (bố, mẹ), không nhập riêng.
- */
+/** Giống ngựa (horses.breed VARCHAR(50), lưu tên hằng; BR-53). */
 public enum HorseBreed {
     THOROUGHBRED("Thuần chủng Anh (Thoroughbred)"),
     ARABIAN("Ả Rập (Arabian)"),

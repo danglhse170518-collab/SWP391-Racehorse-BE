@@ -2,10 +2,11 @@ package com.rtms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-/** Thông báo trong ứng dụng (notifications, BR-32). */
+/** Thông báo trong ứng dụng của một người dùng (notifications). */
 @Entity
 @Table(name = "notifications")
 @Getter
@@ -36,11 +37,7 @@ public class Notification {
     @Builder.Default
     private boolean read = false;
 
+    @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
-
-    @PrePersist
-    void onCreate() {
-        if (createdAt == null) createdAt = LocalDateTime.now();
-    }
 }

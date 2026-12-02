@@ -1,9 +1,10 @@
 package com.rtms.entity;
 
+import com.rtms.entity.enums.StallStatus;
 import jakarta.persistence.*;
 import lombok.*;
 
-/** Ô chuồng (stalls): thuộc một khu, có một người chăm ngựa phụ trách, chứa tối đa một ngựa (BR-11). */
+/** Ô chuồng (stalls): thuộc một khu, một người chăm ngựa phụ trách, có trạng thái (BR-11). */
 @Entity
 @Table(name = "stalls")
 @Getter
@@ -28,7 +29,8 @@ public class Stall {
     @JoinColumn(name = "groom_id")
     private User groom;
 
-    @Column(name = "is_active", nullable = false)
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
     @Builder.Default
-    private boolean active = true;
+    private StallStatus status = StallStatus.AVAILABLE;
 }

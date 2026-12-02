@@ -1,21 +1,21 @@
 package com.rtms.entity;
 
+import com.rtms.entity.enums.DepartureType;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.HorseBreed;
 import com.rtms.entity.enums.HorseSex;
 import com.rtms.entity.enums.LifeStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
- * Hồ sơ ngựa (horses). Ngựa mới khai báo ở trạng thái PENDING_ADMISSION, chỉ thành ACTIVE khi được nhận (BR-54).
- * Ngựa bố/mẹ ngoài câu lạc bộ lưu với external = true: không chủ, không chuồng (BR-07).
+ * Hồ sơ ngựa (horses): mã, phả hệ, chủ, ô chuồng, sức khoẻ, HLV và bác sĩ phụ trách, trạng thái vòng đời.
+ * Ngựa bố/mẹ ngoài câu lạc bộ lưu với external = true, lifeStatus = EXTERNAL (BR-07).
  */
 @Entity
 @Table(name = "horses")
@@ -30,17 +30,15 @@ public class Horse {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** HR-0001, HR-0002… (BR-06). Cột NOT NULL nên lúc thêm mới dùng mã tạm, đổi thành HR-xxxx ngay sau khi có id. */
-    @Column(nullable = false, unique = true, length = 10)
+    /** HR-0001, HR-0002… (BR-06). */
+    @Column(unique = true, length = 10)
     private String code;
 
     @Column(nullable = false, length = 100)
     private String name;
 
-    /** Đường dẫn ảnh đã lưu; chuỗi rỗng khi chưa tải ảnh (ngựa ngoài không có ảnh). */
     @Column(name = "photo_url", nullable = false, length = 500)
-    @Builder.Default
-    private String photoUrl = "";
+    private String photoUrl;
 
     @Enumerated(EnumType.STRING)
     @Column(length = 50)
@@ -78,14 +76,24 @@ public class Horse {
     @JoinColumn(name = "owner_id")
     private User owner;
 
+    /** HLV trưởng phụ trách. */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "stall_id")
+    @JoinColumn(name = "trainer_id")
+    private User trainer;
+
+    /** Bác sĩ thú y phụ trách. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "vet_id")
+    private User vet;
+
+    /** Mỗi ô chuồng chứa tối đa một ngựa (unique). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "stall_id", unique = true)
     private Stall stall;
 
     @Column(name = "weight_kg", precision = 5, scale = 1)
     private BigDecimal weightKg;
 
-    /** Tiền sử bệnh chủ ngựa khai, bác sĩ thú y đọc trước khi khám nhập chuồng (BR-53). */
     @Column(name = "declared_medical_history", length = 1000)
     private String declaredMedicalHistory;
 
@@ -101,25 +109,20 @@ public class Horse {
     @Column(name = "life_status", nullable = false, length = 20)
     private LifeStatus lifeStatus;
 
-    /** Ngày nhận vào chuồng: mọi chi phí tính từ ngày này (BR-55). */
     @Column(name = "admitted_at")
     private LocalDate admittedAt;
 
+    @Column(name = "departed_at")
+    private LocalDate departedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "departure_type", length = 20)
+    private DepartureType departureType;
+
+    @Column(name = "departure_note", length = 500)
+    private String departureNote;
+
+    @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
-
-    /** Các cuộc đua trước khi về trung tâm, chủ ngựa khai trong hồ sơ. */
-    @OneToMany(mappedBy = "horse", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("raceDate DESC")
-    @Builder.Default
-    private List<PreviousRaceRecord> previousRaces = new ArrayList<>();
-
-    @PrePersist
-    void onCreate() {
-        if (createdAt == null) createdAt = LocalDateTime.now();
-    }
-
-    public boolean hasPhoto() {
-        return photoUrl != null && !photoUrl.isBlank();
-    }
 }
