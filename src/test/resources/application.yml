@@ -23,3 +23,15 @@ app:
     admin-email: admin@rtms.local
     admin-password: Admin@123
     admin-full-name: Club Manager
+    demo-data: true
+  verification:
+    code-valid-hours: 24
+    resend-cooldown-seconds: 60
+    max-sends-per-day: 5
+    max-wrong-attempts: 5
+    unverified-retention-days: 7
+  upload:
+    dir: target/test-uploads
+    max-document-bytes: 10485760
+  mail:
+    from: no-reply@rtms.local

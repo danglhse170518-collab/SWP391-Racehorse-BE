@@ -42,6 +42,28 @@ BE3 làm Flow 04, 05, 06 (chăm sóc, đua, hoá đơn).
 
 Mỗi người chỉ sửa file có tiền tố của mình. Cần sửa file của người khác thì nhắn người đó.
 
+## 2a. Flow 01 – chia việc cho 3 BE (nhánh `feature/flow01-skeleton`)
+
+Khung đã có sẵn: **entity, enum, repository, DTO, controller** (đủ API trên Swagger).
+Mỗi hàm trong service đang `throw ApiException.todo(...)` → gọi API sẽ nhận **501 "Chức năng chưa làm"**.
+Việc của từng người là thay phần `TODO` bằng code thật theo ghi chú ngay trên hàm.
+
+| Người | Service (code ở đây) | Controller (đã nối sẵn) | API |
+|---|---|---|---|
+| **BE1** | `RegistrationService`, `OwnerProfileService`, `EmailService`, `NotificationService`, `AuditLogService` | `RegistrationController`, `OwnerProfileController`, `NotificationController` | `/api/auth/register`, `/verify-email`, `/resend-code`, `/api/owner/profile`, `/api/notifications` |
+| **BE2** | `HorseService`, `FileStorageService`, `AdmissionService` | `AdmissionController` | `POST /api/admissions`, `PUT /{id}`, `/{id}/documents`, `/{id}/submit`, `/my`, `GET /{id}` |
+| **BE3** | `AdmissionReviewService`, `StallService` | `AdmissionReviewController`, `StallController` | `GET /api/admissions`, `/{id}/return`, `/schedule`, `/papers-check`, `/exam-queue`, `/exam`, `/admit`, `/reject`, `/api/stalls/available` |
+
+Phụ thuộc giữa các người (gọi service của nhau, không dùng repository của nhau):
+- BE2 `submit` gọi `ownerProfileService.isComplete` (BE1) và `notificationService`, `auditLogService` (BE1).
+- BE3 lấy hồ sơ qua `admissionService.getEntity(id)` (BE2), chọn chuồng qua `stallService` (BE3).
+- `notify`, `notifyRole`, `log` (BE1) tạm thời **không làm gì** và `EmailService` chỉ in ra log,
+  nên BE2/BE3 chạy thử được trước khi BE1 làm xong.
+
+Thứ tự gợi ý: BE1 làm `register/verify` + `OwnerProfileService.isComplete` trước; BE2 làm `getEntity`,
+`createDossier`, `submit` trước để BE3 có hồ sơ mà duyệt.
+Mỗi người tách nhánh từ `feature/flow01-skeleton`: `feature/flow01-be1`, `feature/flow01-be2`, `feature/flow01-be3`.
+
 ## 3. Luật giữa các tầng
 
 - `controller` chỉ gọi `service`. **Không gọi thẳng `repository`.**

@@ -37,4 +37,9 @@ public class ApiException extends RuntimeException {
     public static ApiException forbidden(String message) {
         return new ApiException(HttpStatus.FORBIDDEN, message);
     }
+
+    /** 501 for a skeleton method nobody has coded yet, e.g. {@code ApiException.todo("BE2", "Nộp hồ sơ")}. */
+    public static ApiException todo(String owner, String feature) {
+        return new ApiException(HttpStatus.NOT_IMPLEMENTED, "[" + owner + "] Chức năng chưa làm: " + feature + ".");
+    }
 }
