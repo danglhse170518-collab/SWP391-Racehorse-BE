@@ -23,4 +23,5 @@ app:
     admin-email: admin@rtms.local
     admin-password: Admin@123
     admin-full-name: Club Manager
+    admin-phone: "0900000000"
     demo-data: true

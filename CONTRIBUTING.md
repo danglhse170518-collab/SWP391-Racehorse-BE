@@ -58,8 +58,8 @@ Mỗi entity có sẵn một repository trống (`JpaRepository`), cần truy v�
 | notifications, audit_logs | `Notification`, `AuditLog` | |
 
 Chưa có service, controller, DTO của Flow 01 – mỗi người tự tạo theo bảng phân công ở mục 2.
-Lưu ý: `users.phone` để nullable (ERD là NOT NULL) vì tài khoản quản lý đầu tiên tạo lúc khởi động chưa có số điện thoại;
-`medical_records.incident_id` tạm là cột `Long`, BE2 đổi thành `@ManyToOne Incident` khi làm Flow 03.
+Script tạo database theo ERD: `database/mysql` (xem README). Đã kiểm tra app chạy với `ddl-auto=validate` trên database tạo từ V1–V3.
+Lưu ý: `medical_records.incident_id` tạm là cột `Long`, BE2 đổi thành `@ManyToOne Incident` khi làm Flow 03.
 
 ## 3. Luật giữa các tầng
 

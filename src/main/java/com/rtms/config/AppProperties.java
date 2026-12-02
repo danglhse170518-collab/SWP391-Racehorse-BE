@@ -14,5 +14,6 @@ public record AppProperties(Jwt jwt, Security security, Cors cors, Seed seed) {
     public record Cors(List<String> allowedOrigins) {}
 
     /** demoData = true: tạo tài khoản bác sĩ thú y, HLV, người chăm ngựa và khu/ô chuồng mẫu để chạy thử. */
-    public record Seed(String adminEmail, String adminPassword, String adminFullName, boolean demoData) {}
+    public record Seed(String adminEmail, String adminPassword, String adminFullName, String adminPhone,
+                       boolean demoData) {}
 }

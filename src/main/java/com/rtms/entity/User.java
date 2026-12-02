@@ -30,8 +30,7 @@ public class User {
     @Column(nullable = false, unique = true, length = 150)
     private String email;
 
-    /** ERD: NOT NULL. Để nullable vì tài khoản quản lý đầu tiên tạo lúc khởi động chưa có số điện thoại. */
-    @Column(unique = true, length = 10)
+    @Column(nullable = false, unique = true, length = 10)
     private String phone;
 
     @Column(name = "password_hash", nullable = false, length = 100)

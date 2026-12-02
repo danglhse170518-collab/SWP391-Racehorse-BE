@@ -1,0 +1,52 @@
+-- RTMS (Racehorse Training & Management System) - MySQL 8.0+
+-- U1: undo V1 (drops every table; run U2 first)
+-- Kind: schema (DDL), destroys all data. Generated from the SRS database design; do not edit after it has been applied anywhere.
+
+DROP TABLE IF EXISTS `system_settings`;
+DROP TABLE IF EXISTS `audit_logs`;
+DROP TABLE IF EXISTS `notifications`;
+DROP TABLE IF EXISTS `payment_orders`;
+DROP TABLE IF EXISTS `payments`;
+DROP TABLE IF EXISTS `invoice_lines`;
+DROP TABLE IF EXISTS `invoices`;
+DROP TABLE IF EXISTS `cost_entries`;
+DROP TABLE IF EXISTS `race_entries`;
+DROP TABLE IF EXISTS `races`;
+DROP TABLE IF EXISTS `supply_requests`;
+DROP TABLE IF EXISTS `stock_count_items`;
+DROP TABLE IF EXISTS `stock_counts`;
+DROP TABLE IF EXISTS `supply_transactions`;
+DROP TABLE IF EXISTS `supply_stocks`;
+DROP TABLE IF EXISTS `supplies`;
+DROP TABLE IF EXISTS `care_task_items`;
+DROP TABLE IF EXISTS `care_tasks`;
+DROP TABLE IF EXISTS `diet_items`;
+DROP TABLE IF EXISTS `diet_plans`;
+DROP TABLE IF EXISTS `preventive_care`;
+DROP TABLE IF EXISTS `training_locks`;
+DROP TABLE IF EXISTS `prescriptions`;
+DROP TABLE IF EXISTS `medical_followups`;
+DROP TABLE IF EXISTS `medical_records`;
+DROP TABLE IF EXISTS `incident_photos`;
+DROP TABLE IF EXISTS `incidents`;
+DROP TABLE IF EXISTS `threshold_alerts`;
+DROP TABLE IF EXISTS `vital_signs`;
+DROP TABLE IF EXISTS `session_videos`;
+DROP TABLE IF EXISTS `training_sessions`;
+DROP TABLE IF EXISTS `training_plans`;
+DROP TABLE IF EXISTS `training_plan_templates`;
+DROP TABLE IF EXISTS `horses`;
+DROP TABLE IF EXISTS `admission_documents`;
+DROP TABLE IF EXISTS `previous_race_records`;
+DROP TABLE IF EXISTS `horse_admissions`;
+DROP TABLE IF EXISTS `stall_assignments`;
+DROP TABLE IF EXISTS `stalls`;
+DROP TABLE IF EXISTS `stable_areas`;
+DROP TABLE IF EXISTS `password_reset_codes`;
+DROP TABLE IF EXISTS `email_verifications`;
+DROP TABLE IF EXISTS `owner_profiles`;
+DROP TABLE IF EXISTS `staff_profiles`;
+DROP TABLE IF EXISTS `users`;
+DROP TABLE IF EXISTS `role_permissions`;
+DROP TABLE IF EXISTS `permissions`;
+DROP TABLE IF EXISTS `roles`;
