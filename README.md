@@ -57,17 +57,22 @@ và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustC
 
 `mvn test` (dùng H2 trong bộ nhớ, không cần MySQL).
 
-## Deploy (Render + MySQL Aiven, giống EXE101)
+## Deploy (Render Free + TiDB Cloud Starter, giống EXE101)
 
-1. **Database (Aiven MySQL):** tạo service MySQL, lấy Host / Port / User / Password trong *Connection information*.
-   Chạy `database/mysql/V1` → `V2` → `V3` vào database (tên mặc định `defaultdb`).
-2. **Render → New → Web Service** → chọn repo này, nhánh `main`, *Language: Docker* (Render dùng `Dockerfile` ở gốc repo).
+Đang chạy: https://swp391-racehorse-be.onrender.com/swagger-ui/index.html
+
+1. **Database (TiDB Cloud Starter, miễn phí, tương thích MySQL):** tạo instance ở AWS Singapore, mở *Connect* để lấy Host / User và bấm *Generate Password*.
+   Nạp V1 → V2 → V3 vào database `rtms` (script hỏi mật khẩu trong terminal, không lưu lại):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File databasemysqlload-tidb.ps1 -DbHost <host> -User <prefix>.root
+   ```
+2. **Render → New → Web Service** → chọn repo này, nhánh `main`, *Language: Docker* (Render dùng `Dockerfile` ở gốc repo), gói Free.
 3. **Environment variables** trên Render:
 
 | Biến | Giá trị |
 |---|---|
-| `DB_URL` | `jdbc:mysql://<host>:<port>/defaultdb?sslMode=REQUIRED&serverTimezone=Asia/Ho_Chi_Minh` |
-| `DB_USERNAME` / `DB_PASSWORD` | user / mật khẩu Aiven |
+| `DB_URL` | `jdbc:mysql://<host>:4000/rtms?sslMode=VERIFY_IDENTITY&serverTimezone=Asia/Ho_Chi_Minh` |
+| `DB_USERNAME` / `DB_PASSWORD` | user (`<prefix>.root`) / mật khẩu TiDB |
 | `JWT_SECRET` | chuỗi Base64 ≥ 32 byte, khác bản dev |
 | `ADMIN_PASSWORD` | mật khẩu tài khoản quản lý đầu tiên |
 | `CORS_ORIGINS` | domain frontend, ví dụ `https://rtms-fe.vercel.app` |
