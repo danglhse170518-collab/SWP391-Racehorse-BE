@@ -56,3 +56,23 @@ và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustC
 ## Test
 
 `mvn test` (dùng H2 trong bộ nhớ, không cần MySQL).
+
+## Deploy (Render + MySQL Aiven, giống EXE101)
+
+1. **Database (Aiven MySQL):** tạo service MySQL, lấy Host / Port / User / Password trong *Connection information*.
+   Chạy `database/mysql/V1` → `V2` → `V3` vào database (tên mặc định `defaultdb`).
+2. **Render → New → Web Service** → chọn repo này, nhánh `main`, *Language: Docker* (Render dùng `Dockerfile` ở gốc repo).
+3. **Environment variables** trên Render:
+
+| Biến | Giá trị |
+|---|---|
+| `DB_URL` | `jdbc:mysql://<host>:<port>/defaultdb?sslMode=REQUIRED&serverTimezone=Asia/Ho_Chi_Minh` |
+| `DB_USERNAME` / `DB_PASSWORD` | user / mật khẩu Aiven |
+| `JWT_SECRET` | chuỗi Base64 ≥ 32 byte, khác bản dev |
+| `ADMIN_PASSWORD` | mật khẩu tài khoản quản lý đầu tiên |
+| `CORS_ORIGINS` | domain frontend, ví dụ `https://rtms-fe.vercel.app` |
+| `DDL_AUTO` | `validate` (database đã tạo bằng script) |
+| `SEED_DEMO_DATA` | `false` khi chạy thật |
+
+Render tự đặt `PORT`. Sau khi deploy: `https://<tên-service>.onrender.com/swagger-ui.html`.
+Gói Free của Render ngủ sau 15 phút không có request, lần gọi đầu mất ~1 phút để thức dậy.
