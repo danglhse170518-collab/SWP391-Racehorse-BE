@@ -1,0 +1,473 @@
+# Tài liệu API cho Frontend (RTMS Backend)
+
+## 1. Thông tin kết nối chung
+
+- **Base URL:** `http://localhost:8080`
+- **Swagger UI:** `http://localhost:8080/swagger-ui.html`
+- **OpenAPI JSON:** `http://localhost:8080/v3/api-docs`
+- **CORS mặc định:** `http://localhost:5173`, `http://localhost:3000` (cấu hình qua `app.cors.allowed-origins` / biến môi trường `CORS_ORIGINS`)
+  - Methods: `GET, POST, PUT, PATCH, DELETE, OPTIONS`
+  - Headers: `Authorization, Content-Type`
+- **Xác thực JWT:**
+  - Truyền header: `Authorization: Bearer <accessToken>`
+  - Thời hạn token mặc định: `480` phút (`app.jwt.expiration-minutes`)
+- **Format phân trang (`PageResponse<T>`):** `page` bắt đầu từ `0`
+  ```json
+  {
+    "items": [],
+    "page": 0,
+    "size": 20,
+    "totalItems": 0,
+    "totalPages": 0
+  }
+  ```
+- **Format lỗi (`ErrorResponse`):** (`errors` chỉ xuất hiện khi có lỗi validation từng field)
+  ```json
+  {
+    "status": 400,
+    "message": "Thông báo lỗi tiếng Việt",
+    "errors": {
+      "fieldName": "Chi tiết lỗi của field"
+    },
+    "timestamp": "2026-12-03T21:30:00"
+  }
+  ```
+
+### Tài khoản seed mặc định (môi trường dev)
+
+| Role | Email | Mật khẩu | Lưu ý |
+|---|---|---|---|
+| `CLUB_MANAGER` | `admin@rtms.local` | `Admin@123` | Lần đăng nhập đầu có `mustChangePassword = true`, cần đổi mật khẩu qua `/api/auth/change-password` |
+| `VETERINARIAN` | `vet@rtms.local` | `Demo@123` | Tạo khi `app.seed.demo-data=true` |
+| `HEAD_TRAINER` | `trainer@rtms.local` | `Demo@123` | Tạo khi `app.seed.demo-data=true` |
+| `GROOM` | `groom@rtms.local` | `Demo@123` | Tạo khi `app.seed.demo-data=true` |
+
+---
+
+## 2. Auth & Đăng ký chủ ngựa (`/api/auth`)
+
+### `POST /api/auth/login` (Public)
+Đăng nhập bằng email và mật khẩu.
+
+- **Request body:**
+  ```json
+  {
+    "email": "admin@rtms.local",
+    "password": "Admin@123"
+  }
+  ```
+- **Response `200 OK` (`LoginResponse`):**
+  ```json
+  {
+    "accessToken": "eyJhbGciOi...",
+    "tokenType": "Bearer",
+    "expiresAt": "2026-12-03T22:30:00Z",
+    "mustChangePassword": true,
+    "user": {
+      "id": 1,
+      "fullName": "Club Manager",
+      "email": "admin@rtms.local",
+      "phone": null,
+      "avatarUrl": null,
+      "role": "CLUB_MANAGER",
+      "roleName": "Quản lý câu lạc bộ",
+      "permissions": [],
+      "mustChangePassword": true
+    }
+  }
+  ```
+  > Nếu `mustChangePassword === true`, Frontend cần điều hướng user sang màn hình đổi mật khẩu trước khi vào ứng dụng.
+
+### `POST /api/auth/register` (Public)
+Đăng ký tài khoản chủ ngựa (`HORSE_OWNER`).
+
+- **Request body (`RegisterOwnerRequest`):**
+  ```json
+  {
+    "fullName": "Nguyễn Văn A",
+    "email": "owner@example.com",
+    "phone": "0901234567",
+    "password": "Password@123",
+    "confirmPassword": "Password@123"
+  }
+  ```
+  - `password`: 8–72 ký tự.
+- **Response `201 Created`:**
+  - Nếu `app.registration.enabled = true` (đang bật trong `application-local.yml`): trả về `LoginResponse` (đăng nhập ngay không cần xác minh email).
+  - Nếu `app.registration.enabled = false` (mặc định): trả về `MessageResponse`:
+    ```json
+    {
+      "message": "Đăng ký thành công. Vui lòng nhập mã xác minh đã gửi tới email của bạn."
+    }
+    ```
+
+### `POST /api/auth/verify-email` (Public)
+Xác minh email bằng mã 6 chữ số (khi `app.registration.enabled = false`).
+
+- **Request body:**
+  ```json
+  {
+    "email": "owner@example.com",
+    "code": "123456"
+  }
+  ```
+- **Response `200 OK`:**
+  ```json
+  {
+    "message": "Xác minh email thành công. Bạn có thể đăng nhập."
+  }
+  ```
+
+### `POST /api/auth/resend-code` (Public)
+Gửi lại mã xác minh (cooldown 60 giây, tối đa 5 lần/ngày).
+
+- **Request body:**
+  ```json
+  {
+    "email": "owner@example.com"
+  }
+  ```
+- **Response `200 OK`:**
+  ```json
+  {
+    "message": "Đã gửi mã xác minh mới tới email của bạn."
+  }
+  ```
+
+### `GET /api/auth/me` (Authenticated)
+Lấy thông tin tài khoản đang đăng nhập (`UserInfo`).
+
+### `POST /api/auth/change-password` (Authenticated)
+Đổi mật khẩu và nhận JWT mới.
+
+- **Request body:**
+  ```json
+  {
+    "currentPassword": "Admin@123",
+    "newPassword": "NewPassword@123",
+    "confirmPassword": "NewPassword@123"
+  }
+  ```
+- **Response `200 OK`:** `LoginResponse` (với `accessToken` mới và `mustChangePassword = false`).
+
+### `POST /api/auth/logout` (Authenticated)
+Huỷ token hiện tại.
+
+- **Response `200 OK`:**
+  ```json
+  {
+    "message": "Đăng xuất thành công."
+  }
+  ```
+
+---
+
+## 3. Hồ sơ chủ ngựa (`/api/owner/profile`)
+
+> Yêu cầu role `HORSE_OWNER`. Chủ ngựa cần hoàn tất hồ sơ (`complete: true`) trước khi nộp hồ sơ ngựa đầu tiên.
+
+### `GET /api/owner/profile`
+- **Response `200 OK` (`OwnerProfileResponse`):**
+  ```json
+  {
+    "fullName": "Nguyễn Văn A",
+    "email": "owner@example.com",
+    "phone": "0901234567",
+    "address": "123 Đường ABC, TP.HCM",
+    "citizenId": "079099001234",
+    "taxCode": null,
+    "complete": true
+  }
+  ```
+
+### `PUT /api/owner/profile`
+- **Request body (`OwnerProfileRequest`):**
+  - `address`: bắt buộc, tối đa 255 ký tự.
+  - `citizenId`: rỗng hoặc đúng 12 chữ số (`^[0-9]{12}$`).
+  - `taxCode`: rỗng hoặc 10 chữ số / `10 số-3 số` (`^[0-9]{10}(-[0-9]{3})?$`).
+  - Cần có ít nhất `citizenId` hoặc `taxCode`.
+  ```json
+  {
+    "address": "123 Đường ABC, TP.HCM",
+    "citizenId": "079099001234",
+    "taxCode": ""
+  }
+  ```
+- **Response `200 OK`:** `OwnerProfileResponse`
+
+---
+
+## 4. Hồ sơ nhập chuồng — Flow 01 (`/api/admissions`)
+
+### Chủ ngựa (`HORSE_OWNER`)
+
+| Method | Endpoint | Mô tả | Request |
+|---|---|---|---|
+| `POST` | `/api/admissions` | Tạo hồ sơ nháp (`DRAFT`), trả `201` | `DossierRequest` |
+| `PUT` | `/api/admissions/{id}` | Sửa hồ sơ khi đang `DRAFT` hoặc `RETURNED` | `DossierRequest` |
+| `POST` | `/api/admissions/{id}/documents` | Upload giấy tờ (PDF, JPG, PNG; tối đa 10 MB) | `multipart/form-data`: query `docType` (mặc định `OTHER`) + part `file` |
+| `DELETE` | `/api/admissions/{id}/documents/{docId}` | Xoá một file giấy tờ | — |
+| `POST` | `/api/admissions/{id}/submit` | Nộp hồ sơ để câu lạc bộ duyệt | — |
+| `GET` | `/api/admissions/my` | Danh sách hồ sơ của tôi (`List<AdmissionResponse>`) | — |
+
+- **`DossierRequest`:**
+  ```json
+  {
+    "name": "Thunder Bolt",
+    "birthDate": "2022-03-15",
+    "sex": "MALE",
+    "color": "Bay",
+    "microchipId": "123456789012345",
+    "registrationNo": "VN-2022-001",
+    "sire": {
+      "horseId": null,
+      "name": "Sire Name",
+      "registrationNo": "EXT-001"
+    },
+    "dam": {
+      "horseId": 2,
+      "name": null,
+      "registrationNo": null
+    }
+  }
+  ```
+  > Với `sire` / `dam` (`ParentRequest`): gửi `horseId` nếu ngựa đã có trong hệ thống, hoặc gửi `name` (+ `registrationNo`) nếu là ngựa ngoài câu lạc bộ, hoặc bỏ trống/`null` nếu không rõ.
+
+### Xem chung (`HORSE_OWNER`, `CLUB_MANAGER`, `VETERINARIAN`)
+
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `GET` | `/api/admissions/{id}` | Chi tiết hồ sơ (bao gồm `documents` và `exam`) |
+| `GET` | `/api/admissions/{id}/documents/{docId}/file` | Xem / tải trực tiếp file giấy tờ |
+
+### Quản lý câu lạc bộ (`CLUB_MANAGER`)
+
+| Method | Endpoint | Mô tả | Request |
+|---|---|---|---|
+| `GET` | `/api/admissions` | Hàng chờ duyệt (mặc định `SUBMITTED` + `SCHEDULED`) | Query: `status` (có thể truyền nhiều), `page=0`, `size=20` → `PageResponse<AdmissionResponse>` |
+| `POST` | `/api/admissions/{id}/return` | Trả hồ sơ cho chủ ngựa bổ sung | `{ "reason": "..." }` |
+| `POST` | `/api/admissions/{id}/schedule` | Hẹn ngày ngựa đến | `{ "arrivalDate": "2026-12-10" }` |
+| `POST` | `/api/admissions/{id}/papers-check` | Ghi kết quả đối chiếu giấy tờ & quét microchip | `{ "scannedMicrochipId": "123456789012345", "papersMatch": true }` |
+| `POST` | `/api/admissions/{id}/admit` | Nhận ngựa và xếp ô chuồng | `{ "stallId": 1 }` |
+| `POST` | `/api/admissions/{id}/reject` | Từ chối hồ sơ | `{ "reason": "..." }` |
+
+### Bác sĩ thú y (`VETERINARIAN`)
+
+| Method | Endpoint | Mô tả | Request |
+|---|---|---|---|
+| `GET` | `/api/admissions/exam-queue` | Danh sách ngựa chờ khám nhập chuồng | Query: `page=0`, `size=20` → `PageResponse<AdmissionResponse>` |
+| `POST` | `/api/admissions/{id}/exam` | Ghi kết quả khám nhập chuồng | `AdmissionExamRequest` |
+
+- **`AdmissionExamRequest`:**
+  ```json
+  {
+    "symptoms": "Không có triệu chứng bất thường",
+    "diagnosis": "Sức khoẻ tốt, đủ điều kiện nhập chuồng",
+    "healthStatus": "ELIGIBLE",
+    "fitForTraining": true,
+    "weightKg": 465.5,
+    "examFee": 500000
+  }
+  ```
+
+### Cấu trúc `AdmissionResponse`
+```json
+{
+  "id": 1,
+  "status": "SUBMITTED",
+  "statusLabel": "Đã nộp",
+  "horse": {
+    "id": 10,
+    "code": "HR-0010",
+    "name": "Thunder Bolt",
+    "birthDate": "2022-03-15",
+    "sex": "MALE",
+    "color": "Bay",
+    "microchipId": "123456789012345",
+    "registrationNo": "VN-2022-001",
+    "sire": { "id": 1, "code": "HR-0001", "name": "...", "registrationNo": "...", "external": true },
+    "dam": { "id": 2, "code": "HR-0002", "name": "...", "registrationNo": "...", "external": false },
+    "healthStatus": "ELIGIBLE",
+    "lifeStatus": "PENDING_ADMISSION",
+    "stallCode": "A-01",
+    "admittedAt": "2026-12-10",
+    "weightKg": 465.5
+  },
+  "owner": {
+    "id": 5,
+    "fullName": "Nguyễn Văn A",
+    "email": "owner@example.com",
+    "phone": "0901234567"
+  },
+  "submittedAt": "2026-12-03T10:00:00",
+  "returnReason": null,
+  "arrivalDate": "2026-12-10",
+  "papersChecked": false,
+  "exam": {
+    "id": 1,
+    "vetName": "Bác sĩ Demo",
+    "examDate": "2026-12-10T09:00:00",
+    "symptoms": "...",
+    "diagnosis": "...",
+    "healthStatus": "ELIGIBLE",
+    "fitForTraining": true,
+    "examFee": 500000
+  },
+  "decidedAt": null,
+  "decisionReason": null,
+  "documents": [
+    {
+      "id": 1,
+      "docType": "REGISTRATION_PAPER",
+      "originalName": "giay-dang-ky.pdf",
+      "contentType": "application/pdf",
+      "uploadedAt": "2026-12-03T09:55:00"
+    }
+  ],
+  "createdAt": "2026-12-03T09:50:00",
+  "updatedAt": "2026-12-03T10:00:00"
+}
+```
+> Các field `null` được ẩn khỏi JSON (`@JsonInclude(NON_NULL)`). Trong danh sách (queue/my), `documents` và `exam` không được trả về.
+
+---
+
+## 5. Quản lý ngựa & Đăng ký ngựa (`/api/horses`)
+
+| Method | Endpoint | Role | Mô tả |
+|---|---|---|---|
+| `GET` | `/api/horses` | Authenticated | Danh sách phân trang. Query: `search`, `status` (`LifeStatus`), `registrationStatus` (`HorseRegistrationStatus`), `page=0`, `size=20` |
+| `GET` | `/api/horses/{id}` | Authenticated | Chi tiết ngựa (`HorseResponse`) |
+| `GET` | `/api/horses/available-stalls` | `CLUB_MANAGER` | Ô chuồng trống `[{ id, code, areaName }]` |
+| `POST` | `/api/horses` | `HORSE_OWNER` | Tạo hồ sơ ngựa nháp (`201 Created`, body `SaveHorseRequest`) |
+| `PUT` | `/api/horses/{id}` | `HORSE_OWNER` | Cập nhật ngựa khi `DRAFT` hoặc `REJECTED` (body `SaveHorseRequest`) |
+| `POST` | `/api/horses/{id}/submit` | `HORSE_OWNER` | Gửi yêu cầu duyệt (bắt buộc đã upload ảnh ngựa) |
+| `POST` | `/api/horses/{id}/approve` | `CLUB_MANAGER` | Duyệt yêu cầu & xếp chuồng: `{ "stallId": 1 }` |
+| `POST` | `/api/horses/{id}/reject` | `CLUB_MANAGER` | Từ chối yêu cầu: `{ "reason": "..." }` |
+| `DELETE` | `/api/horses/{id}` | `CLUB_MANAGER \| HORSE_OWNER` | Xoá mềm ngựa (`204 No Content`) |
+| `PUT` | `/api/horses/{id}/photo` | Authenticated (chủ ngựa khi sửa) | Upload / cập nhật ảnh ngựa (`multipart/form-data`, part `file`) |
+| `DELETE` | `/api/horses/{id}/photo` | Authenticated (chủ ngựa khi sửa) | Xoá ảnh ngựa (`204 No Content`) |
+| `GET` | `/api/horses/{id}/documents` | Authenticated | Danh sách tài liệu (`List<HorseDocumentResponse>`) |
+| `POST` | `/api/horses/{id}/documents` | Authenticated (chủ ngựa khi sửa) | Upload tài liệu (`201 Created`): query `docType` + `multipart/form-data` part `file` |
+| `PUT` | `/api/horses/{id}/documents/{documentId}` | Authenticated (chủ ngựa khi sửa) | Thay thế tài liệu: query `docType` + `multipart/form-data` part `file` |
+| `DELETE` | `/api/horses/{id}/documents/{documentId}` | Authenticated (chủ ngựa khi sửa) | Xoá tài liệu (`204 No Content`) |
+
+- **`SaveHorseRequest`:**
+  ```json
+  {
+    "name": "Thunder Bolt",
+    "breed": "THOROUGHBRED",
+    "birthDate": "2022-03-15",
+    "sex": "MALE",
+    "color": "Bay",
+    "microchipId": "123456789012345",
+    "registrationNo": "VN-2022-001",
+    "sireId": null,
+    "damId": null,
+    "external": false,
+    "ownerId": null,
+    "weightKg": 460.5,
+    "declaredMedicalHistory": "Đã tiêm phòng đầy đủ"
+  }
+  ```
+- **`HorseResponse`:**
+  ```json
+  {
+    "id": 1,
+    "code": "HR-0001",
+    "name": "Thunder Bolt",
+    "photoUrl": "https://res.cloudinary.com/...",
+    "breed": "THOROUGHBRED",
+    "birthDate": "2022-03-15",
+    "sex": "MALE",
+    "color": "Bay",
+    "microchipId": "123456789012345",
+    "registrationNo": "VN-2022-001",
+    "sireId": null,
+    "damId": null,
+    "external": false,
+    "ownerId": 5,
+    "weightKg": 460.5,
+    "declaredMedicalHistory": "Đã tiêm phòng đầy đủ",
+    "healthStatus": null,
+    "lifeStatus": "PENDING_ADMISSION",
+    "trainerId": null,
+    "vetId": null,
+    "stallId": null,
+    "createdAt": "2026-12-03T10:00:00",
+    "registrationStatus": "DRAFT",
+    "reviewReason": null,
+    "reviewedAt": null,
+    "reviewedById": null
+  }
+  ```
+- **`HorseDocumentResponse`:**
+  ```json
+  {
+    "id": 1,
+    "docType": "REGISTRATION_PAPER",
+    "fileUrl": "https://res.cloudinary.com/...",
+    "fileName": "giay-to.pdf",
+    "uploadedAt": "2026-12-03T10:05:00"
+  }
+  ```
+
+---
+
+## 6. Chuồng, Thông báo & Cấu hình Upload
+
+### Ô chuồng (`/api/stalls`)
+- **`GET /api/stalls/available`** (`CLUB_MANAGER`): Danh sách ô chuồng còn trống.
+  ```json
+  [
+    {
+      "id": 1,
+      "code": "A-01",
+      "areaName": "Khu A",
+      "groomName": "Người chăm ngựa Demo"
+    }
+  ]
+  ```
+
+### Thông báo (`/api/notifications`)
+- **`GET /api/notifications?page=0&size=20`** (Authenticated): Danh sách thông báo của user hiện tại, mới nhất trước (`PageResponse<NotificationResponse>`).
+  ```json
+  {
+    "id": 1,
+    "title": "Hồ sơ đã được duyệt",
+    "content": "...",
+    "link": "/admissions/1",
+    "read": false,
+    "createdAt": "2026-12-03T10:00:00"
+  }
+  ```
+- **`GET /api/notifications/unread-count`** (Authenticated): Số thông báo chưa đọc.
+  ```json
+  { "count": 3 }
+  ```
+- **`POST /api/notifications/{id}/read`** (Authenticated): Đánh dấu thông báo đã đọc (`200 OK`).
+
+### Giới hạn Upload (`/api/upload-limits`)
+- **`GET /api/upload-limits`** (Authenticated): Lấy cấu hình kích thước upload từ backend.
+  ```json
+  {
+    "maxFileBytes": 52428800,
+    "maxRequestBytes": 53477376,
+    "photoTypes": ["image/jpeg", "image/png", "image/webp"]
+  }
+  ```
+
+---
+
+## 7. Danh sách Enum tham chiếu
+
+| Enum | Giá trị |
+|---|---|
+| `RoleCode` | `CLUB_MANAGER`, `HEAD_TRAINER`, `VETERINARIAN`, `GROOM`, `HORSE_OWNER` |
+| `HorseSex` | `MALE`, `FEMALE`, `GELDING` |
+| `HorseBreed` | `THOROUGHBRED`, `ARABIAN`, `ANGLO_ARAB`, `QUARTER_HORSE`, `STANDARDBRED`, `APPALOOSA`, `VIETNAMESE_LOCAL`, `CROSSBRED`, `OTHER` |
+| `HealthStatus` | `ELIGIBLE`, `MONITORING`, `INJURED`, `QUARANTINE` |
+| `LifeStatus` | `PENDING_ADMISSION`, `NOT_ADMITTED`, `ACTIVE`, `RETIRED`, `SOLD`, `WITHDRAWN`, `DECEASED`, `EXTERNAL` |
+| `AdmissionStatus` | `DRAFT`, `SUBMITTED`, `RETURNED`, `SCHEDULED`, `ADMITTED`, `REJECTED` |
+| `HorseRegistrationStatus` | `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED` |
+| `DocumentType` | `REGISTRATION_PAPER`, `OWNERSHIP_PROOF`, `VACCINATION_BOOK`, `OTHER` |
