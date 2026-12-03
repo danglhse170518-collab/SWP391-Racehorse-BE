@@ -389,6 +389,7 @@ CREATE TABLE `diet_plans` (
   `status` VARCHAR(20) NOT NULL,
   `vet_note` VARCHAR(500) NULL,
   `valid_from` DATE NULL,
+  `created_at` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
   CONSTRAINT `pk_diet_plans` PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Diet plans of a horse: who proposed and approved them, status, vet note and valid-from date.';
 
@@ -410,12 +411,16 @@ CREATE TABLE `care_tasks` (
   `task_type` VARCHAR(20) NOT NULL,
   `meal` VARCHAR(10) NULL,
   `task_date` DATE NOT NULL,
+  `due_time` TIME NULL,
   `status` VARCHAR(20) NOT NULL,
   `done_at` DATETIME(3) NULL,
   `variance_reason` VARCHAR(200) NULL,
+  `groom_note` VARCHAR(500) NULL,
+  `prescription_id` BIGINT NULL,
   `created_by` BIGINT NULL,
+  `reminded_at` DATETIME(3) NULL,
   CONSTRAINT `pk_care_tasks` PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Daily care tasks of a horse: type, meal, date, assigned Groom, status, confirmation time and the reason when the quantity given differs.';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Daily care tasks of a horse: type, meal, date, assigned Groom, status, confirmation time, the reason when the quantity given differs, the note of the Groom, the prescription of a medication task, due time and when the overdue reminder was sent.';
 
 CREATE TABLE `care_task_items` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
@@ -458,6 +463,9 @@ CREATE TABLE `supply_transactions` (
   `unit_price` DECIMAL(12,0) NOT NULL,
   `created_by` BIGINT NULL,
   `created_at` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `source_type` VARCHAR(30) NULL,
+  `source_id` BIGINT NULL,
+  `note` VARCHAR(200) NULL,
   CONSTRAINT `pk_supply_transactions` PRIMARY KEY (`id`),
   CONSTRAINT `ck_supply_transactions_1` CHECK (tx_type IN ('STOCK_IN','FEEDING','PRESCRIPTION','ADJUSTMENT','LOSS'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Every stock movement: stock in, feeding, prescription, stocktake adjustment or loss, with the horse it was used for.';
@@ -487,10 +495,13 @@ CREATE TABLE `supply_requests` (
   `supply_id` INT NOT NULL,
   `area_id` INT NOT NULL,
   `requested_by` BIGINT NOT NULL,
+  `requested_at` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
   `quantity` DECIMAL(10,2) NOT NULL,
   `status` VARCHAR(20) NOT NULL,
   `decided_by` BIGINT NULL,
+  `decided_at` DATETIME(3) NULL,
   `decision_note` VARCHAR(500) NULL,
+  `received_by` BIGINT NULL,
   `received_at` DATETIME(3) NULL,
   CONSTRAINT `pk_supply_requests` PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Replenishment requests from Grooms and the Veterinarian and the decision of the Club Manager.';
@@ -534,6 +545,7 @@ CREATE TABLE `cost_entries` (
   `amount` DECIMAL(14,0) NOT NULL,
   `source_type` VARCHAR(30) NULL,
   `source_id` BIGINT NULL,
+  `description` VARCHAR(200) NULL,
   `cost_date` DATE NOT NULL,
   `invoice_line_id` BIGINT NULL,
   CONSTRAINT `pk_cost_entries` PRIMARY KEY (`id`),

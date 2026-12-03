@@ -54,7 +54,7 @@ try {
   Assert-Equal 'foreign keys' (Get-Scalar "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='$Db'") 92
   Assert-Equal 'check constraints' (Get-Scalar "SELECT COUNT(*) FROM information_schema.check_constraints WHERE constraint_schema='$Db'") 44
   Assert-Equal 'roles' (Get-Scalar 'SELECT COUNT(*) FROM roles') 5
-  Assert-Equal 'settings' (Get-Scalar 'SELECT COUNT(*) FROM system_settings') 26
+  Assert-Equal 'settings' (Get-Scalar 'SELECT COUNT(*) FROM system_settings') 33
 
   Write-Host '4. Check that bad data is rejected'
   Test-Rejected 'horse with sex X' "INSERT INTO horses (code,name,sex,life_status) VALUES ('HR-T1','Test','X','ACTIVE')"

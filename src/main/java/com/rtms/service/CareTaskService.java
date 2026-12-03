@@ -1,0 +1,378 @@
+package com.rtms.service;
+
+import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.ConfirmCareItemRequest;
+import com.rtms.dto.request.ConfirmCareTaskRequest;
+import com.rtms.dto.request.CreateCareTaskRequest;
+import com.rtms.dto.request.ReassignCareTaskRequest;
+import com.rtms.dto.response.CareTaskResponse;
+import com.rtms.entity.*;
+import com.rtms.entity.enums.*;
+import com.rtms.exception.ApiException;
+import com.rtms.repository.CareTaskRepository;
+import com.rtms.repository.UserRepository;
+import com.rtms.response.PageResponse;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/** Việc chăm sóc hằng ngày: sinh việc, Groom xác nhận, nhắc quá hạn, bỏ lỡ (BR-26, BR-27, BR-45). */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CareTaskService {
+
+    static final String SOURCE = "CARE_TASK";
+    private static final String LINK_GROOM = "/groom/care-tasks";
+    private static final String LINK_MANAGER = "/manager/care-tasks";
+    private static final Set<CareTaskType> EXTRA_TYPES = EnumSet.of(CareTaskType.BATHING, CareTaskType.ICE_SOAK);
+
+    private final CareTaskRepository careTaskRepository;
+    private final UserRepository userRepository;
+    private final HorseService horseService;
+    private final DietPlanService dietPlanService;
+    private final SupplyService supplyService;
+    private final StallService stallService;
+    private final CostEntryService costEntryService;
+    private final NotificationService notificationService;
+    private final CareTaskSettings settings;
+
+    // ---------- Sinh việc (00:05) ----------
+
+    /**
+     * Sinh việc của một ngày cho mọi ngựa đang ở trung tâm: một việc cho ăn mỗi bữa của khẩu phần đang áp dụng
+     * và một việc dọn chuồng. Chạy lại nhiều lần không tạo trùng. Trả về số việc mới.
+     * Việc cho thuốc theo đơn sẽ thêm khi có module Prescription (Flow 03).
+     */
+    @Transactional
+    public int generateFor(LocalDate date) {
+        dietPlanService.activateDue(date);
+        Set<String> existing = careTaskRepository.findByTaskDate(date).stream().map(CareTaskService::key)
+                .collect(Collectors.toSet());
+        int created = 0;
+        List<String> horsesWithoutGroom = new ArrayList<>();
+        for (Horse horse : horseService.activeInStalls()) {
+            User groom = horse.getStall().getGroom();
+            if (groom == null) horsesWithoutGroom.add(horse.getName() + " (ô " + horse.getStall().getCode() + ")");
+
+            Optional<DietPlan> plan = dietPlanService.findActive(horse.getId());
+            if (plan.isPresent()) {
+                Map<Meal, List<DietItem>> byMeal = new EnumMap<>(Meal.class);
+                plan.get().getItems().forEach(i -> byMeal.computeIfAbsent(i.getMeal(), m -> new ArrayList<>()).add(i));
+                for (var e : byMeal.entrySet()) {
+                    if (existing.contains(key(horse.getId(), CareTaskType.FEEDING, e.getKey(), null))) continue;
+                    CareTask t = newTask(horse, groom, CareTaskType.FEEDING, date);
+                    t.setMeal(e.getKey());
+                    t.setDueTime(settings.mealTime(e.getKey()));
+                    e.getValue().forEach(i -> t.getItems().add(CareTaskItem.builder().careTask(t)
+                            .supply(i.getSupply()).plannedQuantity(i.getQuantity()).build()));
+                    careTaskRepository.save(t);
+                    created++;
+                }
+            }
+            if (!existing.contains(key(horse.getId(), CareTaskType.CLEANING, null, null))) {
+                CareTask t = newTask(horse, groom, CareTaskType.CLEANING, date);
+                t.setDueTime(settings.cleaningTime());
+                careTaskRepository.save(t);
+                created++;
+            }
+        }
+        if (!horsesWithoutGroom.isEmpty()) {
+            notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Có ô chuồng chưa có người chăm ngựa",
+                    "Việc chăm sóc ngày " + CareAccess.date(date) + " của các ngựa sau chưa có người nhận: "
+                            + String.join(", ", horsesWithoutGroom) + ". Vui lòng giao việc.", LINK_MANAGER);
+        }
+        log.info("Generated {} care tasks for {}", created, date);
+        return created;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean hasTasks(LocalDate date) {
+        return careTaskRepository.existsByTaskDate(date);
+    }
+
+    private CareTask newTask(Horse horse, User groom, CareTaskType type, LocalDate date) {
+        return CareTask.builder().horse(horse).groom(groom).taskType(type).taskDate(date)
+                .status(CareTaskStatus.PENDING).build();
+    }
+
+    private static String key(CareTask t) {
+        return key(t.getHorse().getId(), t.getTaskType(), t.getMeal(), t.getPrescriptionId());
+    }
+
+    private static String key(Long horseId, CareTaskType type, Meal meal, Long prescriptionId) {
+        return horseId + "|" + type + "|" + meal + "|" + prescriptionId;
+    }
+
+    // ---------- Xem ----------
+
+    /** Việc hôm nay của Groom đang đăng nhập, việc quá hạn lên đầu. */
+    @Transactional(readOnly = true)
+    public List<CareTaskResponse> myToday(AuthUser user) {
+        LocalDateTime now = LocalDateTime.now();
+        return careTaskRepository.findOfDay(now.toLocalDate(), user.id(), null).stream()
+                .map(t -> CareTaskResponse.from(t, now))
+                .sorted(Comparator.comparing(CareTaskResponse::overdue).reversed()
+                        .thenComparing(r -> r.status() != CareTaskStatus.PENDING))
+                .toList();
+    }
+
+    /** Việc của một ngày (Club Manager, Head Trainer, Vet). */
+    @Transactional(readOnly = true)
+    public List<CareTaskResponse> ofDay(LocalDate date, Long groomId, CareTaskStatus status, boolean overdueOnly) {
+        LocalDateTime now = LocalDateTime.now();
+        return careTaskRepository.findOfDay(date == null ? now.toLocalDate() : date, groomId, status).stream()
+                .map(t -> CareTaskResponse.from(t, now)).filter(r -> !overdueOnly || r.overdue()).toList();
+    }
+
+    /** Nhật ký chăm sóc của ngựa (chủ ngựa chỉ xem ngựa của mình). Mặc định 30 ngày gần nhất. */
+    @Transactional(readOnly = true)
+    public PageResponse<CareTaskResponse> careLog(Long horseId, LocalDate from, LocalDate to, int page, int size,
+                                                  AuthUser user) {
+        Horse horse = horseService.getById(horseId);
+        CareAccess.checkCanViewHorse(horse, user);
+        LocalDate end = to == null ? LocalDate.now() : to;
+        LocalDate start = from == null ? end.minusDays(30) : from;
+        if (start.isAfter(end)) throw ApiException.badRequest("Ngày bắt đầu phải trước ngày kết thúc.");
+        LocalDateTime now = LocalDateTime.now();
+        var pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+        return PageResponse.of(careTaskRepository.findLog(horseId, start, end, pageable),
+                t -> CareTaskResponse.from(t, now));
+    }
+
+    // ---------- Việc phụ ----------
+
+    @Transactional
+    public CareTaskResponse createExtra(CreateCareTaskRequest req, AuthUser user) {
+        if (!EXTRA_TYPES.contains(req.taskType())) {
+            throw ApiException.badRequest("Chỉ thêm được việc tắm ngựa hoặc ngâm đá.");
+        }
+        if (req.taskDate().isBefore(LocalDate.now())) {
+            throw ApiException.badRequest("Ngày làm việc không được ở quá khứ.");
+        }
+        Horse horse = horseService.getById(req.horseId());
+        if (horse.getLifeStatus() != LifeStatus.ACTIVE || horse.getStall() == null) {
+            throw ApiException.badRequest("Ngựa " + horse.getName() + " không còn được chăm sóc tại trung tâm.");
+        }
+        User groom = horse.getStall().getGroom();
+        CareTask t = newTask(horse, groom, req.taskType(), req.taskDate());
+        t.setDueTime(req.dueTime());
+        t.setGroomNote(CareAccess.isBlank(req.note()) ? null : req.note().trim());
+        t.setCreatedBy(userRepository.getReferenceById(user.id()));
+        careTaskRepository.save(t);
+        if (groom != null) {
+            notificationService.notify(groom, "Việc mới: " + req.taskType().getDisplayName().toLowerCase(),
+                    req.taskType().getDisplayName() + " cho ngựa " + horse.getName() + " ngày "
+                            + CareAccess.date(req.taskDate()) + ".", LINK_GROOM);
+        }
+        return CareTaskResponse.from(t, LocalDateTime.now());
+    }
+
+    // ---------- Xác nhận ----------
+
+    @Transactional
+    public CareTaskResponse confirm(Long id, ConfirmCareTaskRequest req, AuthUser user) {
+        CareTask t = careTaskRepository.findForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy việc chăm sóc."));
+        if (t.getGroom() == null || !t.getGroom().getId().equals(user.id())) {
+            throw ApiException.forbidden("Việc này không được giao cho bạn.");
+        }
+        if (t.getStatus() == CareTaskStatus.DONE) throw ApiException.conflict("Việc này đã được xác nhận.");
+        if (t.getStatus() == CareTaskStatus.MISSED) {
+            throw ApiException.conflict("Việc này đã qua ngày và bị đánh dấu bỏ lỡ.");
+        }
+        LocalDate today = LocalDate.now();
+        if (!t.getTaskDate().isEqual(today)) {
+            throw ApiException.badRequest("Chỉ xác nhận được việc của ngày hôm nay.");
+        }
+        Horse horse = t.getHorse();
+        User groom = userRepository.getReferenceById(user.id());
+        String reason = CareAccess.isBlank(req.varianceReason()) ? null : req.varianceReason().trim();
+
+        if (!t.getItems().isEmpty()) {
+            applyActualQuantities(t, req.items(), reason);
+            consumeStock(t, horse, groom, today);
+        }
+        t.setStatus(CareTaskStatus.DONE);
+        t.setDoneAt(LocalDateTime.now());
+        t.setVarianceReason(reason);
+        if (!CareAccess.isBlank(req.note())) t.setGroomNote(req.note().trim());
+
+        if (t.getTaskType() == CareTaskType.FEEDING) checkLowIntake(horse);
+        if (req.abnormal()) {
+            notificationService.notifyRole(RoleCode.VETERINARIAN, "Ngựa " + horse.getName() + " có dấu hiệu bất thường",
+                    "Người chăm ngựa báo khi " + t.getTaskType().getDisplayName().toLowerCase() + ": "
+                            + (CareAccess.isBlank(req.note()) ? "không ghi chú" : req.note().trim()),
+                    "/horses/" + horse.getId());
+        }
+        return CareTaskResponse.from(t, LocalDateTime.now());
+    }
+
+    /** Ghi lượng thực tế; món không nhập coi như cho đúng khẩu phần. Lệch quá ngưỡng phải có lý do (BR-45). */
+    private void applyActualQuantities(CareTask t, List<ConfirmCareItemRequest> given, String reason) {
+        Map<Integer, BigDecimal> actualBySupply = new HashMap<>();
+        if (given != null) {
+            for (ConfirmCareItemRequest g : given) {
+                if (actualBySupply.put(g.supplyId(), g.actualQuantity()) != null) {
+                    throw ApiException.badRequest("Một món bị nhập hai lần.");
+                }
+            }
+        }
+        Set<Integer> taskSupplies = t.getItems().stream().map(i -> i.getSupply().getId()).collect(Collectors.toSet());
+        if (!taskSupplies.containsAll(actualBySupply.keySet())) {
+            throw ApiException.badRequest("Có món không thuộc việc này.");
+        }
+        BigDecimal limitPct = BigDecimal.valueOf(settings.varianceReasonPct());
+        boolean bigVariance = false;
+        for (CareTaskItem item : t.getItems()) {
+            BigDecimal actual = actualBySupply.getOrDefault(item.getSupply().getId(), item.getPlannedQuantity());
+            item.setActualQuantity(actual);
+            BigDecimal planned = item.getPlannedQuantity();
+            if (planned.signum() > 0) {
+                BigDecimal pct = actual.subtract(planned).abs().multiply(BigDecimal.valueOf(100))
+                        .divide(planned, 2, RoundingMode.HALF_UP);
+                if (pct.compareTo(limitPct) > 0) bigVariance = true;
+            }
+        }
+        if (bigVariance && reason == null) {
+            throw ApiException.badRequest("Lượng thực tế lệch hơn " + settings.varianceReasonPct()
+                    + "% so với khẩu phần. Vui lòng ghi lý do (ngựa bỏ ăn, đổ vãi, hết hàng...).");
+        }
+    }
+
+    /** Trừ kho theo lượng thực tế và ghi chi phí cho ngựa theo đơn giá lúc đó (BR-27, BR-31). */
+    private void consumeStock(CareTask t, Horse horse, User groom, LocalDate today) {
+        if (horse.getStall() == null) {
+            throw ApiException.conflict("Ngựa " + horse.getName() + " không còn ô chuồng.");
+        }
+        boolean medication = t.getTaskType() == CareTaskType.MEDICATION;
+        StableArea area = medication ? stallService.getMedicineStore() : horse.getStall().getArea();
+        SupplyTxType txType = medication ? SupplyTxType.PRESCRIPTION : SupplyTxType.FEEDING;
+        CostCategory category = medication ? CostCategory.MEDICAL : CostCategory.FEED;
+        String what = t.getTaskType().getDisplayName() + (t.getMeal() == null ? "" : " " + t.getMeal().getDisplayName().toLowerCase());
+        for (CareTaskItem item : t.getItems()) {
+            BigDecimal actual = item.getActualQuantity();
+            if (actual == null || actual.signum() == 0) continue;
+            Supply supply = item.getSupply();
+            supplyService.move(supply, area, actual.negate(), txType, horse, groom, supply.getUnitPrice(),
+                    SOURCE, t.getId(), what);
+            BigDecimal amount = actual.multiply(supply.getUnitPrice()).setScale(0, RoundingMode.HALF_UP);
+            costEntryService.record(horse, category, amount, SOURCE, t.getId(),
+                    what + ": " + supply.getName() + " " + CareAccess.qty(actual) + " " + supply.getUnit(), today);
+        }
+    }
+
+    /** Ngựa ăn dưới ngưỡng trong N bữa liên tiếp thì báo Vet (BR-45). */
+    private void checkLowIntake(Horse horse) {
+        int meals = settings.lowIntakeMeals();
+        List<CareTask> latest = careTaskRepository.findLatestDone(horse.getId(), CareTaskType.FEEDING,
+                PageRequest.of(0, meals));
+        if (latest.size() < meals || !latest.stream().allMatch(this::isLowIntake)) return;
+        notificationService.notifyRole(RoleCode.VETERINARIAN, "Ngựa " + horse.getName() + " ăn ít",
+                "Ngựa " + horse.getName() + " ăn dưới " + settings.lowIntakePct() + "% khẩu phần trong " + meals
+                        + " bữa liên tiếp. Vui lòng kiểm tra.", "/horses/" + horse.getId());
+    }
+
+    private boolean isLowIntake(CareTask t) {
+        BigDecimal planned = BigDecimal.ZERO;
+        BigDecimal actual = BigDecimal.ZERO;
+        for (CareTaskItem i : t.getItems()) {
+            planned = planned.add(i.getPlannedQuantity());
+            actual = actual.add(i.getActualQuantity() == null ? BigDecimal.ZERO : i.getActualQuantity());
+        }
+        return planned.signum() > 0 && actual.multiply(BigDecimal.valueOf(100))
+                .compareTo(planned.multiply(BigDecimal.valueOf(settings.lowIntakePct()))) < 0;
+    }
+
+    // ---------- Giao lại ----------
+
+    @Transactional
+    public CareTaskResponse reassign(Long id, ReassignCareTaskRequest req) {
+        CareTask t = careTaskRepository.findForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy việc chăm sóc."));
+        if (t.getStatus() != CareTaskStatus.PENDING || t.getTaskDate().isBefore(LocalDate.now())) {
+            throw ApiException.conflict("Chỉ giao lại được việc chưa làm của hôm nay hoặc những ngày tới.");
+        }
+        User groom = userRepository.findById(req.groomId())
+                .orElseThrow(() -> ApiException.badRequest("Không tìm thấy người chăm ngựa."));
+        if (!groom.isActive() || groom.getRole().getCode() != RoleCode.GROOM) {
+            throw ApiException.badRequest(groom.getFullName() + " không phải người chăm ngựa đang làm việc.");
+        }
+        User old = t.getGroom();
+        if (old != null && old.getId().equals(groom.getId())) {
+            throw ApiException.badRequest("Việc này đã giao cho " + groom.getFullName() + ".");
+        }
+        t.setGroom(groom);
+        String what = describe(t);
+        notificationService.notify(groom, "Bạn được giao thêm việc", what, LINK_GROOM);
+        if (old != null) {
+            notificationService.notify(old, "Việc đã được giao cho người khác", what + " đã giao cho "
+                    + groom.getFullName() + ".", LINK_GROOM);
+        }
+        return CareTaskResponse.from(t, LocalDateTime.now());
+    }
+
+    // ---------- Job nền ----------
+
+    /** Việc quá giờ cho phép mà chưa làm: nhắc Groom, báo Club Manager một lần (BR-26). Trả về số việc. */
+    @Transactional
+    public int remindOverdue(LocalDateTime now) {
+        int minutes = settings.overdueMinutes();
+        List<CareTask> overdue = careTaskRepository.findOverdueNotReminded(now.toLocalDate(), now.toLocalTime())
+                .stream().filter(t -> t.getTaskDate().isBefore(now.toLocalDate())
+                        || LocalDateTime.of(t.getTaskDate(), t.getDueTime()).plusMinutes(minutes).isBefore(now))
+                .toList();
+        if (overdue.isEmpty()) return 0;
+        for (CareTask t : overdue) {
+            t.setRemindedAt(now);
+            if (t.getGroom() != null) {
+                notificationService.notify(t.getGroom(), "Việc chăm sóc quá hạn",
+                        describe(t) + " đã quá giờ. Vui lòng làm và xác nhận.", LINK_GROOM);
+            }
+        }
+        notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Có " + overdue.size() + " việc chăm sóc quá hạn",
+                summary(overdue) + ". Bạn có thể nhắc hoặc giao lại cho người khác.", LINK_MANAGER + "?overdue=true");
+        return overdue.size();
+    }
+
+    /** Việc chưa làm đến hết ngày thì chuyển Bỏ lỡ và báo Club Manager. */
+    @Transactional
+    public int markMissed(LocalDate upTo) {
+        List<CareTask> tasks = careTaskRepository.findByStatusAndTaskDateLessThanEqual(CareTaskStatus.PENDING, upTo);
+        if (tasks.isEmpty()) return 0;
+        tasks.forEach(t -> t.setStatus(CareTaskStatus.MISSED));
+        notificationService.notifyRole(RoleCode.CLUB_MANAGER, tasks.size() + " việc chăm sóc bị bỏ lỡ",
+                summary(tasks) + ".", LINK_MANAGER + "?status=MISSED");
+        return tasks.size();
+    }
+
+    /** Ngựa rời trung tâm: xoá việc chưa làm từ hôm nay trở đi. */
+    @Transactional
+    public void cancelForDeparture(Horse horse) {
+        careTaskRepository.deleteAll(careTaskRepository.findByHorse_IdAndStatusAndTaskDateGreaterThanEqual(
+                horse.getId(), CareTaskStatus.PENDING, LocalDate.now()));
+    }
+
+    private String describe(CareTask t) {
+        return t.getTaskType().getDisplayName()
+                + (t.getMeal() == null ? "" : " (" + t.getMeal().getDisplayName().toLowerCase() + ")")
+                + " cho ngựa " + t.getHorse().getName() + " ngày " + CareAccess.date(t.getTaskDate());
+    }
+
+    private String summary(List<CareTask> tasks) {
+        String head = tasks.stream().limit(5).map(t -> t.getHorse().getName() + " - "
+                + t.getTaskType().getDisplayName().toLowerCase()
+                + (t.getGroom() == null ? "" : " (" + t.getGroom().getFullName() + ")"))
+                .collect(Collectors.joining("; "));
+        return tasks.size() > 5 ? head + " và " + (tasks.size() - 5) + " việc khác" : head;
+    }
+}
