@@ -1,12 +1,19 @@
 package com.rtms.controller;
 
 import com.rtms.dto.request.RegisterRequest;
+import com.rtms.dto.request.RegisterOwnerRequest;
 import com.rtms.dto.request.ResendCodeRequest;
 import com.rtms.dto.request.VerifyEmailRequest;
 import com.rtms.dto.response.MessageResponse;
+import com.rtms.dto.response.LoginResponse;
 import com.rtms.service.RegistrationService;
+import com.rtms.service.AuthService;
+import org.springframework.beans.factory.annotation.Value;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -20,12 +27,21 @@ import org.springframework.web.bind.annotation.*;
 public class RegistrationController {
 
     private final RegistrationService registrationService;
+    private final AuthService authService;
 
-    @Operation(summary = "Đăng ký tài khoản chủ ngựa, gửi mã 6 số qua email")
+    /** Only local/test mode skips email verification and issues a session immediately. */
+    @Value("${app.registration.enabled:false}")
+    private boolean immediateRegistrationEnabled;
+
+    @Operation(summary = "Đăng ký chủ ngựa: xác minh email mặc định, đăng nhập ngay khi bật chế độ test")
+    @ApiResponse(responseCode = "201", description = "Phiên đăng nhập trong chế độ test; thông báo chờ xác minh trong chế độ mặc định",
+            content = @Content(schema = @Schema(oneOf = {LoginResponse.class, MessageResponse.class})))
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public MessageResponse register(@Valid @RequestBody RegisterRequest request) {
-        registrationService.register(request);
+    public Object register(@Valid @RequestBody RegisterOwnerRequest request) {
+        if (immediateRegistrationEnabled) return authService.register(request);
+        registrationService.register(new RegisterRequest(request.fullName(), request.email(), request.phone(),
+                request.password(), request.confirmPassword()));
         return new MessageResponse("Đăng ký thành công. Vui lòng nhập mã xác minh đã gửi tới email của bạn.");
     }
 

@@ -80,7 +80,7 @@ class AdmissionFlowTest {
     private String verifiedOwner(boolean withProfile) throws Exception {
         String email = "owner" + SEQ.incrementAndGet() + "@test.local";
         call(post("/api/auth/register"), null, Map.of("fullName", "Chủ ngựa " + SEQ.get(), "email", email,
-                "phone", "0901234567", "password", "Owner@123", "confirmPassword", "Owner@123"))
+                "phone", String.format("09%08d", SEQ.get()), "password", "Owner@123", "confirmPassword", "Owner@123"))
                 .andExpect(status().isCreated());
         call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", lastCodeSentTo(email)))
                 .andExpect(status().isOk());
@@ -159,6 +159,12 @@ class AdmissionFlowTest {
         String chip = uniqueChip();
         long id = createDossier(owner, chip);
 
+        long horseId = body(call(get("/api/admissions/" + id), owner, null))
+                .get("horse").get("id").asLong();
+        call(get("/api/horses/" + horseId), owner, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registrationStatus").value("DRAFT"));
+
         // Nộp khi chưa có hồ sơ cá nhân và chưa có giấy tờ
         call(post("/api/admissions/" + id + "/submit"), owner, null).andExpect(status().isBadRequest());
         call(put("/api/owner/profile"), owner, Map.of("address", "12 Nguyễn Huệ", "taxCode", "0312345678"))
@@ -228,6 +234,14 @@ class AdmissionFlowTest {
         // Ô chuồng đã có ngựa không còn trong danh sách trống
         JsonNode after = body(call(get("/api/stalls/available"), manager, null));
         after.forEach(s -> assertThat(s.get("id").asInt()).isNotEqualTo(stallId));
+        JsonNode modernAvailable = body(call(get("/api/horses/available-stalls"), manager, null));
+        modernAvailable.forEach(s -> assertThat(s.get("id").asInt()).isNotEqualTo(stallId));
+        call(get("/api/horses/" + horseId), owner, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registrationStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.stallId").value(stallId));
+        call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
+                .andExpect(status().isConflict());
 
         // Chủ ngựa nhận được thông báo
         JsonNode unread = body(call(get("/api/notifications/unread-count"), owner, null));

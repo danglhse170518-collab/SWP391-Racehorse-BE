@@ -13,12 +13,14 @@ import com.rtms.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
@@ -45,19 +47,29 @@ public class RegistrationService {
         if (!req.password().equals(req.confirmPassword())) {
             throw ApiException.badRequest("Mật khẩu nhập lại không khớp.");
         }
-        if (userRepository.existsByEmailIgnoreCase(email)) {
-            throw ApiException.conflict("Email này đã được sử dụng.");
+        if (req.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw ApiException.badRequest("Mật khẩu không được vượt quá 72 byte UTF-8.");
+        }
+        String phone = req.phone().trim();
+        if (phone.startsWith("+84")) phone = "0" + phone.substring(3);
+        if (userRepository.existsByEmailIgnoreCase(email) || userRepository.existsByPhone(phone)) {
+            throw ApiException.conflict("Email hoặc số điện thoại đã được sử dụng.");
         }
         Role ownerRole = roleRepository.findByCode(RoleCode.HORSE_OWNER).orElseThrow();
-        User user = userRepository.save(User.builder()
+        User user;
+        try {
+            user = userRepository.saveAndFlush(User.builder()
                 .role(ownerRole)
                 .fullName(req.fullName().trim())
                 .email(email)
-                .phone(req.phone().trim())
+                .phone(phone)
                 .passwordHash(passwordEncoder.encode(req.password()))
                 .active(true)
                 .emailVerified(false)
                 .build());
+        } catch (DataIntegrityViolationException exception) {
+            throw ApiException.conflict("Email hoặc số điện thoại đã được sử dụng.");
+        }
         auditLogService.log(user, "OWNER_SIGN_UP", "users", user.getId(), email);
         sendNewCode(user, null, LocalDateTime.now());
     }

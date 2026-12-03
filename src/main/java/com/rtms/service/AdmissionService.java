@@ -10,15 +10,20 @@ import com.rtms.entity.Horse;
 import com.rtms.entity.HorseAdmission;
 import com.rtms.entity.MedicalRecord;
 import com.rtms.entity.Stall;
+import com.rtms.entity.StallAssignment;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.RoleCode;
+import com.rtms.entity.enums.StallStatus;
+import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.HorseAdmissionRepository;
 import com.rtms.repository.MedicalRecordRepository;
 import com.rtms.repository.UserRepository;
+import com.rtms.repository.HorseRepository;
+import com.rtms.repository.StallAssignmentRepository;
 import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -50,7 +55,9 @@ public class AdmissionService {
     private final HorseAdmissionRepository admissionRepository;
     private final MedicalRecordRepository medicalRecordRepository;
     private final UserRepository userRepository;
-    private final HorseService horseService;
+    private final HorseRepository horseRepository;
+    private final StallAssignmentRepository assignmentRepository;
+    private final DossierHorseService horseService;
     private final StallService stallService;
     private final OwnerProfileService ownerProfileService;
     private final FileStorageService fileStorage;
@@ -117,6 +124,11 @@ public class AdmissionService {
         }
         a.setStatus(AdmissionStatus.SUBMITTED);
         a.setSubmittedAt(LocalDateTime.now());
+        a.getHorse().setRegistrationStatus(HorseRegistrationStatus.SUBMITTED);
+        a.getHorse().setRegistrationSubmittedAt(a.getSubmittedAt());
+        a.getHorse().setRegistrationReviewReason(null);
+        a.getHorse().setRegistrationReviewedAt(null);
+        a.getHorse().setRegistrationReviewedBy(null);
         notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Hồ sơ nhập chuồng mới",
                 "Chủ ngựa " + a.getHorse().getOwner().getFullName() + " đã nộp hồ sơ ngựa "
                         + a.getHorse().getName() + ".", "/manager/admissions/" + a.getId());
@@ -163,6 +175,10 @@ public class AdmissionService {
         a.setStatus(AdmissionStatus.RETURNED);
         a.setReviewedBy(user(me));
         a.setReturnReason(reason.trim());
+        a.getHorse().setRegistrationStatus(HorseRegistrationStatus.REJECTED);
+        a.getHorse().setRegistrationReviewReason(reason.trim());
+        a.getHorse().setRegistrationReviewedAt(LocalDateTime.now());
+        a.getHorse().setRegistrationReviewedBy(a.getReviewedBy());
         notifyOwner(a, "Hồ sơ ngựa cần bổ sung",
                 "Hồ sơ ngựa " + a.getHorse().getName() + " được trả lại: " + reason.trim());
         return AdmissionResponse.from(a);
@@ -220,6 +236,14 @@ public class AdmissionService {
         horse.setStall(stall);
         horse.setLifeStatus(LifeStatus.ACTIVE);
         horse.setAdmittedAt(LocalDate.now()); // BR-55: chi phí tính từ ngày này.
+        horse.setRegistrationStatus(HorseRegistrationStatus.APPROVED);
+        horse.setRegistrationReviewReason(null);
+        horse.setRegistrationReviewedBy(manager);
+        horse.setRegistrationReviewedAt(LocalDateTime.now());
+        stall.setStatus(StallStatus.OCCUPIED);
+        assignmentRepository.save(StallAssignment.builder().horse(horse).stall(stall)
+                .movedInAt(LocalDateTime.now()).movedBy(manager)
+                .reason("Nhận ngựa qua hồ sơ nhập chuồng.").build());
 
         a.setStatus(AdmissionStatus.ADMITTED);
         a.setDecidedBy(manager);
@@ -246,6 +270,11 @@ public class AdmissionService {
         a.setDecidedBy(manager);
         a.setDecidedAt(LocalDateTime.now());
         a.setDecisionReason(reason.trim());
+        a.getHorse().setRegistrationStatus(HorseRegistrationStatus.REJECTED);
+        a.getHorse().setRegistrationReviewReason(reason.trim());
+        a.getHorse().setRegistrationReviewedBy(manager);
+        a.getHorse().setRegistrationReviewedAt(a.getDecidedAt());
+        a.getHorse().setLifeStatus(LifeStatus.NOT_ADMITTED);
         auditLogService.log(manager, "ADMISSION_REJECT", "horse_admissions", a.getId(), reason.trim());
         notifyOwner(a, "Hồ sơ ngựa bị từ chối",
                 "Hồ sơ ngựa " + a.getHorse().getName() + " bị từ chối: " + reason.trim());
@@ -315,7 +344,7 @@ public class AdmissionService {
     }
 
     private HorseAdmission ownedEditable(AuthUser me, Long id) {
-        HorseAdmission a = find(id);
+        HorseAdmission a = editableLocked(id);
         if (a.getHorse().getOwner() == null || !a.getHorse().getOwner().getId().equals(me.id())) {
             throw ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng.");
         }
@@ -326,12 +355,25 @@ public class AdmissionService {
     }
 
     private HorseAdmission withStatus(Long id, AdmissionStatus... allowed) {
-        HorseAdmission a = find(id);
+        HorseAdmission a = editableLocked(id);
         if (!List.of(allowed).contains(a.getStatus())) {
             throw ApiException.conflict("Hồ sơ đang ở trạng thái " + AdmissionResponse.statusLabel(a.getStatus())
                     + ", không thực hiện được thao tác này.");
         }
         return a;
+    }
+
+    /** Serialize legacy edits/reviews with the newer horse approval flow. */
+    private HorseAdmission editableLocked(Long id) {
+        HorseAdmission admission = admissionRepository.findForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng."));
+        Horse horse = horseRepository.findForUpdate(admission.getHorse().getId())
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        if (horse.getLifeStatus() == LifeStatus.ACTIVE || horse.getStall() != null) {
+            throw ApiException.conflict("Ngựa đã được nhập chuồng. Hồ sơ cũ không còn được chỉnh sửa hoặc tiếp nhận lại.");
+        }
+        admission.setHorse(horse);
+        return admission;
     }
 
     private void requireArrived(HorseAdmission a) {

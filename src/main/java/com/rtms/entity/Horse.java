@@ -1,17 +1,21 @@
 package com.rtms.entity;
 
+import com.rtms.entity.enums.DepartureType;
 import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.HorseBreed;
 import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.LifeStatus;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
- * Hồ sơ ngựa (horses). Ngựa mới nộp hồ sơ ở trạng thái PENDING_ADMISSION, chỉ thành ACTIVE khi được nhận.
- * Ngựa bố/mẹ ngoài câu lạc bộ lưu với external = true, không có chủ, không có chuồng (BR-07).
+ * Hồ sơ ngựa (horses): mã, phả hệ, chủ, ô chuồng, sức khoẻ, HLV và bác sĩ phụ trách, trạng thái vòng đời.
+ * Ngựa bố/mẹ ngoài câu lạc bộ lưu với external = true, lifeStatus = EXTERNAL (BR-07).
  */
 @Entity
 @Table(name = "horses")
@@ -22,12 +26,26 @@ import java.time.LocalDate;
 @Builder
 public class Horse extends BaseEntity {
 
-    /** HR-0001, HR-0002… sinh tự động sau khi lưu (BR-06). */
+    /** HR-0001, HR-0002… (BR-06). */
     @Column(unique = true, length = 10)
     private String code;
 
     @Column(nullable = false, length = 100)
     private String name;
+
+    @Column(name = "photo_url", length = 500)
+    private String photoUrl;
+
+    @Column(length = 255)
+    private String photoPublicId;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean deleted = false;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 50)
+    private HorseBreed breed;
 
     @Column(name = "birth_date")
     private LocalDate birthDate;
@@ -39,7 +57,6 @@ public class Horse extends BaseEntity {
     @Column(length = 50)
     private String color;
 
-    /** 15 chữ số, duy nhất. Ngựa ngoài có thể không có. */
     @Column(name = "microchip_id", unique = true, length = 15)
     private String microchipId;
 
@@ -62,12 +79,26 @@ public class Horse extends BaseEntity {
     @JoinColumn(name = "owner_id")
     private User owner;
 
+    /** HLV trưởng phụ trách. */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "stall_id")
+    @JoinColumn(name = "trainer_id")
+    private User trainer;
+
+    /** Bác sĩ thú y phụ trách. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "vet_id")
+    private User vet;
+
+    /** Mỗi ô chuồng chứa tối đa một ngựa (unique). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "stall_id", unique = true)
     private Stall stall;
 
     @Column(name = "weight_kg", precision = 5, scale = 1)
     private BigDecimal weightKg;
+
+    @Column(name = "declared_medical_history", length = 1000)
+    private String declaredMedicalHistory;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "health_status", length = 20)
@@ -81,7 +112,34 @@ public class Horse extends BaseEntity {
     @Column(name = "life_status", nullable = false, length = 20)
     private LifeStatus lifeStatus;
 
-    /** Ngày nhận vào chuồng: mọi chi phí tính từ ngày này (BR-55). */
+    /** Null ở dữ liệu cũ được coi là hồ sơ đã có trước luồng duyệt. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "registration_status", length = 20)
+    private HorseRegistrationStatus registrationStatus;
+
+    @Column(name = "registration_submitted_at")
+    private LocalDateTime registrationSubmittedAt;
+
+    @Column(name = "registration_review_reason", length = 500)
+    private String registrationReviewReason;
+
+    @Column(name = "registration_reviewed_at")
+    private LocalDateTime registrationReviewedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "registration_reviewed_by")
+    private User registrationReviewedBy;
+
     @Column(name = "admitted_at")
     private LocalDate admittedAt;
+
+    @Column(name = "departed_at")
+    private LocalDate departedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "departure_type", length = 20)
+    private DepartureType departureType;
+
+    @Column(name = "departure_note", length = 500)
+    private String departureNote;
 }

@@ -37,6 +37,11 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "return_reason", length = 500)
     private String returnReason;
 
+    /** Ô chuồng được chọn khi duyệt/nhận ngựa. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reserved_stall_id")
+    private Stall reservedStall;
+
     @Column(name = "arrival_date")
     private LocalDate arrivalDate;
 

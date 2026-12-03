@@ -19,13 +19,13 @@ public class User extends BaseEntity {
     @JoinColumn(name = "role_id", nullable = false)
     private Role role;
 
-    @Column(name = "full_name", nullable = false, length = 100)
+    @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 
     @Column(nullable = false, unique = true, length = 255)
     private String email;
 
-    @Column(length = 20)
+    @Column(unique = true, length = 20)
     private String phone;
 
     @Column(name = "avatar_url", length = 500)

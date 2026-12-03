@@ -1,0 +1,35 @@
+package com.rtms.service;
+import com.rtms.exception.ApiException;
+import com.rtms.service.impl.CloudinaryServiceImpl;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.web.servlet.MultipartProperties;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.support.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+class CloudinaryServiceTest {
+ @Test void rejectsMissingConfigurationAndForgedFile() {
+ var missing=new CloudinaryServiceImpl("","","",new UploadPolicyService(new MultipartProperties()));
+ assertThatThrownBy(()->missing.upload(new MockMultipartFile("file",new byte[]{1}),true))
+ .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getStatus().value()).isEqualTo(503));
+ var configured=new CloudinaryServiceImpl("test","test","test",new UploadPolicyService(new MultipartProperties()));
+ assertThatThrownBy(()->configured.upload(new MockMultipartFile("file","bad.png","image/png",new byte[]{1,2,3}),true))
+ .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getStatus().value()).isEqualTo(400));
+ assertThatThrownBy(()->configured.upload(new MockMultipartFile("file","bad.pdf","application/pdf","%PDF-1.7".getBytes()),true)).isInstanceOf(ApiException.class);
+ }
+ @Test void rollbackRemovesNewAssetAndCommitRemovesOldAsset() {
+ for(int status:new int[]{TransactionSynchronization.STATUS_COMMITTED,TransactionSynchronization.STATUS_ROLLED_BACK}) {
+ var service=spy(new CloudinaryServiceImpl("test","test","test",new UploadPolicyService(new MultipartProperties())));
+ var uploaded=new CloudinaryService.Asset("new","new","image");
+ var old=new CloudinaryService.Asset("old","old","image");
+ doNothing().when(service).delete(any());
+ TransactionSynchronizationManager.initSynchronization();
+ try {
+ service.trackReplacement(uploaded,old);
+ verify(service,never()).delete(any());
+ TransactionSynchronizationManager.getSynchronizations().forEach(s->s.afterCompletion(status));
+ verify(service).delete(status==TransactionSynchronization.STATUS_COMMITTED?old:uploaded);
+ } finally {TransactionSynchronizationManager.clearSynchronization();}
+ }
+ }
+}

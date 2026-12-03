@@ -1,142 +1,48 @@
 package com.rtms.service;
 
-import com.rtms.dto.request.DossierRequest;
-import com.rtms.dto.request.ParentRequest;
+import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.SaveHorseRequest;
+import com.rtms.dto.response.HorseDocumentResponse;
+import com.rtms.dto.response.HorseResponse;
 import com.rtms.entity.Horse;
-import com.rtms.entity.User;
-import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.DocumentType;
 import com.rtms.entity.enums.LifeStatus;
-import com.rtms.exception.ApiException;
-import com.rtms.repository.HorseRepository;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import com.rtms.entity.enums.HorseRegistrationStatus;
+import com.rtms.response.PageResponse;
+import org.springframework.web.multipart.MultipartFile;
 
-import java.time.LocalDate;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.List;
 
-/** Hồ sơ ngựa và phả hệ (BR-06, BR-07). */
-@Service
-@RequiredArgsConstructor
-public class HorseService {
+public interface HorseService {
+    PageResponse<HorseResponse> list(AuthUser user, String search, LifeStatus status, HorseRegistrationStatus registrationStatus, int page, int size);
 
-    private final HorseRepository horseRepository;
+    Horse getById(Long id);
 
-    @Transactional(readOnly = true)
-    public Horse getById(Long id) {
-        return horseRepository.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
-    }
+    HorseResponse get(Long id, AuthUser user);
 
-    /** Tạo ngựa chờ nhập chuồng từ hồ sơ của chủ ngựa. */
-    @Transactional(propagation = Propagation.MANDATORY)
-    public Horse createPending(User owner, DossierRequest req) {
-        String chip = req.microchipId().trim();
-        if (horseRepository.existsByMicrochipId(chip)) {
-            throw ApiException.conflict("Số microchip " + chip + " đã có trong hệ thống.");
-        }
-        Horse horse = Horse.builder()
-                .owner(owner)
-                .lifeStatus(LifeStatus.PENDING_ADMISSION)
-                .build();
-        applyProfile(horse, req);
-        horse = horseRepository.save(horse);
-        horse.setCode(String.format("HR-%04d", horse.getId()));
-        // Bố mẹ gán sau khi ngựa có id để kiểm tra vòng lặp phả hệ.
-        horse.setSire(resolveParent(req.sire(), HorseSex.MALE, horse));
-        horse.setDam(resolveParent(req.dam(), HorseSex.FEMALE, horse));
-        return horse;
-    }
+    HorseResponse create(SaveHorseRequest request, AuthUser user);
 
-    /** Sửa thông tin ngựa khi hồ sơ còn Draft/Returned. */
-    @Transactional(propagation = Propagation.MANDATORY)
-    public void updatePending(Horse horse, DossierRequest req) {
-        String chip = req.microchipId().trim();
-        if (horseRepository.existsByMicrochipIdAndIdNot(chip, horse.getId())) {
-            throw ApiException.conflict("Số microchip " + chip + " đã có trong hệ thống.");
-        }
-        applyProfile(horse, req);
-        horse.setSire(resolveParent(req.sire(), HorseSex.MALE, horse));
-        horse.setDam(resolveParent(req.dam(), HorseSex.FEMALE, horse));
-    }
+    HorseResponse update(Long id, SaveHorseRequest request, AuthUser user);
 
-    private void applyProfile(Horse horse, DossierRequest req) {
-        if (req.birthDate() != null && req.birthDate().isAfter(LocalDate.now())) {
-            throw ApiException.badRequest("Ngày sinh không được ở tương lai.");
-        }
-        horse.setName(req.name().trim());
-        horse.setBirthDate(req.birthDate());
-        horse.setSex(req.sex());
-        horse.setColor(trimToNull(req.color()));
-        horse.setMicrochipId(req.microchipId().trim());
-        horse.setRegistrationNo(trimToNull(req.registrationNo()));
-    }
+    HorseResponse submit(Long id, AuthUser user);
 
-    /**
-     * Ngựa bố/mẹ: chọn ngựa có sẵn (horseId) hoặc nhập tên + số đăng ký của ngựa ngoài (lưu thành ngựa External).
-     * Bố phải là ngựa đực, mẹ là ngựa cái, và ngựa không được là tổ tiên của chính nó.
-     */
-    private Horse resolveParent(ParentRequest p, HorseSex requiredSex, Horse child) {
-        if (p == null || (p.horseId() == null && isBlank(p.name()))) {
-            return null;
-        }
-        String label = requiredSex == HorseSex.MALE ? "Ngựa bố" : "Ngựa mẹ";
-        Horse parent;
-        if (p.horseId() != null) {
-            parent = horseRepository.findById(p.horseId())
-                    .orElseThrow(() -> ApiException.badRequest(label + " không tồn tại trong hệ thống."));
-            if (parent.getSex() != requiredSex) {
-                throw ApiException.badRequest(label + (requiredSex == HorseSex.MALE
-                        ? " phải là ngựa đực." : " phải là ngựa cái."));
-            }
-            if (isSelfOrDescendant(parent, child)) {
-                throw ApiException.badRequest("Ngựa không thể là tổ tiên của chính nó.");
-            }
-        } else {
-            String regNo = trimToNull(p.registrationNo());
-            parent = regNo == null ? null
-                    : horseRepository.findFirstByExternalTrueAndRegistrationNoIgnoreCase(regNo).orElse(null);
-            if (parent == null) {
-                parent = horseRepository.save(Horse.builder()
-                        .name(p.name().trim())
-                        .registrationNo(regNo)
-                        .sex(requiredSex)
-                        .external(true)
-                        .lifeStatus(LifeStatus.EXTERNAL)
-                        .build());
-                parent.setCode(String.format("HR-%04d", parent.getId()));
-            } else if (parent.getSex() != requiredSex) {
-                throw ApiException.badRequest(label + (requiredSex == HorseSex.MALE
-                        ? " phải là ngựa đực." : " phải là ngựa cái."));
-            }
-        }
-        return parent;
-    }
+    HorseResponse approve(Long id, Integer stallId, AuthUser user);
 
-    /** true nếu candidate chính là child hoặc có child trong tổ tiên của nó. */
-    private boolean isSelfOrDescendant(Horse candidate, Horse child) {
-        if (child.getId() == null) return false;
-        Deque<Horse> queue = new ArrayDeque<>();
-        Set<Long> seen = new HashSet<>();
-        queue.add(candidate);
-        while (!queue.isEmpty()) {
-            Horse h = queue.poll();
-            if (h == null || !seen.add(h.getId())) continue;
-            if (h.getId().equals(child.getId())) return true;
-            queue.add(h.getSire());
-            queue.add(h.getDam());
-        }
-        return false;
-    }
+    List<AvailableStall> availableStalls(AuthUser user);
 
-    private static boolean isBlank(String s) {
-        return s == null || s.isBlank();
-    }
+    record AvailableStall(Integer id, String code, String areaName) {}
 
-    private static String trimToNull(String s) {
-        return isBlank(s) ? null : s.trim();
-    }
+    HorseResponse reject(Long id, String reason, AuthUser user);
+
+    void delete(Long id, AuthUser user);
+
+    HorseResponse photo(Long id, AuthUser user, MultipartFile file);
+
+    void deletePhoto(Long id, AuthUser user);
+
+    List<HorseDocumentResponse> documents(Long id, AuthUser user);
+
+    HorseDocumentResponse document(Long id, Long documentId, DocumentType type, MultipartFile file, AuthUser user);
+
+    void deleteDocument(Long id, Long documentId, AuthUser user);
 }
