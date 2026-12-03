@@ -30,11 +30,7 @@ class HorseControllerTest {
  private org.springframework.test.web.servlet.request.RequestPostProcessor as(RoleCode role,Long id){
  var u=new AuthUser(id,"test@local",role,Set.of(),false,"test",java.time.Instant.now().plusSeconds(600));
  return authentication(new UsernamePasswordAuthenticationToken(u,null,u.authorities()));}
- @Test void testPageIsPublicButHorseApiRequiresAuthentication() throws Exception {
- mvc.perform(get("/horse-test.html"))
- .andExpect(status().isOk())
- .andExpect(content().contentTypeCompatibleWith("text/html"))
- .andExpect(content().string(org.hamcrest.Matchers.containsString("id=\"horseForm\"")));
+ @Test void horseApiRequiresAuthentication() throws Exception {
  mvc.perform(get("/api/horses")).andExpect(status().isUnauthorized());
  }
  private long create() throws Exception {

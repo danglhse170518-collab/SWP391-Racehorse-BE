@@ -35,13 +35,11 @@ và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustC
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,
 `CORS_ORIGINS`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `PORT`, `SELF_REGISTRATION_ENABLED`.
 
-`UPLOAD_MAX_FILE_SIZE` (mặc định `50MB`) và `UPLOAD_MAX_REQUEST_SIZE` (mặc định `51MB`) điều chỉnh `spring.servlet.multipart`. Tổng request phải lớn hơn giới hạn mỗi file để chứa dữ liệu multipart. Có thể ghi đè cùng cấu hình trong `application-local.yml` và khởi động lại backend. Trang test đọc giới hạn thực tế từ `GET /api/upload-limits` sau khi đăng nhập, không cần sửa JavaScript khi đổi mức dung lượng.
+`UPLOAD_MAX_FILE_SIZE` (mặc định `50MB`) và `UPLOAD_MAX_REQUEST_SIZE` (mặc định `51MB`) điều chỉnh `spring.servlet.multipart`. Tổng request phải lớn hơn giới hạn mỗi file để chứa dữ liệu multipart. Có thể ghi đè cùng cấu hình trong `application-local.yml` và khởi động lại backend. Client có thể đọc giới hạn thực tế từ `GET /api/upload-limits` sau khi đăng nhập.
 
 ## Test
 
 `mvn test` (dùng H2 trong bộ nhớ, không cần MySQL).
-
-`node src/test/js/test-ui-smoke.cjs` kiểm tra luồng giao diện bằng DOM mô phỏng, gồm thêm và tự gửi yêu cầu, phân quyền, giới hạn ảnh và thử lại khi upload/gửi yêu cầu lỗi.
 
 ## Horse CRUD và Cloudinary
 
@@ -106,15 +104,17 @@ Khi thay/xóa file, file cũ được xóa sau khi DB commit; upload mới đư�
 Lỗi dọn file được ghi log để xử lý lại, chưa có hàng đợi tự động retry.
 Xóa mềm ngựa giữ lại file và lịch sử, không gọi xóa hàng loạt trên Cloudinary.
 
-## Giao diện HTML kiểm thử
-
-Chạy backend và mở `http://localhost:8080/login.html`, đăng nhập bằng tài khoản ứng dụng. Trang tự chuyển sang `/horse-test.html` để tìm kiếm, phân trang, xem chi tiết, thêm, sửa và xóa mềm hồ sơ ngựa. Tài khoản có mật khẩu tạm được yêu cầu đổi mật khẩu trước khi vào trang quản lý.
-
-Token được giữ trong sessionStorage của tab để dùng khi chuyển trang hoặc tải lại, và được xóa khi đăng xuất. Quyền thao tác vẫn được API kiểm tra. Trên trang đăng nhập, chọn đăng ký chủ ngựa để tự tạo tài khoản cho bản test. Khi thêm ngựa mới, nút Thêm và gửi yêu cầu sẽ lưu hồ sơ, tải ảnh rồi tự gửi admin duyệt; chỉ báo thành công khi hồ sơ đã được gửi. Nếu upload hoặc gửi yêu cầu lỗi, trang giữ ID để thử lại trên cùng hồ sơ. Các bản nháp cũ hoặc hồ sơ bị trả lại vẫn có thể chỉnh sửa và gửi lại từ danh sách. Admin đăng nhập, lọc chờ duyệt và chọn ô chuồng để duyệt nhập chuồng hoặc nhập lý do trả lại. Mở trang qua backend, không mở file HTML trực tiếp.
-
-### Swagger
+## Kiểm thử bằng Swagger UI
 
 Mở http://localhost:8080/swagger-ui.html. Đăng nhập qua POST /api/auth/login, sao chép accessToken và nhập vào Authorize. Nếu mustChangePassword là true, gọi POST /api/auth/change-password rồi Authorize lại bằng token mới trước khi thử API khác.
+
+Để thêm ngựa và gửi yêu cầu bằng API, chủ ngựa thực hiện lần lượt:
+
+1. `POST /api/horses` để tạo hồ sơ, lưu `id` trả về.
+2. `PUT /api/horses/{id}/photo` với multipart `file` để tải ảnh gốc.
+3. Sau khi ảnh đã lưu thành công, gọi `POST /api/horses/{id}/submit` để gửi quản lý duyệt.
+
+Ba bước là các yêu cầu API riêng. Nếu upload lỗi, thử lại trên cùng `id`; không tạo thêm hồ sơ. Quản lý dùng API duyệt và nhập chuồng hoặc trả lại kèm lý do như bảng bên trên.
 
 ## Luồng nhập chuồng chi tiết có sẵn trên nhánh
 
