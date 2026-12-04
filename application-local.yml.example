@@ -3,3 +3,9 @@ spring:
   datasource:
     username: root
     password: your-mysql-password
+
+# Tài khoản Cloudinary (Dashboard > API Keys).
+cloudinary:
+  cloud-name: your-cloud-name
+  api-key: "your-api-key"
+  api-secret: your-api-secret
