@@ -419,7 +419,9 @@ CREATE TABLE `care_tasks` (
   `prescription_id` BIGINT NULL,
   `created_by` BIGINT NULL,
   `reminded_at` DATETIME(3) NULL,
-  CONSTRAINT `pk_care_tasks` PRIMARY KEY (`id`)
+  CONSTRAINT `pk_care_tasks` PRIMARY KEY (`id`),
+  INDEX `ix_care_tasks_date_status` (`task_date`, `status`),
+  INDEX `ix_care_tasks_groom_date` (`groom_id`, `task_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Daily care tasks of a horse: type, meal, date, assigned Groom, status, confirmation time, the reason when the quantity given differs, the note of the Groom, the prescription of a medication task, due time and when the overdue reminder was sent.';
 
 CREATE TABLE `care_task_items` (
@@ -467,6 +469,7 @@ CREATE TABLE `supply_transactions` (
   `source_id` BIGINT NULL,
   `note` VARCHAR(200) NULL,
   CONSTRAINT `pk_supply_transactions` PRIMARY KEY (`id`),
+  INDEX `ix_supply_tx_supply_area_time` (`supply_id`, `area_id`, `created_at`),
   CONSTRAINT `ck_supply_transactions_1` CHECK (tx_type IN ('STOCK_IN','FEEDING','PRESCRIPTION','ADJUSTMENT','LOSS'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Every stock movement: stock in, feeding, prescription, stocktake adjustment or loss, with the horse it was used for.';
 

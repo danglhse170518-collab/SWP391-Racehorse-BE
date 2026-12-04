@@ -60,11 +60,12 @@ public class CareTaskService {
                 .collect(Collectors.toSet());
         int created = 0;
         List<String> horsesWithoutGroom = new ArrayList<>();
+        Map<Long, DietPlan> activePlans = dietPlanService.activeByHorse();
         for (Horse horse : horseService.activeInStalls()) {
             User groom = horse.getStall().getGroom();
             if (groom == null) horsesWithoutGroom.add(horse.getName() + " (ô " + horse.getStall().getCode() + ")");
 
-            Optional<DietPlan> plan = dietPlanService.findActive(horse.getId());
+            Optional<DietPlan> plan = Optional.ofNullable(activePlans.get(horse.getId()));
             if (plan.isPresent()) {
                 Map<Meal, List<DietItem>> byMeal = new EnumMap<>(Meal.class);
                 plan.get().getItems().forEach(i -> byMeal.computeIfAbsent(i.getMeal(), m -> new ArrayList<>()).add(i));

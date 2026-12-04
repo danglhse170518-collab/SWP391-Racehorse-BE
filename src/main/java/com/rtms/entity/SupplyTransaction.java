@@ -12,7 +12,9 @@ import java.time.LocalDateTime;
  * source_type/source_id trỏ về việc chăm sóc, phiếu yêu cầu hoặc phiếu kiểm kê gây ra nó.
  */
 @Entity
-@Table(name = "supply_transactions")
+@Table(name = "supply_transactions", indexes = {
+        @Index(name = "ix_supply_tx_supply_area_time", columnList = "supply_id, area_id, created_at")
+})
 @Getter
 @Setter
 @NoArgsConstructor

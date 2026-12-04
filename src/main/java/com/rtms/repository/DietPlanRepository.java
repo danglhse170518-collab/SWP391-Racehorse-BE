@@ -15,6 +15,12 @@ import java.util.Optional;
 
 public interface DietPlanRepository extends JpaRepository<DietPlan, Long> {
 
+    /** Mọi khẩu phần đang áp dụng kèm món và vật tư, trong một câu SQL (job sinh việc hằng ngày). */
+    @Query("""
+            select distinct p from DietPlan p left join fetch p.items i left join fetch i.supply
+            where p.status = com.rtms.entity.enums.DietPlanStatus.ACTIVE""")
+    List<DietPlan> findAllActiveWithItems();
+
     Optional<DietPlan> findFirstByHorse_IdAndStatus(Long horseId, DietPlanStatus status);
 
     List<DietPlan> findByHorse_IdAndStatusIn(Long horseId, Collection<DietPlanStatus> statuses);

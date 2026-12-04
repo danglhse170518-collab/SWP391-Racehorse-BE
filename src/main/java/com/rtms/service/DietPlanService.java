@@ -143,6 +143,14 @@ public class DietPlanService {
         return dietPlanRepository.findFirstByHorse_IdAndStatus(horseId, DietPlanStatus.ACTIVE);
     }
 
+    /** Khẩu phần đang áp dụng của mọi ngựa, theo id ngựa (sinh việc hằng ngày, một câu SQL). */
+    @Transactional(readOnly = true)
+    public Map<Long, DietPlan> activeByHorse() {
+        Map<Long, DietPlan> map = new HashMap<>();
+        dietPlanRepository.findAllActiveWithItems().forEach(p -> map.putIfAbsent(p.getHorse().getId(), p));
+        return map;
+    }
+
     /** Ngựa rời trung tâm: đóng mọi khẩu phần còn mở. */
     @Transactional
     public void closeForDeparture(Horse horse) {

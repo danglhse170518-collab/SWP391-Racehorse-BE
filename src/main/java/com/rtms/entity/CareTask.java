@@ -14,7 +14,10 @@ import java.util.List;
 
 /** Việc chăm sóc trong ngày của một ngựa, giao cho Groom của ô chuồng (care_tasks, BR-26). */
 @Entity
-@Table(name = "care_tasks")
+@Table(name = "care_tasks", indexes = {
+        @Index(name = "ix_care_tasks_date_status", columnList = "task_date, status"),
+        @Index(name = "ix_care_tasks_groom_date", columnList = "groom_id, task_date")
+})
 @Getter
 @Setter
 @NoArgsConstructor

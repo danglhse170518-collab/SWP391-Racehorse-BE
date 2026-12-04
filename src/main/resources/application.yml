@@ -18,6 +18,8 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        # Gom việc nạp quan hệ lazy thành từng lô (tránh N+1).
+        default_batch_fetch_size: 50
   jackson:
     time-zone: Asia/Ho_Chi_Minh
 
