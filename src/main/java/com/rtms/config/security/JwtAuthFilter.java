@@ -1,7 +1,6 @@
 package com.rtms.config.security;
 
 import com.rtms.handler.JsonErrorWriter;
-import com.rtms.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,8 +13,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.time.Instant;
-import java.time.ZoneId;
 import java.util.Optional;
 import java.util.Set;
 
@@ -31,7 +28,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final TokenBlacklist blacklist;
     private final JsonErrorWriter errorWriter;
-    private final UserRepository userRepository;
+    private final AccountRevocations accountRevocations;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -43,25 +40,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
 
         Optional<JwtService.ParsedToken> parsed = jwtService.parseWithIssuedAt(header.substring(7).trim());
-        if (parsed.isEmpty() || blacklist.isRevoked(parsed.get().user().tokenId())) {
+        // Token đã đăng xuất, hoặc cấp trước khi tài khoản bị vô hiệu hoá / đặt lại mật khẩu (kiểm tra trong bộ nhớ).
+        if (parsed.isEmpty() || blacklist.isRevoked(parsed.get().user().tokenId())
+                || accountRevocations.isRevoked(parsed.get().user().id(), parsed.get().issuedAt())) {
             errorWriter.write(response, HttpServletResponse.SC_UNAUTHORIZED,
                     "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
             return;
         }
 
         AuthUser user = parsed.get().user();
-        // Tài khoản bị vô hiệu hoá hoặc đã đặt lại mật khẩu sau khi token được cấp: token không còn dùng được.
-        var state = userRepository.findAccessState(user.id());
-        if (state.isEmpty() || !Boolean.TRUE.equals(state.get().getActive())) {
-            errorWriter.write(response, HttpServletResponse.SC_UNAUTHORIZED,
-                    "Tài khoản đã bị vô hiệu hoá. Vui lòng liên hệ quản lý câu lạc bộ.");
-            return;
-        }
-        if (issuedBefore(parsed.get().issuedAt(), state.get().getTokensValidAfter())) {
-            errorWriter.write(response, HttpServletResponse.SC_UNAUTHORIZED,
-                    "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-            return;
-        }
         String path = request.getRequestURI().substring(request.getContextPath().length());
         if (user.mustChangePassword() && !ALLOWED_BEFORE_PASSWORD_CHANGE.contains(path)) {
             errorWriter.write(response, HttpServletResponse.SC_FORBIDDEN,
@@ -72,9 +59,5 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         var auth = new UsernamePasswordAuthenticationToken(user, null, user.authorities());
         SecurityContextHolder.getContext().setAuthentication(auth);
         chain.doFilter(request, response);
-    }
-
-    private static boolean issuedBefore(Instant issuedAt, java.time.LocalDateTime validAfter) {
-        return validAfter != null && issuedAt.isBefore(validAfter.atZone(ZoneId.systemDefault()).toInstant());
     }
 }

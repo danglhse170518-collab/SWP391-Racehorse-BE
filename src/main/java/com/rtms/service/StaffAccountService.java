@@ -1,5 +1,6 @@
 package com.rtms.service;
 
+import com.rtms.config.security.AccountRevocations;
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.CreateStaffAccountRequest;
 import com.rtms.dto.request.UpdateStaffAccountRequest;
@@ -62,6 +63,7 @@ public class StaffAccountService {
     private final CareTaskService careTaskService;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
+    private final AccountRevocations accountRevocations;
 
     // ---------- Xem ----------
 
@@ -172,6 +174,7 @@ public class StaffAccountService {
         user.setFailedLoginCount(0);
         user.setLockedUntil(null);
         user.setTokensValidAfter(nowMillis());
+        accountRevocations.revokeAll(user.getId(), user.getTokensValidAfter());
         auditLogService.log(actorOf(actor), "ACCOUNT_RESET_PASSWORD", ENTITY, id,
                 "Đặt lại mật khẩu tạm cho " + user.getFullName() + " (" + user.getEmail() + ")");
         return new CreatedStaffAccountResponse(StaffAccountResponse.from(user, profileOf(user)), temp);
@@ -226,6 +229,7 @@ public class StaffAccountService {
         LocalDateTime now = nowMillis();
         user.setActive(false);
         user.setTokensValidAfter(now);
+        accountRevocations.revokeAll(user.getId(), now);
         StaffProfile profile = profileOf(user);
         if (profile != null) profile.setDeactivatedAt(now);
         auditLogService.log(actorOf(actor), "ACCOUNT_DEACTIVATE", ENTITY, id,

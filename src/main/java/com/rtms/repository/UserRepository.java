@@ -37,13 +37,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Page<User> search(@Param("role") RoleCode role, @Param("active") Boolean active, @Param("q") String q,
                       Pageable pageable);
 
-    /** Trạng thái tối thiểu để bộ lọc JWT kiểm tra mỗi request mà không nạp role và quyền. */
-    interface AccessState {
-        Boolean getActive();
+    /** Mốc thu hồi token của một tài khoản (AccountRevocations nạp lại khi khởi động). */
+    interface TokenRevocation {
+        Long getId();
 
         LocalDateTime getTokensValidAfter();
     }
 
-    @Query("select u.active as active, u.tokensValidAfter as tokensValidAfter from User u where u.id = :id")
-    Optional<AccessState> findAccessState(@Param("id") Long id);
+    @Query("select u.id as id, u.tokensValidAfter as tokensValidAfter from User u where u.tokensValidAfter > :since")
+    List<TokenRevocation> findTokenRevocationsSince(@Param("since") LocalDateTime since);
 }

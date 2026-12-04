@@ -68,6 +68,7 @@ Vô hiệu hoá: không tự vô hiệu hoá mình, luôn còn ít nhất một 
 hoặc chờ nhập chuồng thì bị chặn. Nhân viên còn việc phải chọn người nhận cùng vai trò: Groom chuyển ô chuồng và
 việc chăm sóc chưa làm từ hôm nay; HLV và bác sĩ chuyển ngựa đang phụ trách. Kích hoạt lại không trả việc về.
 Đặt lại mật khẩu và vô hiệu hoá ghi `users.tokens_valid_after`: token cấp trước mốc này bị từ chối (401).
+Bộ lọc JWT kiểm tra mốc này trong bộ nhớ (`AccountRevocations`, nạp lại từ DB khi khởi động), không đọc DB mỗi request.
 
 ## Flow 05 API (đăng ký đua và kết quả)
 
