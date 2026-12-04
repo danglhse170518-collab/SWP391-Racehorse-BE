@@ -45,7 +45,7 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "arrival_date")
     private LocalDate arrivalDate;
 
-    /** Đã đối chiếu giấy tờ gốc và quét microchip khớp. */
+    /** Quản lý đã xác nhận đối chiếu giấy tờ gốc. */
     @Column(name = "papers_checked", nullable = false)
     @Builder.Default
     private boolean papersChecked = false;

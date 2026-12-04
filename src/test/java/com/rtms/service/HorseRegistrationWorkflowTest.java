@@ -2,6 +2,8 @@ package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.SaveHorseRequest;
+import com.rtms.dto.request.AdmissionExamRequest;
+import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.entity.*;
 import com.rtms.entity.enums.*;
 import com.rtms.exception.ApiException;
@@ -29,6 +31,7 @@ import static org.assertj.core.api.Assertions.*;
 @Transactional
 class HorseRegistrationWorkflowTest {
     @Autowired HorseService service;
+    @Autowired AdmissionService admissionService;
     @Autowired HorseRepository horses;
     @Autowired UserRepository users;
     @Autowired RoleRepository roles;
@@ -116,10 +119,29 @@ class HorseRegistrationWorkflowTest {
     }
 
     @Test
+    void aNegativeExamBlocksAdmission() {
+        long id = submitted(principal(owner()));
+        examine(id, false);
+        var stall = stalls.findAvailableForAdmission().getFirst();
+        assertThatThrownBy(() -> service.approve(id, stall.getId(), manager())).isInstanceOf(ApiException.class);
+        assertThat(stall.getStatus()).isEqualTo(StallStatus.AVAILABLE);
+        assertThat(horses.findById(id).orElseThrow().getStall()).isNull();
+    }
+
+    private long examine(long id, boolean cleared) {
+        service.referToVet(id, new PapersCheckRequest(null, true), manager());
+        var admission = admissions.findFirstByHorse_IdOrderByIdDesc(id).orElseThrow();
+        admissionService.recordExam(principal(users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow()),
+                admission.getId(), new AdmissionExamRequest(null, "Exam", HealthStatus.ELIGIBLE, true, null, null, cleared));
+        return id;
+    }
+
+    @Test
     void approvalRequiresAvailableStallAndRecordsAdmissionAndAssignment() {
         AuthUser owner = principal(owner());
         long id = submitted(owner);
         Stall stall = stalls.findAvailableForAdmission().getFirst();
+        examine(id, true);
         stall.setStatus(StallStatus.MAINTENANCE);
         assertThatThrownBy(() -> service.approve(id, stall.getId(), manager())).isInstanceOf(ApiException.class);
         assertThat(horses.findById(id).orElseThrow().getRegistrationStatus()).isEqualTo(HorseRegistrationStatus.SUBMITTED);
@@ -133,8 +155,8 @@ class HorseRegistrationWorkflowTest {
         assertThat(admissions.findAll()).anySatisfy(a -> {
             assertThat(a.getHorse().getId()).isEqualTo(id);
             assertThat(a.getStatus()).isEqualTo(AdmissionStatus.ADMITTED);
-            assertThat(a.isPapersChecked()).isFalse();
-            assertThat(a.getExamRecord()).isNull();
+            assertThat(a.isPapersChecked()).isTrue();
+            assertThat(a.getExamRecord().getApprovedForAdmission()).isTrue();
         });
         assertThat(assignments.findAll()).anySatisfy(a -> {
             assertThat(a.getHorse().getId()).isEqualTo(id);
@@ -167,7 +189,8 @@ class HorseRegistrationWorkflowTest {
             User owner = owner(); AuthUser principal = principal(owner);
             var area = StableArea.builder().name("Concurrency-" + UUID.randomUUID()).build(); em.persist(area);
             var stall = stalls.saveAndFlush(Stall.builder().area(area).code("C-" + UUID.randomUUID().toString().substring(0, 8)).build());
-            return new Fixture(submitted(principal), submitted(principal), stall.getId(), area.getId(), owner.getId());
+            return new Fixture(examine(submitted(principal), true), examine(submitted(principal), true),
+                    stall.getId(), area.getId(), owner.getId());
         });
         AuthUser manager = tx.execute(status -> manager());
         var start = new CountDownLatch(1);
@@ -194,6 +217,8 @@ class HorseRegistrationWorkflowTest {
                 var ids = List.of(fixture.first(), fixture.second());
                 em.createQuery("delete from HorseAdmission a where a.horse.id in :ids").setParameter("ids", ids).executeUpdate();
                 em.createQuery("delete from StallAssignment a where a.horse.id in :ids").setParameter("ids", ids).executeUpdate();
+                em.createQuery("delete from MedicalRecord m where m.horse.id in :ids").setParameter("ids", ids).executeUpdate();
+                em.createQuery("delete from Notification n where n.user.id = :id").setParameter("id", fixture.owner()).executeUpdate();
                 em.createQuery("delete from Horse h where h.id in :ids").setParameter("ids", ids).executeUpdate();
                 em.createQuery("delete from Stall s where s.id = :id").setParameter("id", fixture.stall()).executeUpdate();
                 em.createQuery("delete from StableArea a where a.id = :id").setParameter("id", fixture.area()).executeUpdate();

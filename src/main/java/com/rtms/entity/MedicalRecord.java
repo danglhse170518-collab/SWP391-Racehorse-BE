@@ -20,6 +20,16 @@ import java.time.LocalDateTime;
 @Builder
 public class MedicalRecord {
 
+    public enum ExamType { ADMISSION, FOLLOW_UP, INCIDENT, ROUTINE }
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "exam_type", nullable = false)
+    @Builder.Default
+    private ExamType examType = ExamType.ADMISSION;
+
+    @Column(name = "approved_for_admission")
+    private Boolean approvedForAdmission;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

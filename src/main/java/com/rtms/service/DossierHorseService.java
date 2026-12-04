@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 
 /** Hồ sơ ngựa và phả hệ (BR-06, BR-07). */
@@ -35,8 +36,8 @@ public class DossierHorseService {
     /** Tạo ngựa chờ nhập chuồng từ hồ sơ của chủ ngựa. */
     @Transactional(propagation = Propagation.MANDATORY)
     public Horse createPending(User owner, DossierRequest req) {
-        String chip = req.microchipId().trim();
-        if (horseRepository.existsByMicrochipId(chip)) {
+        String chip = req.microchipId();
+        if (chip != null && horseRepository.existsByMicrochipId(chip)) {
             throw ApiException.conflict("Số microchip " + chip + " đã có trong hệ thống.");
         }
         Horse horse = Horse.builder()
@@ -56,8 +57,8 @@ public class DossierHorseService {
     /** Sửa thông tin ngựa khi hồ sơ còn Draft/Returned. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void updatePending(Horse horse, DossierRequest req) {
-        String chip = req.microchipId().trim();
-        if (horseRepository.existsByMicrochipIdAndIdNot(chip, horse.getId())) {
+        String chip = req.microchipId();
+        if (chip != null && horseRepository.existsByMicrochipIdAndIdNot(chip, horse.getId())) {
             throw ApiException.conflict("Số microchip " + chip + " đã có trong hệ thống.");
         }
         applyProfile(horse, req);
@@ -73,8 +74,8 @@ public class DossierHorseService {
         horse.setBirthDate(req.birthDate());
         horse.setSex(req.sex());
         horse.setColor(trimToNull(req.color()));
-        horse.setMicrochipId(req.microchipId().trim());
-        horse.setRegistrationNo(trimToNull(req.registrationNo()));
+        horse.setMicrochipId(req.microchipId());
+        horse.setRegistrationNo(req.registrationNo());
     }
 
     /**
@@ -99,11 +100,13 @@ public class DossierHorseService {
             }
         } else {
             String regNo = trimToNull(p.registrationNo());
-            parent = regNo == null ? null
-                    : horseRepository.findFirstByExternalTrueAndRegistrationNoIgnoreCase(regNo).orElse(null);
-            if (parent == null) {
+            String name = p.name().trim();
+            parent = requiredSex == HorseSex.MALE ? child.getSire() : child.getDam();
+            // Số trên giấy có thể trùng giữa các đơn vị cấp. Chỉ dùng lại bố/mẹ đã gắn với hồ sơ này.
+            if (parent == null || parent.isDeleted() || !parent.isExternal()
+                    || !name.equals(parent.getName()) || !Objects.equals(regNo, parent.getRegistrationNo())) {
                 parent = horseRepository.save(Horse.builder()
-                        .name(p.name().trim())
+                        .name(name)
                         .registrationNo(regNo)
                         .sex(requiredSex)
                         .external(true)

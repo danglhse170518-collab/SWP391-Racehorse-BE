@@ -4,4 +4,5 @@ target/
 .vscode/
 .env
 application-local.yml
+application-local.yml.example
 uploads/

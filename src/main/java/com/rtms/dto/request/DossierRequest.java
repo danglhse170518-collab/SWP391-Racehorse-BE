@@ -26,7 +26,6 @@ public record DossierRequest(
         @Size(max = 50, message = "Màu lông tối đa 50 ký tự.")
         String color,
 
-        @NotBlank(message = "Vui lòng nhập số microchip.")
         @Pattern(regexp = "^[0-9]{15}$", message = "Số microchip gồm đúng 15 chữ số.")
         String microchipId,
 
@@ -36,4 +35,9 @@ public record DossierRequest(
         @Valid ParentRequest sire,
 
         @Valid ParentRequest dam
-) {}
+) {
+    public DossierRequest {
+        microchipId = HorseIdentifiers.optional(microchipId);
+        registrationNo = HorseIdentifiers.optional(registrationNo);
+    }
+}

@@ -193,6 +193,8 @@ public class AdmissionService {
         a.setStatus(AdmissionStatus.SCHEDULED);
         a.setReviewedBy(user(me));
         a.setArrivalDate(arrivalDate);
+        a.getHorse().setRegistrationReviewedAt(LocalDateTime.now());
+        a.getHorse().setRegistrationReviewedBy(a.getReviewedBy());
         a.setReturnReason(null);
         String date = arrivalDate.format(VN_DATE);
         notifyOwner(a, "Đã hẹn ngày đưa ngựa đến",
@@ -207,7 +209,12 @@ public class AdmissionService {
     public AdmissionResponse checkPapers(AuthUser me, Long id, PapersCheckRequest req) {
         HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
         requireArrived(a);
-        if (!req.scannedMicrochipId().trim().equals(a.getHorse().getMicrochipId())) {
+        String chip = a.getHorse().getMicrochipId();
+        String scanned = req.scannedMicrochipId();
+        if (scanned != null && chip == null) {
+            throw ApiException.badRequest("Hồ sơ chưa khai microchip để đối chiếu với mã vừa quét.");
+        }
+        if (scanned != null && !scanned.equals(chip)) {
             throw ApiException.badRequest("Số microchip quét được không khớp với hồ sơ ("
                     + a.getHorse().getMicrochipId() + "). Kiểm tra lại hoặc từ chối hồ sơ.");
         }
@@ -216,7 +223,7 @@ public class AdmissionService {
         }
         a.setPapersChecked(true);
         auditLogService.log(user(me), "ADMISSION_PAPERS_CHECK", "horse_admissions", a.getId(),
-                "Đã đối chiếu giấy tờ và microchip " + a.getHorse().getMicrochipId());
+                scanned == null ? "Đã đối chiếu giấy tờ." : "Đã đối chiếu giấy tờ và microchip " + scanned);
         return AdmissionResponse.from(a);
     }
 
@@ -225,10 +232,13 @@ public class AdmissionService {
         HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
         requireArrived(a);
         if (!a.isPapersChecked()) {
-            throw ApiException.badRequest("Cần đối chiếu giấy tờ gốc và quét microchip trước khi nhận ngựa.");
+            throw ApiException.badRequest("Cần đối chiếu giấy tờ gốc trước khi nhận ngựa.");
         }
         if (a.getExamRecord() == null) {
             throw ApiException.badRequest("Bác sĩ thú y chưa ghi kết quả khám nhập chuồng.");
+        }
+        if (!Boolean.TRUE.equals(a.getExamRecord().getApprovedForAdmission())) {
+            throw ApiException.conflict("Cần bác sĩ thú y xác nhận đủ điều kiện nhập chuồng.");
         }
         Stall stall = stallService.getFreeStall(stallId);
         User manager = user(me);
@@ -246,6 +256,7 @@ public class AdmissionService {
                 .reason("Nhận ngựa qua hồ sơ nhập chuồng.").build());
 
         a.setStatus(AdmissionStatus.ADMITTED);
+        a.setReservedStall(stall);
         a.setDecidedBy(manager);
         a.setDecidedAt(LocalDateTime.now());
         a.setDecisionReason(null);
@@ -286,7 +297,7 @@ public class AdmissionService {
     @Transactional(readOnly = true)
     public PageResponse<AdmissionResponse> examQueue(int page, int size) {
         var pageable = PageRequest.of(page, Math.min(size, 100), Sort.by("arrivalDate").ascending());
-        return PageResponse.of(admissionRepository.findByStatusIn(EnumSet.of(AdmissionStatus.SCHEDULED), pageable),
+        return PageResponse.of(admissionRepository.waitingForVet(AdmissionStatus.SCHEDULED, pageable),
                 AdmissionResponse::summary);
     }
 
@@ -307,6 +318,7 @@ public class AdmissionService {
                 .diagnosis(req.diagnosis().trim())
                 .healthStatusAfter(req.healthStatus())
                 .fitForTraining(req.fitForTraining())
+                .approvedForAdmission(req.approvedForAdmission())
                 .examFee(req.examFee())
                 .build());
         a.setExamRecord(record);
@@ -317,6 +329,21 @@ public class AdmissionService {
                 "Khám nhập chuồng ngựa " + horse.getCode() + ": " + req.healthStatus());
         notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Đã có kết quả khám nhập chuồng",
                 "Ngựa " + horse.getName() + " đã được khám nhập chuồng.", "/manager/admissions/" + a.getId());
+        return AdmissionResponse.from(a);
+    }
+
+    @Transactional
+    public AdmissionResponse decideExam(AuthUser me, Long id, boolean approved) {
+        HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
+        MedicalRecord exam = a.getExamRecord();
+        if (exam == null || exam.getApprovedForAdmission() != null) {
+            throw ApiException.conflict("Chỉ xác nhận được lần khám đã có kết quả và đang chờ kết luận.");
+        }
+        exam.setApprovedForAdmission(approved);
+        auditLogService.log(user(me), "ADMISSION_EXAM_DECISION", "medical_records", exam.getId(),
+                approved ? "Đủ điều kiện nhập chuồng." : "Chưa đủ điều kiện nhập chuồng.");
+        notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Đã có kết luận của thú y",
+                "Đã cập nhật kết luận cho ngựa " + a.getHorse().getName(), "/manager/admissions/" + id);
         return AdmissionResponse.from(a);
     }
 
@@ -365,10 +392,12 @@ public class AdmissionService {
 
     /** Serialize legacy edits/reviews with the newer horse approval flow. */
     private HorseAdmission editableLocked(Long id) {
+        Long horseId = admissionRepository.findHorseId(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng."));
+        Horse horse = horseRepository.findForUpdate(horseId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         HorseAdmission admission = admissionRepository.findForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng."));
-        Horse horse = horseRepository.findForUpdate(admission.getHorse().getId())
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         if (horse.getLifeStatus() == LifeStatus.ACTIVE || horse.getStall() != null) {
             throw ApiException.conflict("Ngựa đã được nhập chuồng. Hồ sơ cũ không còn được chỉnh sửa hoặc tiếp nhận lại.");
         }

@@ -51,7 +51,9 @@ class OwnerAdmissionJourneyTest {
         String ownerHeader = "Bearer " + json.readTree(registration).path("accessToken").asText();
         long ownerId = json.readTree(registration).path("user").path("id").asLong();
         var creation = mvc.perform(post("/api/horses").header("Authorization", ownerHeader)
-                        .contentType("application/json").content("{\"name\":\"Journey Horse\",\"sex\":\"MALE\",\"external\":false}"))
+                        .contentType("application/json").content("""
+                                {"name":"Journey Horse","sex":"MALE","external":false,"microchipId":"001234567890123"}
+                                """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.ownerId").value(ownerId))
                 .andExpect(jsonPath("$.registrationStatus").value("DRAFT"))
@@ -76,6 +78,30 @@ class OwnerAdmissionJourneyTest {
                         .header("Authorization", managerHeader))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[?(@.id == " + horseId + ")].name").value("Journey Horse"));
+        mvc.perform(post("/api/horses/" + horseId + "/approve").header("Authorization", managerHeader)
+                        .contentType("application/json").content("{\"stallId\":" + stall.getId() + "}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/horses/" + horseId + "/refer-to-vet").header("Authorization", managerHeader)
+                        .contentType("application/json").content("{\"papersMatch\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lifeStatus").value("PENDING_ADMISSION"));
+        long admissionId = admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId();
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        String vetHeader = "Bearer " + jwt.issue(vet).value();
+        String exam = """
+                {"diagnosis":"Khỏe mạnh","healthStatus":"ELIGIBLE","fitForTraining":true,"approvedForAdmission":true}
+                """;
+        mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", managerHeader)
+                        .contentType("application/json").content(exam)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admissions/exam-queue").header("Authorization", vetHeader))
+                .andExpect(jsonPath("$.items[?(@.id == " + admissionId + ")]").isNotEmpty());
+        mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
+                        .contentType("application/json").content(exam))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.horse.healthStatus").value("ELIGIBLE"));
+        mvc.perform(get("/api/admissions/exam-queue").header("Authorization", vetHeader))
+                .andExpect(jsonPath("$.items[?(@.id == " + admissionId + ")]").isEmpty());
+        mvc.perform(post("/api/horses/" + horseId + "/approve").header("Authorization", vetHeader)
+                        .contentType("application/json").content("{\"stallId\":" + stall.getId() + "}"))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/api/horses/" + horseId + "/approve").header("Authorization", managerHeader)
                         .contentType("application/json").content("{\"stallId\":" + stall.getId() + "}"))
                 .andExpect(status().isOk())

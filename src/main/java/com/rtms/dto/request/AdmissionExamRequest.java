@@ -30,5 +30,7 @@ public record AdmissionExamRequest(
         BigDecimal weightKg,
 
         @PositiveOrZero(message = "Phí khám không được âm.")
-        BigDecimal examFee
+        BigDecimal examFee,
+
+        Boolean approvedForAdmission
 ) {}

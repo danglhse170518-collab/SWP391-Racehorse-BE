@@ -2,6 +2,8 @@ package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.SaveHorseRequest;
+import com.rtms.dto.request.PapersCheckRequest;
+import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.dto.response.HorseResponse;
 import com.rtms.entity.Horse;
@@ -12,6 +14,7 @@ import com.rtms.response.PageResponse;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface HorseService {
     PageResponse<HorseResponse> list(AuthUser user, String search, LifeStatus status, HorseRegistrationStatus registrationStatus, int page, int size);
@@ -27,6 +30,10 @@ public interface HorseService {
     HorseResponse submit(Long id, AuthUser user);
 
     HorseResponse approve(Long id, Integer stallId, AuthUser user);
+
+    HorseResponse referToVet(Long id, PapersCheckRequest papers, AuthUser user);
+
+    Optional<AdmissionResponse> review(Long id, AuthUser user);
 
     List<AvailableStall> availableStalls(AuthUser user);
 

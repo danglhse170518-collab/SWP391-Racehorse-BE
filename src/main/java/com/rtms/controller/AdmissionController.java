@@ -139,7 +139,7 @@ public class AdmissionController {
         return admissionService.scheduleArrival(me, id, request.arrivalDate());
     }
 
-    @Operation(summary = "[Quản lý] Ghi kết quả đối chiếu giấy tờ gốc và quét microchip")
+    @Operation(summary = "[Quản lý] Xác nhận đối chiếu giấy tờ gốc (mã microchip quét được là tùy chọn)")
     @PostMapping("/{id}/papers-check")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public AdmissionResponse papersCheck(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
@@ -179,5 +179,14 @@ public class AdmissionController {
     public AdmissionResponse exam(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                   @Valid @RequestBody AdmissionExamRequest request) {
         return admissionService.recordExam(me, id, request);
+    }
+
+    public record ExamDecision(@jakarta.validation.constraints.NotNull Boolean approvedForAdmission) {}
+
+    @PostMapping("/{id}/exam-decision")
+    @PreAuthorize("hasRole('VETERINARIAN')")
+    public AdmissionResponse decideExam(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                        @Valid @RequestBody ExamDecision request) {
+        return admissionService.decideExam(me, id, request.approvedForAdmission());
     }
 }

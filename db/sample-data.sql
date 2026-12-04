@@ -124,10 +124,10 @@ SET @tia_chop  = (SELECT id FROM horses WHERE microchip_id = '704000000000107');
 SET @luc_bao   = (SELECT id FROM horses WHERE microchip_id = '704000000000108');
 
 -- ---------------------------------------------------------------- Kết quả khám nhập chuồng
-INSERT INTO medical_records (horse_id, vet_id, exam_date, symptoms, diagnosis, health_status_after, fit_for_training, exam_fee)
-VALUES (@sam_set,   @vet, @now - INTERVAL 60 DAY, NULL, 'Khoẻ mạnh, tim phổi bình thường.', 'ELIGIBLE', 1, 500000),
-       (@bach_long, @vet, @now - INTERVAL 20 DAY, 'Hơi gầy, ăn chậm.', 'Theo dõi dinh dưỡng 2 tuần.', 'MONITORING', 1, 500000),
-       (@hoang_kim, @vet, @now - INTERVAL 45 DAY, NULL, 'Khoẻ mạnh.', 'ELIGIBLE', 1, 500000);
+INSERT INTO medical_records (horse_id, vet_id, exam_date, symptoms, diagnosis, health_status_after, fit_for_training, exam_fee, exam_type, approved_for_admission)
+VALUES (@sam_set,   @vet, @now - INTERVAL 60 DAY, NULL, 'Khoẻ mạnh, tim phổi bình thường.', 'ELIGIBLE', 1, 500000, 'ADMISSION', 1),
+       (@bach_long, @vet, @now - INTERVAL 20 DAY, 'Hơi gầy, ăn chậm.', 'Theo dõi dinh dưỡng 2 tuần.', 'MONITORING', 1, 500000, 'ADMISSION', 1),
+       (@hoang_kim, @vet, @now - INTERVAL 45 DAY, NULL, 'Khoẻ mạnh.', 'ELIGIBLE', 1, 500000, 'ADMISSION', 1);
 SET @exam_sam   = (SELECT id FROM medical_records WHERE horse_id = @sam_set);
 SET @exam_bach  = (SELECT id FROM medical_records WHERE horse_id = @bach_long);
 SET @exam_hoang = (SELECT id FROM medical_records WHERE horse_id = @hoang_kim);

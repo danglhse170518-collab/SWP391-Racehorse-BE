@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hồ sơ ngựa | RTMS</title>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: #202c25; background: #f2f4ed; font: 16px/1.5 system-ui, sans-serif; }
+    header { background: #163b2d; color: #fff; padding: 2.5rem max(1.25rem, calc((100% - 68rem)/2)); }
+    h1, h2, h3, p { margin: 0 0 .75rem; }
+    h1 { font: 3rem Georgia, serif; }
+    main { max-width: 70rem; margin: auto; padding: 1.25rem; }
+    section, article { background: #fff; border: 1px solid #d5ded2; border-radius: .75rem; padding: 1.25rem; margin-bottom: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .85rem; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin: .75rem 0; }
+    label { display: grid; gap: .3rem; font-weight: 600; }
+    input, textarea, select, button { font: inherit; border: 1px solid #a3b3a7; border-radius: .4rem; padding: .55rem .7rem; }
+    input, textarea, select { width: 100%; background: #fff; color: inherit; }
+    button { color: white; background: #21553e; cursor: pointer; }
+    button.secondary { background: white; color: #21553e; }
+    button:disabled { opacity: .55; cursor: default; }
+    output { display: block; margin-bottom: 1rem; color: #21553e; }
+    output[data-error="true"] { color: #9d2525; }
+    output:empty { display: none; }
+    img { max-width: 100%; width: 18rem; max-height: 15rem; object-fit: contain; border-radius: .5rem; }
+    form > button, form > .row { margin-top: .85rem; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+    dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+<header><p>RTMS</p><h1>Hồ sơ ngựa</h1></header>
+<main>
+  <output id="notice" role="status" aria-live="polite"></output>
+  <section id="guest">
+    <h2>Tài khoản</h2>
+    <div class="row" id="auth-nav">
+      <button type="button" data-panel="login">Đăng nhập</button>
+      <button type="button" data-panel="register" class="secondary">Đăng ký chủ ngựa</button>
+      <button type="button" data-panel="verify" class="secondary">Xác minh email</button>
+    </div>
+    <form id="login">
+      <div class="grid">
+        <label>Email<input name="email" type="email" autocomplete="username" required></label>
+        <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
+      </div>
+      <button>Đăng nhập</button>
+    </form>
+    <form id="register" hidden>
+      <div class="grid">
+        <label>Họ tên<input name="fullName" maxlength="150" autocomplete="name" required></label>
+        <label>Email<input name="email" type="email" maxlength="150" autocomplete="email" required></label>
+        <label>Điện thoại<input name="phone" type="tel" autocomplete="tel" required></label>
+        <label>Mật khẩu<input name="password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required></label>
+        <label>Nhập lại mật khẩu<input name="confirmPassword" type="password" maxlength="72" autocomplete="new-password" required></label>
+      </div>
+      <button>Đăng ký</button>
+    </form>
+    <form id="verify" hidden>
+      <div class="grid">
+        <label>Email<input name="email" type="email" autocomplete="email" required></label>
+        <label>Mã xác minh<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      </div>
+      <div class="row"><button>Xác minh</button><button id="resend" type="button" class="secondary">Gửi lại mã</button></div>
+    </form>
+  </section>
+  <section id="account" hidden>
+    <h2 id="identity"></h2>
+    <div class="row">
+      <button id="toggle-password" type="button" class="secondary">Đổi mật khẩu</button>
+      <button id="logout" type="button" class="secondary">Đăng xuất</button>
+    </div>
+    <form id="password" hidden>
+      <p id="password-required" hidden>Đổi mật khẩu để tiếp tục.</p>
+      <div class="grid">
+        <label>Mật khẩu hiện tại<input name="currentPassword" type="password" autocomplete="current-password" required></label>
+        <label>Mật khẩu mới<input name="newPassword" type="password" minlength="8" maxlength="72" autocomplete="new-password" required></label>
+        <label>Nhập lại mật khẩu mới<input name="confirmPassword" type="password" maxlength="72" autocomplete="new-password" required></label>
+      </div>
+      <button>Lưu mật khẩu</button>
+    </form>
+  </section>
+  <section id="editor" hidden>
+    <h2 id="editor-title">Thêm ngựa</h2>
+    <form id="horse-form">
+      <div class="grid">
+        <label>Tên ngựa<input name="name" maxlength="100" required></label>
+        <label id="create-photo-label">Ảnh ngựa<input id="create-photo" type="file" accept="image/*" required></label>
+        <label>Giới tính<select name="sex" required>
+          <option value="">Chọn giới tính</option><option value="MALE">Đực</option>
+          <option value="FEMALE">Cái</option><option value="GELDING">Đực đã thiến</option>
+        </select></label>
+        <label>Giống<select name="breed">
+          <option value="">Chưa rõ</option><option value="THOROUGHBRED">Thuần chủng Anh</option>
+          <option value="ARABIAN">Ả Rập</option><option value="ANGLO_ARAB">Anh - Ả Rập</option>
+          <option value="QUARTER_HORSE">Quarter Horse</option><option value="STANDARDBRED">Standardbred</option>
+          <option value="APPALOOSA">Appaloosa</option><option value="VIETNAMESE_LOCAL">Ngựa nội Việt Nam</option>
+          <option value="CROSSBRED">Ngựa lai</option><option value="OTHER">Giống khác</option>
+        </select></label>
+        <label>Ngày sinh<input name="birthDate" type="date"></label>
+        <label>Màu lông<input name="color" maxlength="50"></label>
+        <label>Mã microchip (nếu có)<input name="microchipId" type="text" inputmode="numeric" pattern="[0-9]{15}" maxlength="15" placeholder="15 chữ số" title="Nhập đủ 15 chữ số, kể cả số 0 ở đầu."></label>
+        <label>Số trên giấy đăng ký ngựa (nếu có)<input name="registrationNo" maxlength="30" placeholder="Ví dụ: VN-2026-001"></label>
+        <label>ID ngựa bố<input name="sireId" type="number" min="1"></label>
+        <label>ID ngựa mẹ<input name="damId" type="number" min="1"></label>
+        <label>Cân nặng (kg)<input name="weightKg" type="number" min="0.1" max="9999.9" step="0.1"></label>
+        <label>Tiền sử bệnh<textarea name="declaredMedicalHistory" maxlength="1000"></textarea></label>
+      </div>
+      <div class="row"><button id="save-horse">Thêm và gửi duyệt</button><button id="cancel-edit" type="button" class="secondary" hidden>Hủy sửa</button></div>
+    </form>
+  </section>
+  <section id="workspace" hidden>
+    <h2 id="list-title"></h2>
+    <button id="refresh-exams" type="button" class="secondary" hidden>Làm mới danh sách chờ khám</button>
+    <form id="filters" class="row">
+      <label>Tìm ngựa<input name="search" type="search" placeholder="Tên, mã hồ sơ hoặc microchip"></label>
+      <label>Trạng thái<select name="registrationStatus">
+        <option value="">Tất cả</option><option value="DRAFT">Bản nháp</option>
+        <option value="SUBMITTED">Chờ duyệt</option><option value="APPROVED">Đã duyệt</option>
+        <option value="REJECTED">Từ chối</option>
+      </select></label>
+      <button>Tìm</button>
+    </form>
+    <div id="horses"></div>
+    <div id="pagination" class="row" hidden>
+      <button id="previous" type="button" class="secondary">Trang trước</button>
+      <span id="page-label"></span>
+      <button id="next" type="button" class="secondary">Trang sau</button>
+    </div>
+    <article id="detail" hidden></article>
+  </section>
+</main>
+<script>
+  'use strict';
+
+  const byId = id => document.getElementById(id);
+  const fields = form => Object.fromEntries(new FormData(form));
+  const authForms = ['login', 'register', 'verify'];
+  const statuses = { DRAFT: 'Bản nháp', SUBMITTED: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối' };
+  const roleNames = { HORSE_OWNER: 'Chủ ngựa', CLUB_MANAGER: 'Quản lý CLB', VETERINARIAN: 'Bác sĩ thú y' };
+  const healthLabels = { ELIGIBLE: 'Đủ sức khỏe', MONITORING: 'Theo dõi', INJURED: 'Chấn thương', QUARANTINE: 'Cách ly' };
+  let token = '';
+  let user = null;
+  let busy = false;
+  let editingId = null;
+  let page = 0;
+  let filters = {};
+
+  function notice(message, error = false) {
+    const output = byId('notice');
+    output.textContent = message;
+    output.dataset.error = error;
+    if (message && error) output.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function api(path, method = 'GET', body) {
+    const headers = token ? { Authorization: 'Bearer ' + token } : {};
+    if (body !== undefined && !(body instanceof FormData)) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(body);
+    }
+    const response = await fetch('/api' + path, { method, headers, body });
+    const result = response.headers.get('content-type')?.includes('json') ? await response.json() : null;
+    if (!response.ok) {
+      if (response.status === 401 && token) clearSession();
+      throw new Error(result?.message || 'Yêu cầu thất bại (HTTP ' + response.status + ').');
+    }
+    return result;
+  }
+
+  async function run(action) {
+    if (busy) return;
+    busy = true;
+    const enabled = [...document.querySelectorAll('button:not(:disabled)')];
+    enabled.forEach(button => button.disabled = true);
+    notice('');
+    try {
+      await action();
+    } catch (error) {
+      notice(error.message, true);
+    } finally {
+      enabled.forEach(button => button.disabled = false);
+      byId('previous').disabled = page === 0;
+      byId('next').disabled = page + 1 >= Number(byId('pagination').dataset.pages);
+      busy = false;
+    }
+  }
+
+  function submit(id, action) {
+    byId(id).addEventListener('submit', event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      run(() => action(fields(form), form));
+    });
+  }
+
+  function authPanel(id) {
+    authForms.forEach(name => byId(name).hidden = name !== id);
+  }
+
+  function resetEditor() {
+    editingId = null;
+    byId('horse-form').reset();
+    byId('editor-title').textContent = 'Thêm ngựa';
+    byId('create-photo-label').hidden = false;
+    byId('create-photo').disabled = false;
+    byId('save-horse').textContent = 'Thêm và gửi duyệt';
+    byId('cancel-edit').hidden = true;
+  }
+
+  function clearSession() {
+    token = '';
+    user = null;
+    resetEditor();
+    byId('detail').replaceChildren();
+    byId('detail').hidden = true;
+    byId('horses').replaceChildren();
+    byId('password').reset();
+    byId('guest').hidden = false;
+    ['account', 'editor', 'workspace'].forEach(id => byId(id).hidden = true);
+    authPanel('login');
+  }
+
+  async function startSession(result) {
+    token = result.accessToken;
+    user = result.user;
+    const role = user.role;
+    const passwordRequired = result.mustChangePassword;
+    byId('identity').textContent = user.fullName + ' · ' + (roleNames[role] || user.roleName || role);
+    byId('guest').hidden = true;
+    byId('account').hidden = false;
+    byId('password').hidden = !passwordRequired;
+    byId('password-required').hidden = !passwordRequired;
+    byId('toggle-password').hidden = passwordRequired;
+    byId('editor').hidden = passwordRequired || role !== 'HORSE_OWNER';
+    byId('workspace').hidden = passwordRequired || !roleNames[role];
+    if (byId('workspace').hidden) {
+      if (!passwordRequired) notice('Tài khoản này không có quyền xử lý hồ sơ nhập chuồng.');
+      return;
+    }
+    const vet = role === 'VETERINARIAN';
+    byId('list-title').textContent = vet ? 'Hồ sơ chờ thú y khám và kết luận' : role === 'HORSE_OWNER' ? 'Ngựa của tôi' : 'Duyệt hồ sơ ngựa';
+    byId('filters').hidden = vet;
+    byId('refresh-exams').hidden = !vet;
+    byId('filters').reset();
+    byId('filters').elements.registrationStatus.value = role === 'CLUB_MANAGER' ? 'SUBMITTED' : '';
+    filters = fields(byId('filters'));
+    await loadList(0);
+  }
+
+  function element(tag, text) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function button(text, action, style = 'secondary') {
+    const node = element('button', text);
+    node.type = 'button';
+    node.className = style;
+    node.addEventListener('click', () => run(action));
+    return node;
+  }
+
+  async function loadList(targetPage) {
+    const query = new URLSearchParams({ page: targetPage, size: 10 });
+    Object.entries(filters).forEach(([name, value]) => {
+      if (value.trim()) query.set(name, value.trim());
+    });
+    const vet = user.role === 'VETERINARIAN';
+    const result = await api((vet ? '/admissions/exam-queue?' : '/horses?') + query);
+    if (!result.items.length && targetPage > 0) return loadList(targetPage - 1);
+    page = result.page;
+    const list = byId('horses');
+    list.replaceChildren();
+    result.items.forEach(item => {
+      const horse = vet ? item.horse : item;
+      const row = element('article');
+      const stage = horse.registrationStatus === 'SUBMITTED' && horse.reviewedAt ? 'Đang xử lý khám nhập chuồng' : statuses[horse.registrationStatus];
+      row.append(element('h3', horse.name), element('p', horse.code + ' · ' + (vet ? 'Ngày hẹn ' + item.arrivalDate : stage)),
+        button(vet ? 'Mở phiếu khám' : 'Xem hồ sơ', () => vet ? openExam(item.id) : openHorse(horse.id)));
+      list.append(row);
+    });
+    if (!result.items.length) list.append(element('p', 'Không có hồ sơ phù hợp.'));
+    byId('pagination').hidden = result.totalPages <= 1;
+    byId('pagination').dataset.pages = result.totalPages;
+    byId('page-label').textContent = 'Trang ' + (page + 1) + ' / ' + result.totalPages;
+  }
+
+  async function openHorse(id) {
+    const horse = await api('/horses/' + id);
+    const review = horse.registrationStatus === 'SUBMITTED' ? await api('/horses/' + id + '/review') : null;
+    renderHorse(horse, review);
+    byId('detail').scrollIntoView({ block: 'nearest' });
+  }
+
+  function renderHorse(horse, review = null) {
+    const detail = byId('detail');
+    detail.replaceChildren(element('h3', horse.name + ' · ' + horse.code));
+    detail.hidden = false;
+    if (horse.photoUrl) {
+      const url = new URL(horse.photoUrl, location.origin);
+      if (['http:', 'https:'].includes(url.protocol)) {
+        const image = element('img');
+        image.src = url.href;
+        image.alt = 'Ảnh ' + horse.name;
+        detail.append(image);
+      }
+    }
+    const values = {
+      'Trạng thái': review ? 'Đã duyệt hồ sơ, đang xử lý nhập chuồng' : statuses[horse.registrationStatus] || horse.registrationStatus,
+      'Sức khỏe': healthLabels[horse.healthStatus],
+      'Chủ ngựa': horse.ownerId, 'Giới tính': { MALE: 'Đực', FEMALE: 'Cái', GELDING: 'Đực đã thiến' }[horse.sex],
+      'Giống': [...byId('horse-form').elements.breed.options].find(option => option.value === horse.breed)?.text,
+      'Ngày sinh': horse.birthDate, 'Màu lông': horse.color, 'Cân nặng (kg)': horse.weightKg,
+      'Mã microchip': horse.microchipId, 'Số trên giấy đăng ký ngựa': horse.registrationNo,
+      'ID ngựa bố': horse.sireId, 'ID ngựa mẹ': horse.damId,
+      'Tiền sử bệnh': horse.declaredMedicalHistory, 'Ô chuồng': horse.stallId, 'Lý do từ chối': horse.reviewReason
+    };
+    const info = element('dl');
+    Object.entries(values).forEach(([label, value]) => {
+      if (value != null && value !== '') info.append(element('dt', label), element('dd', value));
+    });
+    detail.append(info);
+    if (review) showExam(detail, review.exam);
+    if (user.role === 'HORSE_OWNER' && ['DRAFT', 'REJECTED'].includes(horse.registrationStatus)) ownerActions(detail, horse);
+    if (user.role === 'CLUB_MANAGER' && horse.registrationStatus === 'SUBMITTED') reviewActions(detail, horse, review);
+    const ownerCanDelete = user.role === 'HORSE_OWNER' && ['DRAFT', 'REJECTED'].includes(horse.registrationStatus);
+    const managerCanDelete = user.role === 'CLUB_MANAGER' && horse.registrationStatus === 'APPROVED';
+    if ((ownerCanDelete || managerCanDelete) && horse.lifeStatus !== 'ACTIVE' && horse.stallId == null) {
+      detail.append(button('Xóa hồ sơ', async () => {
+        if (!window.confirm('Xóa hồ sơ ' + horse.name + ' (' + horse.code + ')?')) return;
+        await api('/horses/' + horse.id, 'DELETE');
+        if (editingId === horse.id) resetEditor();
+        detail.replaceChildren();
+        detail.hidden = true;
+        notice('Đã xóa hồ sơ ' + horse.code + '.');
+        await loadList(page);
+      }));
+    }
+  }
+
+  function inputForm(container, label, control, actionName, action) {
+    const form = element('form');
+    const field = element('label', label);
+    field.append(control);
+    form.append(field, element('button', actionName));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      run(action);
+    });
+    container.append(form);
+  }
+
+  async function saved(horse, message) {
+    renderHorse(horse);
+    notice(message);
+    await loadList(page);
+    byId('detail').scrollIntoView({ block: 'nearest' });
+  }
+
+  function ownerActions(detail, horse) {
+    detail.append(button('Sửa hồ sơ', () => {
+      editingId = horse.id;
+      const form = byId('horse-form');
+      for (const name of Object.keys(fields(form))) form.elements[name].value = horse[name] ?? '';
+      byId('editor-title').textContent = 'Sửa hồ sơ ' + horse.code;
+      byId('create-photo-label').hidden = true;
+      byId('create-photo').disabled = true;
+      byId('save-horse').textContent = 'Lưu thay đổi';
+      byId('cancel-edit').hidden = false;
+      byId('editor').scrollIntoView({ block: 'start' });
+    }));
+    const photo = element('input');
+    photo.type = 'file';
+    photo.accept = 'image/*';
+    photo.required = true;
+    inputForm(detail, 'Ảnh ngựa', photo, 'Tải ảnh', async () => {
+      const data = new FormData();
+      data.append('file', photo.files[0]);
+      await saved(await api('/horses/' + horse.id + '/photo', 'PUT', data), 'Đã tải ảnh ngựa.');
+    });
+    if (horse.photoUrl) {
+      const row = element('div');
+      row.className = 'row';
+      row.append(button('Gửi duyệt', async () => {
+        if (editingId === horse.id) {
+          notice('Hãy lưu hoặc hủy các thay đổi trước khi gửi duyệt.', true);
+          return;
+        }
+        await saved(await api('/horses/' + horse.id + '/submit', 'POST'), 'Đã gửi hồ sơ đến quản lý.');
+      }, ''));
+      detail.append(row);
+    }
+  }
+
+  function showExam(detail, exam) {
+    if (!exam) {
+      detail.append(element('p', 'Đã chuyển thú y. Đang chờ khám.'));
+      return;
+    }
+    const decision = exam.approvedForAdmission == null ? 'Chờ thú y kết luận' :
+      exam.approvedForAdmission ? 'Đủ điều kiện nhập chuồng' : 'Chưa đủ điều kiện nhập chuồng';
+    detail.append(element('h3', decision), element('p', [exam.vetName, healthLabels[exam.healthStatus], exam.diagnosis].join(' · ')));
+  }
+
+  async function openExam(id) {
+    const admission = await api('/admissions/' + id);
+    const detail = byId('detail');
+    const horse = admission.horse;
+    detail.hidden = false;
+    detail.replaceChildren(element('h3', horse.name + ' · ' + horse.code));
+    detail.append(element('p', 'Ngày hẹn ' + admission.arrivalDate));
+    if (admission.exam) showExam(detail, admission.exam);
+    if (admission.status !== 'SCHEDULED' || admission.exam?.approvedForAdmission != null) return;
+    const form = element('form');
+    const add = (title, field) => {
+      const label = element('label', title);
+      label.append(field);
+      form.append(label);
+      field.required = true;
+      return field;
+    };
+    const options = choices => {
+      const select = element('select');
+      select.add(new Option('Chọn kết quả', ''));
+      Object.entries(choices).forEach(([value, label]) => select.add(new Option(label, value)));
+      return select;
+    };
+    let diagnosis, health, fitness;
+    if (!admission.exam) {
+      diagnosis = add('Kết luận khám', element('textarea'));
+      diagnosis.maxLength = 1000;
+      health = add('Trạng thái sức khỏe', options(healthLabels));
+      fitness = add('Đủ sức tập luyện', options({ yes: 'Có', no: 'Không' }));
+    }
+    const decision = add('Kết luận nhập chuồng', options({ yes: 'Đủ điều kiện', no: 'Chưa đủ điều kiện' }));
+    form.append(element('button', 'Xác nhận kết quả và gửi quản lý'));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      run(async () => {
+        const payload = { approvedForAdmission: decision.value === 'yes' };
+        if (!admission.exam) Object.assign(payload, { diagnosis: diagnosis.value.trim(), healthStatus: health.value, fitForTraining: fitness.value === 'yes' });
+        const result = await api('/admissions/' + id + (admission.exam ? '/exam-decision' : '/exam'), 'POST', payload);
+        detail.replaceChildren(element('h3', horse.name + ' · ' + horse.code));
+        showExam(detail, result.exam);
+        notice('Đã gửi kết quả khám cho quản lý.');
+        await loadList(page);
+      });
+    });
+    detail.append(form);
+    detail.scrollIntoView({ block: 'nearest' });
+  }
+
+  function reviewActions(detail, horse, review) {
+    if (!review || !review.papersChecked) {
+      const papers = element('input');
+      papers.type = 'checkbox';
+      papers.required = true;
+      inputForm(detail, 'Tôi đã đối chiếu hồ sơ', papers,
+        review ? 'Xác nhận đối chiếu' : 'Duyệt hồ sơ và chuyển thú y', async () => {
+          await api(review ? '/admissions/' + review.id + '/papers-check' : '/horses/' + horse.id + '/refer-to-vet',
+            'POST', { papersMatch: papers.checked });
+          await openHorse(horse.id);
+          notice(review ? 'Đã đối chiếu hồ sơ.' : 'Đã chuyển hồ sơ cho thú y.');
+        });
+    }
+    if (review?.papersChecked && review.exam?.approvedForAdmission === true) stallActions(detail, horse);
+    const reason = element('textarea');
+    reason.required = true;
+    reason.maxLength = 500;
+    inputForm(detail, 'Lý do từ chối', reason, 'Từ chối hồ sơ', async () => {
+      await saved(await api('/horses/' + horse.id + '/reject', 'POST', { reason: reason.value.trim() }), 'Đã từ chối hồ sơ.');
+    });
+  }
+
+  function stallActions(detail, horse) {
+    const approval = element('div');
+    detail.append(button('Tải danh sách ô chuồng trống', async () => {
+      const stalls = await api('/horses/available-stalls');
+      approval.replaceChildren();
+      if (!stalls.length) {
+        approval.append(element('p', 'Hiện không có ô chuồng trống.'));
+        return;
+      }
+      const select = element('select');
+      select.required = true;
+      select.add(new Option('Chọn ô chuồng', ''));
+      stalls.forEach(stall => select.add(new Option(stall.code + ' · ' + stall.areaName, stall.id)));
+      inputForm(approval, 'Ô chuồng', select, 'Duyệt và xếp chuồng', async () => {
+        await saved(await api('/horses/' + horse.id + '/approve', 'POST', { stallId: Number(select.value) }),
+          'Đã duyệt hồ sơ và xếp chuồng.');
+      });
+    }), approval);
+  }
+
+  byId('refresh-exams').addEventListener('click', () => run(() => loadList(0)));
+  byId('auth-nav').addEventListener('click', event => {
+    if (event.target.dataset.panel) {
+      notice('');
+      authPanel(event.target.dataset.panel);
+    }
+  });
+  submit('login', async (data, form) => {
+    const result = await api('/auth/login', 'POST', data);
+    form.reset();
+    await startSession(result);
+  });
+  submit('register', async (data, form) => {
+    const result = await api('/auth/register', 'POST', data);
+    form.reset();
+    if (result.accessToken) {
+      await startSession(result);
+      return;
+    }
+    byId('verify').elements.email.value = data.email;
+    authPanel('verify');
+    notice(result.message);
+  });
+  submit('verify', async (data, form) => {
+    const result = await api('/auth/verify-email', 'POST', data);
+    form.reset();
+    byId('login').elements.email.value = data.email;
+    authPanel('login');
+    notice(result.message);
+  });
+  byId('resend').addEventListener('click', () => run(async () => {
+    const email = byId('verify').elements.email;
+    if (email.reportValidity()) notice((await api('/auth/resend-code', 'POST', { email: email.value })).message);
+  }));
+  byId('toggle-password').addEventListener('click', () => {
+    byId('password').hidden = !byId('password').hidden;
+  });
+  submit('password', async (data, form) => {
+    const result = await api('/auth/change-password', 'POST', data);
+    form.reset();
+    await startSession(result);
+    notice('Đã đổi mật khẩu.');
+  });
+  byId('logout').addEventListener('click', () => run(async () => {
+    await api('/auth/logout', 'POST');
+    clearSession();
+    notice('Đã đăng xuất.');
+  }));
+  byId('cancel-edit').addEventListener('click', resetEditor);
+  submit('horse-form', async data => {
+    const numeric = ['sireId', 'damId', 'weightKg'];
+    const payload = Object.fromEntries(Object.entries(data).map(([key, value]) => {
+      const trimmed = value.trim();
+      return [key, !trimmed ? null : numeric.includes(key) ? Number(trimmed) : trimmed];
+    }));
+    payload.external = false;
+    if (editingId !== null) {
+      const updated = await api('/horses/' + editingId, 'PUT', payload);
+      resetEditor();
+      await saved(updated, 'Đã lưu thay đổi.');
+      return;
+    }
+    const upload = new FormData();
+    upload.append('file', byId('create-photo').files[0]);
+    let horse = await api('/horses', 'POST', payload);
+    resetEditor();
+    try {
+      horse = await api('/horses/' + horse.id + '/photo', 'PUT', upload);
+      horse = await api('/horses/' + horse.id + '/submit', 'POST');
+    } catch (error) {
+      if (token) {
+        renderHorse(horse);
+        await loadList(0);
+      }
+      throw new Error('Đã tạo hồ sơ ' + horse.code + '. Mở lại hồ sơ để tiếp tục. ' + error.message);
+    }
+    await saved(horse, 'Đã gửi hồ sơ ' + horse.code + ' đến quản lý.');
+  });
+  submit('filters', async data => {
+    filters = data;
+    await loadList(0);
+    byId('detail').hidden = true;
+  });
+  byId('previous').addEventListener('click', () => run(() => loadList(page - 1)));
+  byId('next').addEventListener('click', () => run(() => loadList(page + 1)));
+</script>
+</body>
+</html>

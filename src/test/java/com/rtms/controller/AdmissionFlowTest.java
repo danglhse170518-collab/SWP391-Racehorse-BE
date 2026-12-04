@@ -205,6 +205,8 @@ class AdmissionFlowTest {
         call(post("/api/admissions/" + id + "/papers-check"), manager,
                 Map.of("scannedMicrochipId", "123456789012345", "papersMatch", true))
                 .andExpect(status().isBadRequest());
+        call(post("/api/admissions/" + id + "/papers-check"), manager, Map.of("papersMatch", true))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.papersChecked").value(true));
         call(post("/api/admissions/" + id + "/papers-check"), manager,
                 Map.of("scannedMicrochipId", chip, "papersMatch", true))
                 .andExpect(status().isOk())
@@ -224,6 +226,10 @@ class AdmissionFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exam.healthStatus").value("ELIGIBLE"));
 
+        call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
+                .andExpect(status().isConflict());
+        call(post("/api/admissions/" + id + "/exam-decision"), vet, Map.of("approvedForAdmission", true))
+                .andExpect(status().isOk());
         call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ADMITTED"))
@@ -246,6 +252,20 @@ class AdmissionFlowTest {
         // Chủ ngựa nhận được thông báo
         JsonNode unread = body(call(get("/api/notifications/unread-count"), owner, null));
         assertThat(unread.get("count").asLong()).isGreaterThanOrEqualTo(3);
+
+        // Ngựa chưa gắn chip vẫn qua được bước đối chiếu sau khi quản lý kiểm tra giấy tờ.
+        long unchipped = body(call(post("/api/admissions"), owner,
+                Map.of("name", "Mây", "sex", "FEMALE", "birthDate", "2022-04-01"))
+                .andExpect(status().isCreated())).get("id").asLong();
+        uploadPng(owner, unchipped);
+        String path = "/api/admissions/" + unchipped;
+        call(post(path + "/submit"), owner, null).andExpect(status().isOk());
+        call(post(path + "/schedule"), manager, Map.of("arrivalDate", LocalDate.now().toString()))
+                .andExpect(status().isOk());
+        call(post(path + "/papers-check"), manager, Map.of("papersMatch", true, "scannedMicrochipId", chip))
+                .andExpect(status().isBadRequest());
+        call(post(path + "/papers-check"), manager, Map.of("papersMatch", true))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.papersChecked").value(true));
     }
 
     @Test

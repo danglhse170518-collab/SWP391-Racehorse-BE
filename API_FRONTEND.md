@@ -247,7 +247,7 @@ Huỷ token hiện tại.
 | `GET` | `/api/admissions` | Hàng chờ duyệt (mặc định `SUBMITTED` + `SCHEDULED`) | Query: `status` (có thể truyền nhiều), `page=0`, `size=20` → `PageResponse<AdmissionResponse>` |
 | `POST` | `/api/admissions/{id}/return` | Trả hồ sơ cho chủ ngựa bổ sung | `{ "reason": "..." }` |
 | `POST` | `/api/admissions/{id}/schedule` | Hẹn ngày ngựa đến | `{ "arrivalDate": "2026-12-10" }` |
-| `POST` | `/api/admissions/{id}/papers-check` | Ghi kết quả đối chiếu giấy tờ & quét microchip | `{ "scannedMicrochipId": "123456789012345", "papersMatch": true }` |
+| `POST` | `/api/admissions/{id}/papers-check` | Đối chiếu giấy tờ. Chỉ gửi mã quét khi hồ sơ đã khai microchip | `{ "scannedMicrochipId": "123456789012345", "papersMatch": true }` |
 | `POST` | `/api/admissions/{id}/admit` | Nhận ngựa và xếp ô chuồng | `{ "stallId": 1 }` |
 | `POST` | `/api/admissions/{id}/reject` | Từ chối hồ sơ | `{ "reason": "..." }` |
 
@@ -265,6 +265,7 @@ Huỷ token hiện tại.
     "diagnosis": "Sức khoẻ tốt, đủ điều kiện nhập chuồng",
     "healthStatus": "ELIGIBLE",
     "fitForTraining": true,
+    "approvedForAdmission": true,
     "weightKg": 465.5,
     "examFee": 500000
   }
@@ -311,6 +312,7 @@ Huỷ token hiện tại.
     "diagnosis": "...",
     "healthStatus": "ELIGIBLE",
     "fitForTraining": true,
+    "approvedForAdmission": true,
     "examFee": 500000
   },
   "decidedAt": null,
@@ -342,7 +344,10 @@ Huỷ token hiện tại.
 | `POST` | `/api/horses` | `HORSE_OWNER` | Tạo hồ sơ ngựa nháp (`201 Created`, body `SaveHorseRequest`) |
 | `PUT` | `/api/horses/{id}` | `HORSE_OWNER` | Cập nhật ngựa khi `DRAFT` hoặc `REJECTED` (body `SaveHorseRequest`) |
 | `POST` | `/api/horses/{id}/submit` | `HORSE_OWNER` | Gửi yêu cầu duyệt (bắt buộc đã upload ảnh ngựa) |
-| `POST` | `/api/horses/{id}/approve` | `CLUB_MANAGER` | Duyệt yêu cầu & xếp chuồng: `{ "stallId": 1 }` |
+| `POST` | `/api/horses/{id}/refer-to-vet` | `CLUB_MANAGER` | Duyệt hồ sơ và chuyển thú y. Gửi `{"papersMatch":true}` |
+| `GET` | `/api/horses/{id}/review` | Chủ ngựa, quản lý | Hồ sơ khám đang xử lý (HTTP 204 nếu chưa chuyển thú y) |
+| `POST` | `/api/admissions/{id}/exam-decision` | `VETERINARIAN` | Kết luận cho phiếu đã khám còn chờ duyệt. Gửi `{"approvedForAdmission":true}` hoặc `false`, dùng ID hồ sơ nhập chuồng |
+| `POST` | `/api/horses/{id}/approve` | `CLUB_MANAGER` | Sau khi thú y xác nhận đủ điều kiện, chọn chuồng bằng `{ "stallId": 1 }` |
 | `POST` | `/api/horses/{id}/reject` | `CLUB_MANAGER` | Từ chối yêu cầu: `{ "reason": "..." }` |
 | `DELETE` | `/api/horses/{id}` | `CLUB_MANAGER \| HORSE_OWNER` | Xoá mềm ngựa (`204 No Content`) |
 | `PUT` | `/api/horses/{id}/photo` | Authenticated (chủ ngựa khi sửa) | Upload / cập nhật ảnh ngựa (`multipart/form-data`, part `file`) |

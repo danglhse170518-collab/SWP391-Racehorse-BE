@@ -21,5 +21,4 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
     boolean existsByStall(Stall stall);
     boolean existsBySireIdOrDamId(Long sireId, Long damId);
     boolean existsByStall_IdAndDeletedFalse(Integer stallId);
-    Optional<Horse> findFirstByExternalTrueAndRegistrationNoIgnoreCase(String registrationNo);
 }

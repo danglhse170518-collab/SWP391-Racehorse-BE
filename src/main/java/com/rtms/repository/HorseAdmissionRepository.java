@@ -28,4 +28,15 @@ public interface HorseAdmissionRepository extends JpaRepository<HorseAdmission, 
     Page<HorseAdmission> findByStatusIn(Collection<AdmissionStatus> statuses, Pageable pageable);
 
     boolean existsByHorse_Owner_Id(Long ownerId);
+
+    Optional<HorseAdmission> findFirstByHorse_IdOrderByIdDesc(Long horseId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<HorseAdmission> findTopByHorse_IdOrderByIdDesc(Long horseId);
+
+    @Query("select a.horse.id from HorseAdmission a where a.id = :id")
+    Optional<Long> findHorseId(@Param("id") Long id);
+
+    @Query("select a from HorseAdmission a left join a.examRecord e where a.status = :status and e.approvedForAdmission is null")
+    Page<HorseAdmission> waitingForVet(@Param("status") AdmissionStatus status, Pageable pageable);
 }

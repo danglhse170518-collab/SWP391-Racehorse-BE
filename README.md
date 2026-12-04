@@ -57,7 +57,8 @@ Backend gọi Upload API có chữ ký, không đưa API secret cho frontend.
 | DELETE | `/api/horses/{id}` | Chủ ngựa xóa mềm bản nháp/bị trả lại của mình; admin giữ quyền xóa có kiểm tra vòng đời |
 | POST | `/api/horses/{id}/submit` | Chủ ngựa gửi yêu cầu sau khi đã tải ảnh thành công |
 | GET | `/api/horses/available-stalls` | Admin xem ô chuồng trống để nhập chuồng |
-| POST | `/api/horses/{id}/approve` | Admin duyệt và nhập chuồng trong cùng giao dịch; JSON `{ "stallId": 1 }` |
+| POST | `/api/horses/{id}/refer-to-vet` | Manager xác nhận hồ sơ và chuyển thú y. Gửi `{"papersMatch":true}` |
+| POST | `/api/horses/{id}/approve` | Manager xếp chuồng sau khi thú y duyệt, JSON `{ "stallId": 1 }` |
 | POST | `/api/horses/{id}/reject` | Admin trả lại hồ sơ, bắt buộc JSON `{ "reason": "Cần bổ sung thông tin" }` |
 | PUT | `/api/horses/{id}/photo` | multipart `file`; tải mới hoặc thay ảnh |
 | DELETE | `/api/horses/{id}/photo` | Xóa ảnh; trả 204 |
@@ -70,8 +71,7 @@ Tất cả API yêu cầu Bearer JWT và đã đổi mật khẩu ban đầu n�
 Chỉ HORSE_OWNER tạo ngựa mới: chủ sở hữu lấy từ token, `external` phải là false; không được tạo ngựa cho người khác.
 Admin CLUB_MANAGER xem và duyệt yêu cầu, không tự tạo hoặc sửa nội dung hồ sơ/ảnh/giấy tờ thay chủ ngựa.
 Luồng yêu cầu: `DRAFT` → `SUBMITTED` → `APPROVED` hoặc `REJECTED`. Chủ ngựa chỉ sửa/xóa bản nháp hoặc hồ sơ bị trả lại, rồi gửi lại.
-Khi admin duyệt, bắt buộc chọn ô chuồng AVAILABLE; backend khóa bản ghi để tránh hai ngựa cùng chiếm một ô, đặt ngựa ACTIVE, ô chuồng OCCUPIED và ghi lịch sử nhập chuồng/phân ô.
-Phê duyệt trong bản test này không tạo kết quả khám sức khỏe hoặc tự phân bác sĩ/HLV.
+Manager duyệt hồ sơ để chuyển ngựa vào danh sách chờ khám. Bác sĩ thú y ghi tình trạng sức khỏe và kết luận `approvedForAdmission`. Khi kết luận là `true`, Manager mới chọn chuồng. Backend kiểm tra và khóa ô chuồng khi nhận ngựa, sau đó ghi lịch sử phân ô.
 Hồ sơ cũ chưa có trạng thái duyệt được hiển thị APPROVED và không tự chuyển ô chuồng hay tự tạo lịch sử nhập chuồng.
 Mã `HR-0001` tự sinh. Ngựa mới ở trạng thái vòng đời PENDING_ADMISSION cho đến khi được duyệt nhập chuồng.
 Không xóa ngựa đang ACTIVE, có chuồng, hoặc đang là bố/mẹ trong phả hệ.
@@ -138,7 +138,7 @@ mật khẩu `Demo@123`; kèm khu chuồng A, B (mỗi khu 5 ô) và kho thuốc
 | Quản lý | GET | `/api/admissions?status=SUBMITTED&status=SCHEDULED` | Hàng chờ duyệt |
 | Quản lý | POST | `/api/admissions/{id}/return` | Trả lại kèm lý do |
 | Quản lý | POST | `/api/admissions/{id}/schedule` | Hẹn ngày ngựa đến |
-| Quản lý | POST | `/api/admissions/{id}/papers-check` | Đối chiếu giấy tờ gốc + quét microchip |
+| Quản lý | POST | `/api/admissions/{id}/papers-check` | Đối chiếu giấy tờ gốc. Mã quét microchip là tùy chọn |
 | Quản lý | POST | `/api/admissions/{id}/admit` | Nhận ngựa, xếp ô chuồng |
 | Quản lý | POST | `/api/admissions/{id}/reject` | Từ chối kèm lý do |
 | Quản lý | GET | `/api/stalls/available` | Ô chuồng còn trống |

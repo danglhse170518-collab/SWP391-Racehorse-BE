@@ -51,7 +51,8 @@ public record AdmissionResponse(
     public record OwnerInfo(Long id, String fullName, String email, String phone) {}
 
     public record ExamInfo(Long id, String vetName, LocalDateTime examDate, String symptoms, String diagnosis,
-                           HealthStatus healthStatus, Boolean fitForTraining, BigDecimal examFee) {}
+                           HealthStatus healthStatus, Boolean fitForTraining, BigDecimal examFee,
+                           Boolean approvedForAdmission) {}
 
     public record DocumentInfo(Long id, DocumentType docType, String originalName, String contentType,
                                LocalDateTime uploadedAt) {}
@@ -77,7 +78,8 @@ public record AdmissionResponse(
                 o == null ? null : new OwnerInfo(o.getId(), o.getFullName(), o.getEmail(), o.getPhone()),
                 a.getSubmittedAt(), a.getReturnReason(), a.getArrivalDate(), a.isPapersChecked(),
                 m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),
-                        m.getDiagnosis(), m.getHealthStatusAfter(), m.getFitForTraining(), m.getExamFee()),
+                        m.getDiagnosis(), m.getHealthStatusAfter(), m.getFitForTraining(), m.getExamFee(),
+                        m.getApprovedForAdmission()),
                 a.getDecidedAt(), a.getDecisionReason(),
                 detail ? a.getDocuments().stream().map(AdmissionResponse::document).toList() : null,
                 a.getCreatedAt(), a.getUpdatedAt());
