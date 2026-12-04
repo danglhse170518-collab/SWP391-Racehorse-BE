@@ -59,6 +59,10 @@ public class User {
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
 
+    /** Token phát hành trước mốc này bị từ chối (đặt lại mật khẩu, vô hiệu hoá tài khoản). */
+    @Column(name = "tokens_valid_after")
+    private LocalDateTime tokensValidAfter;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

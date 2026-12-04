@@ -322,6 +322,22 @@ public class CareTaskService {
         return CareTaskResponse.from(t, LocalDateTime.now());
     }
 
+    // ---------- Bàn giao khi vô hiệu hoá tài khoản ----------
+
+    /** Việc chưa làm của Groom từ ngày from trở đi. */
+    @Transactional(readOnly = true)
+    public List<CareTask> pendingOfGroomFrom(Long groomId, LocalDate from) {
+        return careTaskRepository.findByGroom_IdAndStatusAndTaskDateGreaterThanEqual(groomId, CareTaskStatus.PENDING, from);
+    }
+
+    /** Chuyển việc chưa làm từ ngày from của Groom cũ sang Groom mới. Trả về số việc. */
+    @Transactional
+    public int handOverPending(Long fromGroomId, User to, LocalDate from) {
+        List<CareTask> tasks = pendingOfGroomFrom(fromGroomId, from);
+        tasks.forEach(t -> t.setGroom(to));
+        return tasks.size();
+    }
+
     // ---------- Job nền ----------
 
     /** Việc quá giờ cho phép mà chưa làm: nhắc Groom, báo Club Manager một lần (BR-26). Trả về số việc. */

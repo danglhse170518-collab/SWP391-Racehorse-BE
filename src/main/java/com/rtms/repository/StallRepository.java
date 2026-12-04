@@ -2,6 +2,7 @@ package com.rtms.repository;
 
 import com.rtms.entity.Stall;
 import com.rtms.entity.User;
+import com.rtms.entity.enums.StallStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,6 +11,8 @@ import java.util.List;
 
 public interface StallRepository extends JpaRepository<Stall, Integer> {
     boolean existsByCode(String code);
+
+    List<Stall> findByGroom_IdAndStatusNotOrderByCode(Long groomId, StallStatus status);
 
     /** Các khu có ô chuồng (chưa đóng) do Groom phụ trách (Flow 04). */
     @Query("""

@@ -1,7 +1,9 @@
 package com.rtms.service;
 
 import com.rtms.entity.StableArea;
+import com.rtms.entity.Stall;
 import com.rtms.entity.User;
+import com.rtms.entity.enums.StallStatus;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.StableAreaRepository;
 import com.rtms.repository.StallRepository;
@@ -36,6 +38,20 @@ public class StallService {
     @Transactional(readOnly = true)
     public List<Integer> areaIdsOfGroom(Long groomId) {
         return stallRepository.findAreaIdsByGroom(groomId);
+    }
+
+    /** Ô chuồng (chưa đóng) do Groom phụ trách (bàn giao khi vô hiệu hoá tài khoản). */
+    @Transactional(readOnly = true)
+    public List<Stall> stallsOfGroom(Long groomId) {
+        return stallRepository.findByGroom_IdAndStatusNotOrderByCode(groomId, StallStatus.CLOSED);
+    }
+
+    /** Chuyển mọi ô chuồng của Groom cũ sang Groom mới. Trả về số ô. */
+    @Transactional
+    public int handOverStalls(Long fromGroomId, User to) {
+        List<Stall> stalls = stallsOfGroom(fromGroomId);
+        stalls.forEach(s -> s.setGroom(to));
+        return stalls.size();
     }
 
     /** Groom đang phụ trách ô chuồng trong khu (Flow 04). */

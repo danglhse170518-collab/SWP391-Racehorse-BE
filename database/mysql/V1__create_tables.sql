@@ -39,6 +39,7 @@ CREATE TABLE `users` (
   `must_change_password` TINYINT(1) NOT NULL DEFAULT 1,
   `failed_login_count` INT NULL DEFAULT 0,
   `locked_until` DATETIME(3) NULL,
+  `tokens_valid_after` DATETIME(3) NULL,
   `created_at` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
   CONSTRAINT `pk_users` PRIMARY KEY (`id`),
   CONSTRAINT `uq_users_email` UNIQUE (`email`),

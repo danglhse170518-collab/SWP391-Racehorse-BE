@@ -60,4 +60,6 @@ public interface CareTaskRepository extends JpaRepository<CareTask, Long> {
                            Pageable pageable);
 
     List<CareTask> findByHorse_IdAndStatusAndTaskDateGreaterThanEqual(Long horseId, CareTaskStatus status, LocalDate date);
+
+    List<CareTask> findByGroom_IdAndStatusAndTaskDateGreaterThanEqual(Long groomId, CareTaskStatus status, LocalDate date);
 }

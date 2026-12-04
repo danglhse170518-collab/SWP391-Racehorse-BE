@@ -48,6 +48,27 @@ Luật (SRS): sai email hay sai mật khẩu báo cùng một câu; sai 5 lần 
 và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustChangePassword = true` chỉ gọi được
 `/me`, `/change-password`, `/logout`.
 
+## Quản lý tài khoản nhân viên (Club Manager)
+
+| Method | Path | Mô tả |
+|---|---|---|
+| GET | `/api/staff-accounts?role=&active=&q=&page=&size=` | Danh sách tài khoản (kể cả chủ ngựa), tìm theo tên, email, số điện thoại |
+| GET | `/api/staff-accounts/{id}` | Chi tiết, kèm hồ sơ nhân viên |
+| POST | `/api/staff-accounts` | Tạo nhân viên → `{ account, temporaryPassword }` (201) |
+| PUT | `/api/staff-accounts/{id}` | Sửa họ tên, email, số điện thoại, hồ sơ (không đổi vai trò) |
+| POST | `/api/staff-accounts/{id}/reset-password` | Mật khẩu tạm mới, mở khoá đăng nhập, huỷ mọi phiên |
+| GET | `/api/staff-accounts/{id}/handover` | Xem trước việc cần bàn giao, lý do chặn, người nhận hợp lệ |
+| POST | `/api/staff-accounts/{id}/deactivate` | `{ handoverToUserId }` → vô hiệu hoá và bàn giao |
+| POST | `/api/staff-accounts/{id}/reactivate` | Kích hoạt lại |
+
+Luật: mật khẩu tạm 12 ký tự chỉ trả về một lần (gửi email sẽ thêm sau), người dùng phải đổi ở lần đăng nhập đầu;
+không tạo tài khoản chủ ngựa ở đây, tài khoản chủ ngựa chỉ xem, vô hiệu hoá, kích hoạt lại; không xoá cứng;
+bác sĩ thú y bắt buộc có số chứng chỉ hành nghề; email, số điện thoại, số chứng chỉ không trùng.
+Vô hiệu hoá: không tự vô hiệu hoá mình, luôn còn ít nhất một Club Manager, chủ ngựa còn ngựa ở trung tâm
+hoặc chờ nhập chuồng thì bị chặn. Nhân viên còn việc phải chọn người nhận cùng vai trò: Groom chuyển ô chuồng và
+việc chăm sóc chưa làm từ hôm nay; HLV và bác sĩ chuyển ngựa đang phụ trách. Kích hoạt lại không trả việc về.
+Đặt lại mật khẩu và vô hiệu hoá ghi `users.tokens_valid_after`: token cấp trước mốc này bị từ chối (401).
+
 ## Flow 05 API (đăng ký đua và kết quả)
 
 | Method | Path | Role | Mô tả |
