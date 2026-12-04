@@ -28,6 +28,14 @@
     form > button, form > .row { margin-top: .85rem; }
     dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
     dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin: .75rem 0; }
+    th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #e1e7df; vertical-align: middle; }
+    td .row { margin: 0; gap: .4rem; }
+    td button { padding: .3rem .55rem; font-size: .9rem; }
+    .badge { display: inline-block; padding: .1rem .5rem; border-radius: 1rem; font-size: .85rem; background: #e3efe6; color: #21553e; white-space: nowrap; }
+    .badge.off { background: #f6e1e1; color: #9d2525; }
+    .secret { font: 1.15rem ui-monospace, monospace; background: #f2f4ed; padding: .2rem .5rem; border-radius: .3rem; }
   </style>
 </head>
 <body>
@@ -39,7 +47,6 @@
     <div class="row" id="auth-nav">
       <button type="button" data-panel="login">Đăng nhập</button>
       <button type="button" data-panel="register" class="secondary">Đăng ký chủ ngựa</button>
-      <button type="button" data-panel="verify" class="secondary">Xác minh email</button>
     </div>
     <form id="login">
       <div class="grid">
@@ -57,13 +64,6 @@
         <label>Nhập lại mật khẩu<input name="confirmPassword" type="password" maxlength="72" autocomplete="new-password" required></label>
       </div>
       <button>Đăng ký</button>
-    </form>
-    <form id="verify" hidden>
-      <div class="grid">
-        <label>Email<input name="email" type="email" autocomplete="email" required></label>
-        <label>Mã xác minh<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
-      </div>
-      <div class="row"><button>Xác minh</button><button id="resend" type="button" class="secondary">Gửi lại mã</button></div>
     </form>
   </section>
   <section id="account" hidden>
@@ -131,13 +131,50 @@
     </div>
     <article id="detail" hidden></article>
   </section>
+  <section id="staff-admin" hidden>
+    <h2>Quản lý tài khoản nhân viên</h2>
+    <form id="staff-create">
+      <h3>Tạo tài khoản và phân vai trò</h3>
+      <div class="grid">
+        <label>Họ tên<input name="fullName" maxlength="150" required></label>
+        <label>Email<input name="email" type="email" maxlength="255" required></label>
+        <label>Điện thoại (không bắt buộc)<input name="phone" type="tel" placeholder="09xxxxxxxx"></label>
+        <label>Vai trò<select name="role" required>
+          <option value="">Chọn vai trò</option><option value="HEAD_TRAINER">Huấn luyện viên trưởng</option>
+          <option value="VETERINARIAN">Bác sĩ thú y</option><option value="GROOM">Người chăm ngựa</option>
+        </select></label>
+        <label>Mật khẩu tạm (để trống để tự sinh)<input name="temporaryPassword" type="text" minlength="8" maxlength="72" autocomplete="off"></label>
+      </div>
+      <button>Tạo tài khoản</button>
+    </form>
+    <article id="staff-credential" hidden></article>
+    <h3>Danh sách nhân viên</h3>
+    <form id="staff-filters" class="row">
+      <label>Tìm<input name="search" type="search" placeholder="Tên, email hoặc điện thoại"></label>
+      <label>Vai trò<select name="role">
+        <option value="">Tất cả</option><option value="HEAD_TRAINER">Huấn luyện viên trưởng</option>
+        <option value="VETERINARIAN">Bác sĩ thú y</option><option value="GROOM">Người chăm ngựa</option>
+      </select></label>
+      <label>Trạng thái<select name="active">
+        <option value="">Tất cả</option><option value="true">Đang hoạt động</option><option value="false">Đã khoá</option>
+      </select></label>
+      <button>Tìm</button>
+    </form>
+    <div id="staff-list" class="table-wrap"></div>
+    <div id="staff-pagination" class="row" hidden>
+      <button id="staff-previous" type="button" class="secondary">Trang trước</button>
+      <span id="staff-page-label"></span>
+      <button id="staff-next" type="button" class="secondary">Trang sau</button>
+    </div>
+    <article id="staff-detail" hidden></article>
+  </section>
 </main>
 <script>
   'use strict';
 
   const byId = id => document.getElementById(id);
   const fields = form => Object.fromEntries(new FormData(form));
-  const authForms = ['login', 'register', 'verify'];
+  const authForms = ['login', 'register'];
   const statuses = { DRAFT: 'Bản nháp', SUBMITTED: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối' };
   const roleNames = { HORSE_OWNER: 'Chủ ngựa', CLUB_MANAGER: 'Quản lý CLB', VETERINARIAN: 'Bác sĩ thú y' };
   const healthLabels = { ELIGIBLE: 'Đủ sức khỏe', MONITORING: 'Theo dõi', INJURED: 'Chấn thương', QUARANTINE: 'Cách ly' };
@@ -147,6 +184,10 @@
   let editingId = null;
   let page = 0;
   let filters = {};
+  const staffRoleNames = { HEAD_TRAINER: 'Huấn luyện viên trưởng', VETERINARIAN: 'Bác sĩ thú y', GROOM: 'Người chăm ngựa' };
+  let staffPage = 0;
+  let staffPages = 0;
+  let staffFilters = {};
 
   function notice(message, error = false) {
     const output = byId('notice');
@@ -219,7 +260,8 @@
     byId('horses').replaceChildren();
     byId('password').reset();
     byId('guest').hidden = false;
-    ['account', 'editor', 'workspace'].forEach(id => byId(id).hidden = true);
+    ['account', 'editor', 'workspace', 'staff-admin', 'staff-credential', 'staff-detail'].forEach(id => byId(id).hidden = true);
+    ['staff-list', 'staff-credential', 'staff-detail'].forEach(id => byId(id).replaceChildren());
     authPanel('login');
   }
 
@@ -236,6 +278,12 @@
     byId('toggle-password').hidden = passwordRequired;
     byId('editor').hidden = passwordRequired || role !== 'HORSE_OWNER';
     byId('workspace').hidden = passwordRequired || !roleNames[role];
+    byId('staff-admin').hidden = passwordRequired || role !== 'CLUB_MANAGER';
+    if (!byId('staff-admin').hidden) {
+      byId('staff-filters').reset();
+      staffFilters = {};
+      await loadStaff(0);
+    }
     if (byId('workspace').hidden) {
       if (!passwordRequired) notice('Tài khoản này không có quyền xử lý hồ sơ nhập chuồng.');
       return;
@@ -496,6 +544,121 @@
     }), approval);
   }
 
+  // ===== Quản lý tài khoản nhân viên (chỉ Quản lý CLB) =====
+  async function loadStaff(targetPage) {
+    if (targetPage < 0 || (staffPages && targetPage >= staffPages)) return;
+    const query = new URLSearchParams({ page: targetPage, size: 10 });
+    Object.entries(staffFilters).forEach(([key, value]) => { if (value.trim()) query.set(key, value.trim()); });
+    const result = await api('/staff?' + query);
+    staffPage = result.page;
+    staffPages = result.totalPages;
+    const list = byId('staff-list');
+    list.replaceChildren();
+    if (!result.items.length) {
+      list.append(element('p', 'Chưa có tài khoản nhân viên phù hợp.'));
+    } else {
+      const table = element('table');
+      const head = table.createTHead().insertRow();
+      ['Họ tên', 'Email', 'Điện thoại', 'Vai trò', 'Trạng thái', ''].forEach(text => head.append(element('th', text)));
+      const body = table.createTBody();
+      result.items.forEach(staff => {
+        const row = body.insertRow();
+        [staff.fullName, staff.email, staff.phone || '—', staffRoleNames[staff.role] || staff.roleName]
+          .forEach(text => row.insertCell().textContent = text);
+        const status = element('span', staff.active ? (staff.mustChangePassword ? 'Chờ đổi mật khẩu' : 'Đang hoạt động') : 'Đã khoá');
+        status.className = staff.active ? 'badge' : 'badge off';
+        row.insertCell().append(status);
+        const actions = element('div');
+        actions.className = 'row';
+        actions.append(
+          button('Sửa / đổi vai trò', async () => editStaff(staff)),
+          button(staff.active ? 'Khoá' : 'Mở khoá', async () => {
+            if (staff.active && !confirm('Khoá tài khoản ' + staff.email + '? Nhân viên sẽ bị đăng xuất ngay.')) return;
+            await api('/staff/' + staff.id + '/status', 'PATCH', { active: !staff.active });
+            await loadStaff(staffPage);
+            notice(staff.active ? 'Đã khoá tài khoản ' + staff.email + '.' : 'Đã mở khoá tài khoản ' + staff.email + '.');
+          }),
+          button('Đặt lại mật khẩu', async () => {
+            if (!confirm('Tạo mật khẩu tạm mới cho ' + staff.email + '?')) return;
+            showCredential(await api('/staff/' + staff.id + '/reset-password', 'POST'), 'Đã đặt lại mật khẩu');
+            await loadStaff(staffPage);
+          }));
+        row.insertCell().append(actions);
+      });
+      list.append(table);
+    }
+    byId('staff-pagination').hidden = staffPages <= 1;
+    byId('staff-page-label').textContent = 'Trang ' + (staffPage + 1) + '/' + Math.max(staffPages, 1) + ' · ' + result.totalItems + ' tài khoản';
+  }
+
+  function showCredential(result, title) {
+    const box = byId('staff-credential');
+    const secret = element('span', result.temporaryPassword);
+    secret.className = 'secret';
+    const line = element('p', 'Mật khẩu tạm: ');
+    line.append(secret, ' ', button('Sao chép', async () => {
+      await navigator.clipboard.writeText(result.temporaryPassword);
+      notice('Đã sao chép mật khẩu tạm.');
+    }));
+    box.replaceChildren(
+      element('h3', title + ': ' + result.account.fullName + ' (' + (staffRoleNames[result.account.role] || result.account.roleName) + ')'),
+      element('p', 'Email đăng nhập: ' + result.account.email), line,
+      element('p', 'Mật khẩu này chỉ hiển thị một lần. Hãy gửi cho nhân viên; họ phải đổi mật khẩu ở lần đăng nhập đầu.'),
+      button('Ẩn', async () => { box.hidden = true; box.replaceChildren(); }));
+    box.hidden = false;
+    box.scrollIntoView({ block: 'nearest' });
+  }
+
+  function editStaff(staff) {
+    const detail = byId('staff-detail');
+    const form = element('form');
+    const grid = element('div');
+    grid.className = 'grid';
+    const field = (label, control) => { const node = element('label', label); node.append(control); grid.append(node); return control; };
+    const name = field('Họ tên', element('input'));
+    name.maxLength = 150; name.required = true; name.value = staff.fullName;
+    const phone = field('Điện thoại', element('input'));
+    phone.type = 'tel'; phone.value = staff.phone || '';
+    const role = field('Vai trò', element('select'));
+    Object.entries(staffRoleNames).forEach(([code, label]) => role.add(new Option(label, code)));
+    role.value = staff.role;
+    const actions = element('div');
+    actions.className = 'row';
+    const save = element('button', 'Lưu thay đổi');
+    actions.append(save, button('Hủy', async () => { detail.hidden = true; detail.replaceChildren(); }));
+    form.append(grid, actions);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      run(async () => {
+        if (role.value !== staff.role && !confirm('Đổi vai trò sẽ đăng xuất nhân viên khỏi mọi phiên. Tiếp tục?')) return;
+        await api('/staff/' + staff.id, 'PUT', { fullName: name.value, phone: phone.value.trim() || null, role: role.value });
+        detail.hidden = true;
+        detail.replaceChildren();
+        await loadStaff(staffPage);
+        notice('Đã cập nhật tài khoản ' + staff.email + '.');
+      });
+    });
+    detail.replaceChildren(element('h3', 'Sửa tài khoản ' + staff.email), form);
+    detail.hidden = false;
+    detail.scrollIntoView({ block: 'nearest' });
+  }
+
+  submit('staff-create', async (data, form) => {
+    const payload = { ...data, phone: data.phone.trim() || null, temporaryPassword: data.temporaryPassword.trim() || null };
+    const result = await api('/staff', 'POST', payload);
+    form.reset();
+    showCredential(result, 'Đã tạo tài khoản');
+    staffPages = 0;
+    await loadStaff(0);
+  });
+  submit('staff-filters', async data => {
+    staffFilters = data;
+    staffPages = 0;
+    await loadStaff(0);
+  });
+  byId('staff-previous').addEventListener('click', () => run(() => loadStaff(staffPage - 1)));
+  byId('staff-next').addEventListener('click', () => run(() => loadStaff(staffPage + 1)));
+
   byId('refresh-exams').addEventListener('click', () => run(() => loadList(0)));
   byId('auth-nav').addEventListener('click', event => {
     if (event.target.dataset.panel) {
@@ -511,25 +674,8 @@
   submit('register', async (data, form) => {
     const result = await api('/auth/register', 'POST', data);
     form.reset();
-    if (result.accessToken) {
-      await startSession(result);
-      return;
-    }
-    byId('verify').elements.email.value = data.email;
-    authPanel('verify');
-    notice(result.message);
+    await startSession(result);
   });
-  submit('verify', async (data, form) => {
-    const result = await api('/auth/verify-email', 'POST', data);
-    form.reset();
-    byId('login').elements.email.value = data.email;
-    authPanel('login');
-    notice(result.message);
-  });
-  byId('resend').addEventListener('click', () => run(async () => {
-    const email = byId('verify').elements.email;
-    if (email.reportValidity()) notice((await api('/auth/resend-code', 'POST', { email: email.value })).message);
-  }));
   byId('toggle-password').addEventListener('click', () => {
     byId('password').hidden = !byId('password').hidden;
   });

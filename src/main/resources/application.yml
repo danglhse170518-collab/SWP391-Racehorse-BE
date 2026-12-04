@@ -35,9 +35,6 @@ spring:
     time-zone: Asia/Ho_Chi_Minh
 
 app:
-  registration:
-    # Explicit local test mode: owner self-registration logs in immediately.
-    enabled: ${SELF_REGISTRATION_ENABLED:false}
   jwt:
     # Base64 key, at least 256 bits. Override with JWT_SECRET in every non-dev environment.
     secret: ${JWT_SECRET:cnRtcy1kZXYtb25seS1zZWNyZXQta2V5LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Njc4OTA=}

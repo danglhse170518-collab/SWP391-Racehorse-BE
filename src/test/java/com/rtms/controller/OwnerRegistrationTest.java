@@ -11,8 +11,6 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.util.AopTestUtils;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,7 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "app.registration.enabled=true")
+@SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
 class OwnerRegistrationTest {
@@ -101,17 +99,5 @@ class OwnerRegistrationTest {
         unicodePassword.put("confirmPassword", "ệ".repeat(30));
         register(unicodePassword).andExpect(status().isBadRequest());
         assertThat(users.findByEmailIgnoreCase("owner-register@rtms.local")).isEmpty();
-    }
-
-    @Test
-    void disabledLocalRegistrationDoesNotCreateAccount() throws Exception {
-        Object service = AopTestUtils.getUltimateTargetObject(auth);
-        ReflectionTestUtils.setField(service, "registrationEnabled", false);
-        try {
-            register(request()).andExpect(status().isServiceUnavailable());
-            assertThat(users.findByEmailIgnoreCase("owner-register@rtms.local")).isEmpty();
-        } finally {
-            ReflectionTestUtils.setField(service, "registrationEnabled", true);
-        }
     }
 }

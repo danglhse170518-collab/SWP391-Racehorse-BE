@@ -24,7 +24,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "app.registration.enabled=true")
+@SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
 class OwnerAdmissionJourneyTest {

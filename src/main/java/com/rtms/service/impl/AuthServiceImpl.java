@@ -19,7 +19,6 @@ import com.rtms.repository.UserRepository;
 import com.rtms.repository.RoleRepository;
 import com.rtms.repository.OwnerProfileRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -43,10 +42,6 @@ public class AuthServiceImpl implements AuthService {
     private final TokenBlacklist blacklist;
     private final AppProperties props;
 
-    /** Immediate registration is opt-in for the local test UI, not an email-verification replacement. */
-    @Value("${app.registration.enabled:false}")
-    private boolean registrationEnabled;
-
     /** Used to spend the same BCrypt time when the email does not exist. */
     private String dummyHash;
 
@@ -58,10 +53,6 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public LoginResponse register(RegisterOwnerRequest request) {
-        if (!registrationEnabled) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Đăng ký tài khoản thử nghiệm chưa được bật.");
-        }
         if (!request.password().equals(request.confirmPassword())) {
             throw ApiException.badRequest("Mật khẩu nhập lại không khớp.");
         }
@@ -124,10 +115,6 @@ public class AuthServiceImpl implements AuthService {
         if (!user.isActive()) {
             throw new ApiException(HttpStatus.FORBIDDEN,
                     "Tài khoản đã bị vô hiệu hoá. Vui lòng liên hệ Quản lý câu lạc bộ.");
-        }
-        if (user.getRole().getCode() == RoleCode.HORSE_OWNER && !user.isEmailVerified()) {
-            throw new ApiException(HttpStatus.FORBIDDEN,
-                    "Email chưa được xác minh. Vui lòng nhập mã xác minh đã gửi tới email của bạn.");
         }
 
         user.setFailedLoginCount(0);

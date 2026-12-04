@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rtms.service.EmailService;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,14 +17,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -36,7 +29,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AdmissionFlowTest {
 
     private static final AtomicInteger SEQ = new AtomicInteger();
-    private static final Pattern CODE = Pattern.compile("([0-9]{6})");
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -64,26 +56,16 @@ class AdmissionFlowTest {
         return body(r).get("accessToken").asText();
     }
 
-    private String lastCodeSentTo(String email) {
-        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(emailService, atLeastOnce()).send(eq(email), anyString(), bodyCaptor.capture());
-        Matcher m = CODE.matcher(bodyCaptor.getValue());
-        assertThat(m.find()).isTrue();
-        return m.group(1);
-    }
-
     private static String uniqueChip() {
         return String.format("9%014d", System.nanoTime() % 100_000_000_000_000L);
     }
 
-    /** Đăng ký + xác minh + điền hồ sơ, trả về token chủ ngựa. */
+    /** Đăng ký + điền hồ sơ, trả về token chủ ngựa. */
     private String verifiedOwner(boolean withProfile) throws Exception {
         String email = "owner" + SEQ.incrementAndGet() + "@test.local";
         call(post("/api/auth/register"), null, Map.of("fullName", "Chủ ngựa " + SEQ.get(), "email", email,
                 "phone", String.format("09%08d", SEQ.get()), "password", "Owner@123", "confirmPassword", "Owner@123"))
                 .andExpect(status().isCreated());
-        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", lastCodeSentTo(email)))
-                .andExpect(status().isOk());
         String token = login(email, "Owner@123");
         if (withProfile) {
             call(put("/api/owner/profile"), token, Map.of("address", "1 Lê Lợi, Q1, TP.HCM",
@@ -118,28 +100,13 @@ class AdmissionFlowTest {
     // ------------------------------------------------------------------ tests
 
     @Test
-    void ownerSignUpRequiresVerifiedEmail() throws Exception {
+    void ownerSignUpCanLogInWithoutEmailVerification() throws Exception {
         String email = "signup" + SEQ.incrementAndGet() + "@test.local";
         Map<String, String> reg = Map.of("fullName", "Nguyễn Văn A", "email", email, "phone", "0912345678",
                 "password", "Owner@123", "confirmPassword", "Owner@123");
-        call(post("/api/auth/register"), null, reg).andExpect(status().isCreated());
+        call(post("/api/auth/register"), null, reg).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty());
         call(post("/api/auth/register"), null, reg).andExpect(status().isConflict());
-
-        // Chưa xác minh thì chưa đăng nhập được
-        call(post("/api/auth/login"), null, Map.of("email", email, "password", "Owner@123"))
-                .andExpect(status().isForbidden());
-
-        // Gửi lại ngay bị chặn 60 giây
-        call(post("/api/auth/resend-code"), null, Map.of("email", email))
-                .andExpect(status().isTooManyRequests());
-
-        String code = lastCodeSentTo(email);
-        String wrong = code.equals("000000") ? "111111" : "000000";
-        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", wrong))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Mã xác minh không đúng."));
-        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", code))
-                .andExpect(status().isOk());
 
         login(email, "Owner@123");
     }

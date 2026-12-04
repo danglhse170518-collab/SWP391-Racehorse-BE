@@ -32,4 +32,7 @@ public interface StallRepository extends JpaRepository<Stall, Integer> {
     }
 
     boolean existsByCode(String code);
+
+    /** Số ô chuồng đang hoạt động do người chăm ngựa này phụ trách. */
+    long countByGroom_IdAndActiveTrue(Long groomId);
 }
