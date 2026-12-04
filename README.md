@@ -48,6 +48,26 @@ Luật (SRS): sai email hay sai mật khẩu báo cùng một câu; sai 5 lần 
 và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustChangePassword = true` chỉ gọi được
 `/me`, `/change-password`, `/logout`.
 
+## Flow 05 API (đăng ký đua và kết quả)
+
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/api/races?from&to&includePast` | CM, HT, Vet, Owner | Lịch giải (mặc định từ hôm nay) |
+| GET | `/api/races/{id}` | CM, HT, Vet, Owner | Chi tiết giải |
+| POST/PUT/DELETE | `/api/races[/{id}]` | CM | Thêm, sửa (giải chưa diễn ra), xoá (giải chưa có lượt đăng ký) |
+| GET | `/api/races/{id}/eligibility?horseId=` | HT, CM | Ngựa có đủ điều kiện không, kèm mọi lý do |
+| POST | `/api/race-entries` | HT phụ trách | `{ raceId, horseId }` → chờ chủ ngựa duyệt |
+| GET | `/api/race-entries?raceId&horseId&status` | CM, HT, Vet, Owner | Danh sách (chủ ngựa chỉ thấy ngựa mình) |
+| POST | `/api/race-entries/{id}/approve` · `/decline` | Owner | `{ note }` tuỳ chọn; duyệt thì ghi lệ phí vào chi phí ngựa |
+| POST | `/api/race-entries/{id}/cancel` | HT, CM | `{ reason }`; lệ phí chưa vào hoá đơn được xoá |
+| PUT | `/api/race-entries/{id}/result` | CM | `{ finishPosition, finishTime "1:23.45", prizeAmount, notFinished }` |
+| GET | `/api/horses/{horseId}/race-history` | CM, HT, Vet, Owner | Giải trước khi về trung tâm + kết quả ở trung tâm, tổng tiền thưởng |
+
+Luật (BR-29, BR-30): ngựa phải ACTIVE, sức khoẻ Đủ điều kiện, không bị khoá tập, đúng tuổi tại ngày đua, còn hạn đăng ký,
+mỗi giải một lượt còn hiệu lực. Chủ ngựa duyệt trước `approveBy` (48 giờ hoặc hạn đăng ký, lấy mốc sớm hơn), quá hạn job
+15 phút tự huỷ. Hạng của giải chỉ hiển thị (ngựa chưa có hạng trong ERD). Chặn khi hoá đơn quá hạn 30 ngày (BR-50) đã có
+chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / ngựa rời trung tâm gọi `RaceEntryService.cancelForHorse`.
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,

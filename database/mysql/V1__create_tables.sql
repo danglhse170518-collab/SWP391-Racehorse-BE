@@ -534,12 +534,20 @@ CREATE TABLE `race_entries` (
   `registered_at` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
   `status` VARCHAR(20) NOT NULL,
   `owner_decided_at` DATETIME(3) NULL,
+  `owner_note` VARCHAR(500) NULL,
+  `cancel_reason` VARCHAR(500) NULL,
+  `canceled_at` DATETIME(3) NULL,
   `finish_position` INT NULL,
   `finish_time` VARCHAR(12) NULL,
   `prize_amount` DECIMAL(14,0) NULL,
+  `not_finished` TINYINT(1) NOT NULL DEFAULT 0,
+  `result_entered_by` BIGINT NULL,
+  `result_entered_at` DATETIME(3) NULL,
   CONSTRAINT `pk_race_entries` PRIMARY KEY (`id`),
+  INDEX `ix_race_entries_race_status` (`race_id`, `status`),
+  INDEX `ix_race_entries_status_registered` (`status`, `registered_at`),
   CONSTRAINT `ck_race_entries_1` CHECK (status IN ('WAITING_OWNER','CONFIRMED','DECLINED','CANCELED'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Entries of horses in races: who registered, owner approval, status and the official result and prize money.';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Entries of horses in races: who registered, owner approval with a note, cancellation with its reason, status and the official result (position, time, not finished) and prize money with who entered it.';
 
 CREATE TABLE `cost_entries` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,

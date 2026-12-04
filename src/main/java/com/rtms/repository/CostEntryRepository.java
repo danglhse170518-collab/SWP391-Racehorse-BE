@@ -7,5 +7,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface CostEntryRepository extends JpaRepository<CostEntry, Long> {
+    List<CostEntry> findBySourceTypeAndSourceId(String sourceType, Long sourceId);
+
     List<CostEntry> findByHorse_IdAndCostDateBetweenOrderByCostDateAscIdAsc(Long horseId, LocalDate from, LocalDate to);
 }

@@ -35,6 +35,15 @@ public class CostEntryService {
                 .sourceType(sourceType).sourceId(sourceId).description(description).costDate(costDate).build());
     }
 
+    /** Xoá các khoản của một nguồn chưa vào hoá đơn (ví dụ lượt đua bị huỷ). Khoản đã vào hoá đơn thì giữ. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int removeUnbilled(String sourceType, Long sourceId) {
+        List<CostEntry> unbilled = costEntryRepository.findBySourceTypeAndSourceId(sourceType, sourceId).stream()
+                .filter(c -> c.getInvoiceLineId() == null).toList();
+        costEntryRepository.deleteAll(unbilled);
+        return unbilled.size();
+    }
+
     @Transactional(readOnly = true)
     public HorseCostResponse monthly(Long horseId, YearMonth month, AuthUser user) {
         Horse horse = horseService.getById(horseId);

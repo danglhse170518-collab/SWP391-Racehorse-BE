@@ -15,6 +15,7 @@ import java.util.Locale;
 final class CareAccess {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     private CareAccess() {
     }
@@ -39,6 +40,10 @@ final class CareAccess {
 
     static String date(LocalDate d) {
         return d == null ? "" : d.format(DATE);
+    }
+
+    static String dateTime(java.time.LocalDateTime d) {
+        return d == null ? "" : d.format(DATE_TIME);
     }
 
     static String qty(BigDecimal q) {
