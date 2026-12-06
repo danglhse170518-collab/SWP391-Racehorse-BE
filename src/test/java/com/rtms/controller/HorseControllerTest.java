@@ -52,6 +52,7 @@ class HorseControllerTest {
                     .fullName("Test owner")
                     .email("horse-tests-owner@rtms.local")
                     .role(roles.findByCode(RoleCode.HORSE_OWNER).orElseThrow())
+                    .phone("0987654321")
                     .passwordHash("unused")
                     .active(true)
                     .emailVerified(true)

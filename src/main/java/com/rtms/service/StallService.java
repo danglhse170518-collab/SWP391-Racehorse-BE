@@ -1,12 +1,13 @@
 package com.rtms.service;
 
 import com.rtms.dto.response.StallResponse;
+import com.rtms.entity.StableArea;
 import com.rtms.entity.Stall;
+import com.rtms.entity.User;
 import com.rtms.entity.enums.StallStatus;
 import com.rtms.exception.ApiException;
-import com.rtms.repository.HorseRepository;
+import com.rtms.repository.StableAreaRepository;
 import com.rtms.repository.StallRepository;
-import com.rtms.repository.StallAssignmentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,26 +19,62 @@ import java.util.List;
 public class StallService {
 
     private final StallRepository stallRepository;
-    private final HorseRepository horseRepository;
-    private final StallAssignmentRepository assignmentRepository;
+    private final StableAreaRepository stableAreaRepository;
 
     @Transactional(readOnly = true)
     public List<StallResponse> available() {
         return stallRepository.findAvailableForAdmission().stream().map(StallResponse::from).toList();
     }
 
-    /** Lấy ô chuồng còn trống để xếp ngựa (BR-11: mỗi ô tối đa một ngựa). */
+    /** Khu chuồng theo id (Flow 04: kho theo khu). */
+    @Transactional(readOnly = true)
+    public StableArea getArea(Integer areaId) {
+        return stableAreaRepository.findById(areaId)
+                .orElseThrow(() -> ApiException.badRequest("Khu chuồng không tồn tại."));
+    }
+
+    /** Kho thuốc (BR-44). */
+    @Transactional(readOnly = true)
+    public StableArea getMedicineStore() {
+        return stableAreaRepository.findFirstByMedicineStoreTrue()
+                .orElseThrow(() -> ApiException.badRequest("Chưa khai báo kho thuốc."));
+    }
+
     @Transactional
-    public Stall getFreeStall(Integer id) {
-        Stall stall = stallRepository.findForUpdate(id)
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ô chuồng."));
-        if (!stall.isActive() || stall.getArea().isMedicineStore()) {
-            throw ApiException.badRequest("Ô chuồng " + stall.getCode() + " không dùng để nuôi ngựa.");
-        }
-        if (stall.getStatus() != StallStatus.AVAILABLE || horseRepository.existsByStall(stall)
-                || assignmentRepository.existsByStall_IdAndMovedOutAtIsNull(id)) {
-            throw ApiException.conflict("Ô chuồng " + stall.getCode() + " đã có ngựa.");
+    public Stall getFreeStall(Integer stallId) {
+        Stall stall = stallRepository.findForUpdate(stallId)
+                .orElseThrow(() -> ApiException.badRequest("Ô chuồng không tồn tại."));
+        boolean available = stallRepository.findAvailableForAdmission().stream()
+                .anyMatch(candidate -> candidate.getId().equals(stallId));
+        if (!available) {
+            throw ApiException.conflict("Ô chuồng đã được sử dụng hoặc không còn hoạt động.");
         }
         return stall;
+    }
+
+    /** Các khu có ô chuồng do Groom phụ trách (Flow 04). */
+    @Transactional(readOnly = true)
+    public List<Integer> areaIdsOfGroom(Long groomId) {
+        return stallRepository.findAreaIdsByGroom(groomId);
+    }
+
+    /** Ô chuồng (chưa đóng) do Groom phụ trách (bàn giao khi vô hiệu hoá tài khoản). */
+    @Transactional(readOnly = true)
+    public List<Stall> stallsOfGroom(Long groomId) {
+        return stallRepository.findByGroom_IdAndStatusNotOrderByCode(groomId, StallStatus.CLOSED);
+    }
+
+    /** Chuyển mọi ô chuồng của Groom cũ sang Groom mới. Trả về số ô. */
+    @Transactional
+    public int handOverStalls(Long fromGroomId, User to) {
+        List<Stall> stalls = stallsOfGroom(fromGroomId);
+        stalls.forEach(s -> s.setGroom(to));
+        return stalls.size();
+    }
+
+    /** Groom đang phụ trách ô chuồng trong khu (Flow 04). */
+    @Transactional(readOnly = true)
+    public List<User> groomsOfArea(Integer areaId) {
+        return stallRepository.findGroomsByArea(areaId);
     }
 }

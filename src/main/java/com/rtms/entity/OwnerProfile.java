@@ -3,7 +3,7 @@ package com.rtms.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
-/** Hồ sơ chủ ngựa (owner_profiles), 1-1 với users. Bắt buộc có trước khi nộp hồ sơ ngựa đầu tiên (BR-37). */
+/** Hồ sơ chủ ngựa (owner_profiles), quan hệ 1-1 với users: địa chỉ, CCCD hoặc mã số thuế. */
 @Entity
 @Table(name = "owner_profiles")
 @Getter
@@ -25,16 +25,16 @@ public class OwnerProfile {
     @Column(length = 255)
     private String address;
 
-    @Column(name = "citizen_id", length = 12, unique = true)
+    @Column(name = "citizen_id", unique = true, length = 12)
     private String citizenId;
 
     @Column(name = "tax_code", length = 14)
     private String taxCode;
 
-    /** Địa chỉ và (CCCD hoặc mã số thuế) đã đủ để in hoá đơn. */
     public boolean isComplete() {
         boolean hasAddress = address != null && !address.isBlank();
-        boolean hasId = (citizenId != null && !citizenId.isBlank()) || (taxCode != null && !taxCode.isBlank());
-        return hasAddress && hasId;
+        boolean hasIdentity = (citizenId != null && !citizenId.isBlank())
+                || (taxCode != null && !taxCode.isBlank());
+        return hasAddress && hasIdentity;
     }
 }

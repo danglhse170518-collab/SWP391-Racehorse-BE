@@ -2,10 +2,11 @@ package com.rtms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-/** Thông báo trong ứng dụng (notifications). */
+/** Thông báo trong ứng dụng của một người dùng (notifications). */
 @Entity
 @Table(name = "notifications")
 @Getter
@@ -26,10 +27,9 @@ public class Notification {
     @Column(nullable = false, length = 200)
     private String title;
 
-    @Column(length = 1000)
+    @Column(nullable = false, length = 1000)
     private String content;
 
-    /** Đường dẫn trang frontend liên quan, ví dụ /owner/dossiers/5 */
     @Column(length = 300)
     private String link;
 
@@ -37,6 +37,7 @@ public class Notification {
     @Builder.Default
     private boolean read = false;
 
-    @Column(name = "created_at", nullable = false)
+    @CreationTimestamp
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 }

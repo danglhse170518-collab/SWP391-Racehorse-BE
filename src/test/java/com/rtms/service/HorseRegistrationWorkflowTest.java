@@ -47,8 +47,10 @@ class HorseRegistrationWorkflowTest {
     }
 
     private User owner() {
+        String email = "workflow-" + UUID.randomUUID() + "@rtms.local";
         return users.saveAndFlush(User.builder().role(roles.findByCode(RoleCode.HORSE_OWNER).orElseThrow())
-                .fullName("Owner workflow").email("workflow-" + UUID.randomUUID() + "@rtms.local")
+                .fullName("Owner workflow").email(email)
+                .phone(String.format("08%08d", Math.abs(email.hashCode() % 100_000_000)))
                 .passwordHash("unused").active(true).emailVerified(true).mustChangePassword(false).build());
     }
 

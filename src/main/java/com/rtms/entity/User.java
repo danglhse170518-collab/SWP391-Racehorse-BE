@@ -2,10 +2,11 @@ package com.rtms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-/** Every account (SRS table 04): role, name, contact, password hash, flags and failed log-in data. */
+/** Mọi tài khoản (users): role, họ tên, email, số điện thoại, mật khẩu, cờ đổi mật khẩu lần đầu, khoá đăng nhập. */
 @Entity
 @Table(name = "users")
 @Getter
@@ -13,7 +14,11 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class User extends BaseEntity {
+public class User {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "role_id", nullable = false)
@@ -22,17 +27,17 @@ public class User extends BaseEntity {
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(nullable = false, unique = true, length = 150)
     private String email;
 
-    @Column(unique = true, length = 20)
+    @Column(nullable = false, unique = true, length = 10)
     private String phone;
-
-    @Column(name = "avatar_url", length = 500)
-    private String avatarUrl;
 
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
+
+    @Column(name = "avatar_url", length = 500)
+    private String avatarUrl;
 
     @Column(name = "is_active", nullable = false)
     @Builder.Default
@@ -42,20 +47,28 @@ public class User extends BaseEntity {
     @Builder.Default
     private boolean emailVerified = false;
 
-    /** First-login flag: account uses a temporary password that must be changed. */
+    /** Tài khoản đang dùng mật khẩu tạm, phải đổi ở lần đăng nhập đầu. */
     @Column(name = "must_change_password", nullable = false)
     @Builder.Default
-    private boolean mustChangePassword = false;
+    private boolean mustChangePassword = true;
 
-    @Column(name = "failed_login_count", nullable = false)
+    @Column(name = "failed_login_count")
     @Builder.Default
-    private int failedLoginCount = 0;
+    private Integer failedLoginCount = 0;
 
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
 
+    /** Token phát hành trước mốc này bị từ chối (đặt lại mật khẩu, vô hiệu hoá tài khoản). */
+    @Column(name = "tokens_valid_after")
+    private LocalDateTime tokensValidAfter;
+
     @Column(name = "last_login_at")
     private LocalDateTime lastLoginAt;
+
+    @CreationTimestamp
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
 
     public boolean isLocked(LocalDateTime now) {
         return lockedUntil != null && lockedUntil.isAfter(now);

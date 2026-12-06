@@ -115,6 +115,44 @@ public class HorseServiceImpl implements HorseService {
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<Horse> horsesOfTrainer(Long trainerId) {
+        return horses.findByTrainer_IdAndLifeStatusInOrderByName(trainerId, HorseService.IN_CARE);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Horse> horsesOfVet(Long vetId) {
+        return horses.findByVet_IdAndLifeStatusInOrderByName(vetId, HorseService.IN_CARE);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countOwnerHorsesInCare(Long ownerId) {
+        return horses.countByOwner_IdAndLifeStatusIn(ownerId, HorseService.IN_CARE);
+    }
+
+    @Override
+    public int handOverTrainer(Long fromTrainerId, User to) {
+        List<Horse> assigned = horsesOfTrainer(fromTrainerId);
+        assigned.forEach(horse -> horse.setTrainer(to));
+        return assigned.size();
+    }
+
+    @Override
+    public int handOverVet(Long fromVetId, User to) {
+        List<Horse> assigned = horsesOfVet(fromVetId);
+        assigned.forEach(horse -> horse.setVet(to));
+        return assigned.size();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Horse> activeInStalls() {
+        return horses.findInStallsByLifeStatus(LifeStatus.ACTIVE);
+    }
+
     private Horse accessible(Long id, AuthUser user, boolean write) {
         Horse h = write
                 ? horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."))

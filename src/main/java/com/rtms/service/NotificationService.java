@@ -14,8 +14,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
@@ -26,8 +24,7 @@ public class NotificationService {
     @Transactional
     public void notify(User user, String title, String content, String link) {
         notificationRepository.save(Notification.builder()
-                .user(user).title(title).content(content).link(link)
-                .createdAt(LocalDateTime.now()).build());
+                .user(user).title(title).content(content).link(link).build());
     }
 
     /** Gửi cho mọi tài khoản đang hoạt động của một role (ví dụ tất cả bác sĩ thú y). */
@@ -49,9 +46,9 @@ public class NotificationService {
 
     @Transactional
     public void markRead(AuthUser me, Long id) {
-        Notification n = notificationRepository.findById(id)
-                .filter(x -> x.getUser().getId().equals(me.id()))
+        Notification notification = notificationRepository.findById(id)
+                .filter(item -> item.getUser().getId().equals(me.id()))
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy thông báo."));
-        n.setRead(true);
+        notification.setRead(true);
     }
 }

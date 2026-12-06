@@ -98,9 +98,11 @@ public record AdmissionResponse(
             case DRAFT -> "Nháp";
             case SUBMITTED -> "Đã nộp";
             case RETURNED -> "Bị trả lại";
+            case WAITING_STALL -> "Chờ ô chuồng";
             case SCHEDULED -> "Đã hẹn ngày đến";
             case ADMITTED -> "Đã nhận vào chuồng";
             case REJECTED -> "Bị từ chối";
+            case CANCELLED -> "Đã huỷ";
         };
     }
 }

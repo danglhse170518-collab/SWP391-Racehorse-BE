@@ -1,6 +1,7 @@
 package com.rtms.entity;
 
 import com.rtms.entity.enums.AdmissionStatus;
+import com.rtms.entity.enums.QueueReason;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -9,7 +10,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Hồ sơ nhập chuồng (horse_admissions): Draft → Submitted → Returned/Scheduled → Admitted/Rejected (BR-53, BR-54). */
+/**
+ * Hồ sơ nhập chuồng của một ngựa (horse_admissions): trạng thái, duyệt, hàng chờ ô chuồng, ô giữ chỗ,
+ * ngày đến, đối chiếu giấy tờ và microchip, kết quả khám nhập chuồng (cờ không đủ sức khoẻ), quyết định, huỷ.
+ */
 @Entity
 @Table(name = "horse_admissions")
 @Getter
@@ -37,7 +41,16 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "return_reason", length = 500)
     private String returnReason;
 
-    /** Ô chuồng được chọn khi duyệt/nhận ngựa. */
+    @Column(name = "queued_at")
+    private LocalDateTime queuedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "queue_reason", length = 20)
+    private QueueReason queueReason;
+
+    @Column(name = "skip_reason", length = 500)
+    private String skipReason;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reserved_stall_id")
     private Stall reservedStall;
@@ -45,14 +58,17 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "arrival_date")
     private LocalDate arrivalDate;
 
-    /** Quản lý đã xác nhận đối chiếu giấy tờ gốc. */
     @Column(name = "papers_checked", nullable = false)
     @Builder.Default
     private boolean papersChecked = false;
 
-    @OneToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "exam_record_id")
     private MedicalRecord examRecord;
+
+    @Column(name = "not_fit", nullable = false)
+    @Builder.Default
+    private boolean notFit = false;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "decided_by")
@@ -63,6 +79,9 @@ public class HorseAdmission extends BaseEntity {
 
     @Column(name = "decision_reason", length = 500)
     private String decisionReason;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
 
     @OneToMany(mappedBy = "admission", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id")

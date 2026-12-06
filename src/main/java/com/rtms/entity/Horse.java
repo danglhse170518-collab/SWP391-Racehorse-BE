@@ -3,11 +3,12 @@ package com.rtms.entity;
 import com.rtms.entity.enums.DepartureType;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.HorseBreed;
-import com.rtms.entity.enums.HorseSex;
 import com.rtms.entity.enums.HorseRegistrationStatus;
+import com.rtms.entity.enums.HorseSex;
 import com.rtms.entity.enums.LifeStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -24,7 +25,11 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Horse extends BaseEntity {
+public class Horse {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     /** HR-0001, HR-0002… (BR-06). */
     @Column(unique = true, length = 10)
@@ -112,7 +117,6 @@ public class Horse extends BaseEntity {
     @Column(name = "life_status", nullable = false, length = 20)
     private LifeStatus lifeStatus;
 
-    /** Null ở dữ liệu cũ được coi là hồ sơ đã có trước luồng duyệt. */
     @Enumerated(EnumType.STRING)
     @Column(name = "registration_status", length = 20)
     private HorseRegistrationStatus registrationStatus;
@@ -142,4 +146,8 @@ public class Horse extends BaseEntity {
 
     @Column(name = "departure_note", length = 500)
     private String departureNote;
+
+    @CreationTimestamp
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
 }

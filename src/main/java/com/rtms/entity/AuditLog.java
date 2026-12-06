@@ -2,13 +2,15 @@ package com.rtms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-/** Nhật ký thao tác quan trọng, chỉ ghi thêm (audit_logs, BR-33). */
+/** Nhật ký thao tác quan trọng, chỉ thêm không sửa (audit_logs): ai, làm gì, bản ghi nào, chi tiết. */
 @Entity
 @Table(name = "audit_logs")
 @Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -18,14 +20,14 @@ public class AuditLog {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
     @Column(nullable = false, length = 50)
     private String action;
 
-    @Column(nullable = false, length = 50)
+    @Column(length = 50)
     private String entity;
 
     @Column(name = "entity_id")
@@ -34,6 +36,7 @@ public class AuditLog {
     @Column(columnDefinition = "TEXT")
     private String details;
 
-    @Column(name = "created_at", nullable = false)
+    @CreationTimestamp
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 }

@@ -47,6 +47,7 @@ class AuthControllerTest {
     private User createUser(String email, RoleCode role, boolean active, boolean verified, boolean mustChange) {
         Role r = roles.findByCode(role).orElseThrow();
         return users.save(User.builder().role(r).fullName("Test " + role).email(email)
+                .phone("0911" + String.format("%06d", Math.abs(email.hashCode()) % 1_000_000))
                 .passwordHash(encoder.encode(PASSWORD)).active(active).emailVerified(verified)
                 .mustChangePassword(mustChange).build());
     }
@@ -113,9 +114,9 @@ class AuthControllerTest {
     }
 
     @Test
-    void unverifiedHorseOwnerCanLogIn() throws Exception {
+    void unverifiedHorseOwnerCannotLogIn() throws Exception {
         createUser("owner@rtms.local", RoleCode.HORSE_OWNER, true, false, false);
-        login("owner@rtms.local", PASSWORD).andExpect(status().isOk());
+        login("owner@rtms.local", PASSWORD).andExpect(status().isForbidden());
     }
 
     @Test
