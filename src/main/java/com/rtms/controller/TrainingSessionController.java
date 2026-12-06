@@ -1,0 +1,92 @@
+package com.rtms.controller;
+
+import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.AssignGroomRequest;
+import com.rtms.dto.request.EvaluateSessionRequest;
+import com.rtms.dto.request.ReasonRequest;
+import com.rtms.dto.request.SaveTrainingSessionRequest;
+import com.rtms.dto.response.TrainingSessionResponse;
+import com.rtms.service.TrainingSessionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@Tag(name = "Flow 02 - Buổi tập")
+@RestController
+@RequiredArgsConstructor
+public class TrainingSessionController {
+
+    private final TrainingSessionService sessionService;
+
+    @Operation(summary = "Thêm buổi tập vào giáo án (kiểm tra ngày, cự ly, giới hạn ngày/nghỉ 48h/tải tuần/tuổi); lệch giáo án mẫu thì trả warnings")
+    @PostMapping("/api/training-plans/{planId}/sessions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public TrainingSessionResponse create(@PathVariable Long planId, @Valid @RequestBody SaveTrainingSessionRequest request,
+                                          @AuthenticationPrincipal AuthUser user) {
+        return sessionService.create(planId, request, user);
+    }
+
+    @Operation(summary = "Bảng lịch tập trong ngày (mặc định hôm nay); Groom chỉ thấy ngựa mình chăm")
+    @GetMapping("/api/training-sessions")
+    @PreAuthorize("hasAnyRole('HEAD_TRAINER','VETERINARIAN','CLUB_MANAGER','GROOM')")
+    public List<TrainingSessionResponse> board(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                               @AuthenticationPrincipal AuthUser user) {
+        return sessionService.board(date, user);
+    }
+
+    @Operation(summary = "Chi tiết một buổi tập")
+    @GetMapping("/api/training-sessions/{id}")
+    @PreAuthorize("hasAnyRole('HEAD_TRAINER','VETERINARIAN','CLUB_MANAGER','GROOM','HORSE_OWNER')")
+    public TrainingSessionResponse get(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
+        return sessionService.get(id, user);
+    }
+
+    @Operation(summary = "Dời hoặc sửa buổi tập còn ở trạng thái Đã lên lịch (áp dụng lại các giới hạn)")
+    @PutMapping("/api/training-sessions/{id}")
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public TrainingSessionResponse update(@PathVariable Long id, @Valid @RequestBody SaveTrainingSessionRequest request,
+                                          @AuthenticationPrincipal AuthUser user) {
+        return sessionService.update(id, request, user);
+    }
+
+    @Operation(summary = "Giao buổi tập cho Groom chuẩn bị ngựa")
+    @PutMapping("/api/training-sessions/{id}/groom")
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public TrainingSessionResponse assignGroom(@PathVariable Long id, @Valid @RequestBody AssignGroomRequest request,
+                                               @AuthenticationPrincipal AuthUser user) {
+        return sessionService.assignGroom(id, request.groomId(), user);
+    }
+
+    @Operation(summary = "Huỷ buổi tập kèm lý do")
+    @PostMapping("/api/training-sessions/{id}/cancel")
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public TrainingSessionResponse cancel(@PathVariable Long id, @Valid @RequestBody ReasonRequest request,
+                                          @AuthenticationPrincipal AuthUser user) {
+        return sessionService.cancel(id, request.reason(), user);
+    }
+
+    @Operation(summary = "Đánh dấu buổi tập đã tập xong (Head Trainer phụ trách hoặc Groom được giao; không trước ngày tập)")
+    @PostMapping("/api/training-sessions/{id}/complete")
+    @PreAuthorize("hasAnyRole('HEAD_TRAINER','GROOM')")
+    public TrainingSessionResponse complete(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
+        return sessionService.complete(id, user);
+    }
+
+    @Operation(summary = "Head Trainer đánh giá buổi tập trong 48 giờ: điểm 1-5, nhận xét, link video")
+    @PostMapping("/api/training-sessions/{id}/evaluate")
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public TrainingSessionResponse evaluate(@PathVariable Long id, @Valid @RequestBody EvaluateSessionRequest request,
+                                            @AuthenticationPrincipal AuthUser user) {
+        return sessionService.evaluate(id, request, user);
+    }
+}
