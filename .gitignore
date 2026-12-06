@@ -6,3 +6,4 @@ target/
 application-local.yml
 application-local.yml.example
 uploads/
+*.html
