@@ -1,16 +1,16 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
-import com.rtms.dto.request.CreateStaffRequest;
-import com.rtms.dto.request.StaffStatusRequest;
-import com.rtms.dto.request.UpdateStaffRequest;
-import com.rtms.dto.response.StaffCredentialResponse;
-import com.rtms.dto.response.StaffResponse;
+import com.rtms.dto.request.CreateStaffAccountRequest;
+import com.rtms.dto.request.DeactivateAccountRequest;
+import com.rtms.dto.request.UpdateStaffAccountRequest;
+import com.rtms.dto.response.CreatedStaffAccountResponse;
+import com.rtms.dto.response.HandoverPreviewResponse;
+import com.rtms.dto.response.StaffAccountResponse;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.response.PageResponse;
 import com.rtms.service.StaffAccountService;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,66 +19,68 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-import java.util.Map;
-
-@Tag(name = "Tài khoản nhân viên")
-@SecurityRequirement(name = "bearerAuth")
+@Tag(name = "Quản lý tài khoản nhân viên")
 @RestController
-@RequestMapping("/api/staff")
-@PreAuthorize("hasRole('CLUB_MANAGER')")
+@RequestMapping("/api/staff-accounts")
 @RequiredArgsConstructor
+@PreAuthorize("hasRole('CLUB_MANAGER')")
 public class StaffAccountController {
 
-    private final StaffAccountService staffService;
+    private final StaffAccountService service;
 
-    @Operation(summary = "[Quản lý] Các vai trò có thể cấp cho nhân viên")
-    @GetMapping("/roles")
-    public List<Map<String, String>> roles() {
-        return staffService.roles();
-    }
-
-    @Operation(summary = "[Quản lý] Danh sách tài khoản nhân viên (lọc theo vai trò, trạng thái, từ khoá)")
+    @Operation(summary = "Danh sách tài khoản (lọc theo vai trò, trạng thái, tìm theo tên, email, số điện thoại)")
     @GetMapping
-    public PageResponse<StaffResponse> list(@RequestParam(required = false) RoleCode role,
-                                            @RequestParam(required = false) Boolean active,
-                                            @RequestParam(required = false) String search,
-                                            @RequestParam(defaultValue = "0") int page,
-                                            @RequestParam(defaultValue = "10") int size) {
-        return staffService.list(role, active, search, page, size);
+    public PageResponse<StaffAccountResponse> search(@RequestParam(required = false) RoleCode role,
+                                                     @RequestParam(required = false) Boolean active,
+                                                     @RequestParam(required = false) String q,
+                                                     @RequestParam(defaultValue = "0") int page,
+                                                     @RequestParam(defaultValue = "20") int size) {
+        return service.search(role, active, q, page, size);
     }
 
-    @Operation(summary = "[Quản lý] Xem một tài khoản nhân viên")
+    @Operation(summary = "Chi tiết tài khoản")
     @GetMapping("/{id}")
-    public StaffResponse get(@PathVariable Long id) {
-        return staffService.get(id);
+    public StaffAccountResponse get(@PathVariable Long id) {
+        return service.get(id);
     }
 
-    @Operation(summary = "[Quản lý] Tạo tài khoản nhân viên và phân vai trò; trả về mật khẩu tạm (chỉ hiện một lần)")
+    @Operation(summary = "Tạo tài khoản nhân viên; trả về mật khẩu tạm (chỉ hiện một lần, phải đổi khi đăng nhập lần đầu)")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public StaffCredentialResponse create(@AuthenticationPrincipal AuthUser manager,
-                                          @Valid @RequestBody CreateStaffRequest request) {
-        return staffService.create(manager, request);
+    public CreatedStaffAccountResponse create(@AuthenticationPrincipal AuthUser user,
+                                              @Valid @RequestBody CreateStaffAccountRequest request) {
+        return service.create(request, user);
     }
 
-    @Operation(summary = "[Quản lý] Sửa thông tin / đổi vai trò nhân viên")
+    @Operation(summary = "Sửa thông tin nhân viên (không đổi vai trò; không áp dụng cho chủ ngựa)")
     @PutMapping("/{id}")
-    public StaffResponse update(@AuthenticationPrincipal AuthUser manager, @PathVariable Long id,
-                                @Valid @RequestBody UpdateStaffRequest request) {
-        return staffService.update(manager, id, request);
+    public StaffAccountResponse update(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                       @Valid @RequestBody UpdateStaffAccountRequest request) {
+        return service.update(id, request, user);
     }
 
-    @Operation(summary = "[Quản lý] Khoá hoặc mở khoá tài khoản nhân viên")
-    @PatchMapping("/{id}/status")
-    public StaffResponse setStatus(@AuthenticationPrincipal AuthUser manager, @PathVariable Long id,
-                                   @Valid @RequestBody StaffStatusRequest request) {
-        return staffService.setActive(manager, id, request.active());
-    }
-
-    @Operation(summary = "[Quản lý] Đặt lại mật khẩu tạm cho nhân viên (bắt đổi ở lần đăng nhập sau)")
+    @Operation(summary = "Đặt lại mật khẩu tạm, mở khoá đăng nhập và huỷ mọi phiên đang dùng")
     @PostMapping("/{id}/reset-password")
-    public StaffCredentialResponse resetPassword(@AuthenticationPrincipal AuthUser manager, @PathVariable Long id) {
-        return staffService.resetPassword(manager, id);
+    public CreatedStaffAccountResponse resetPassword(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return service.resetPassword(id, user);
+    }
+
+    @Operation(summary = "Xem trước việc cần bàn giao và người nhận hợp lệ trước khi vô hiệu hoá")
+    @GetMapping("/{id}/handover")
+    public HandoverPreviewResponse handover(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return service.handoverPreview(id, user);
+    }
+
+    @Operation(summary = "Vô hiệu hoá tài khoản, bàn giao việc đang phụ trách cho handoverToUserId")
+    @PostMapping("/{id}/deactivate")
+    public StaffAccountResponse deactivate(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                           @RequestBody(required = false) DeactivateAccountRequest request) {
+        return service.deactivate(id, request == null ? null : request.handoverToUserId(), user);
+    }
+
+    @Operation(summary = "Kích hoạt lại tài khoản (việc đã bàn giao không tự quay về)")
+    @PostMapping("/{id}/reactivate")
+    public StaffAccountResponse reactivate(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return service.reactivate(id, user);
     }
 }

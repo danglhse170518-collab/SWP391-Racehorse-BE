@@ -26,11 +26,13 @@ spring:
       mail.smtp.starttls.enable: true
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: ${DDL_AUTO:update}
     open-in-view: false
     properties:
       hibernate:
         format_sql: true
+        # Gom việc nạp quan hệ lazy thành từng lô (tránh N+1).
+        default_batch_fetch_size: 50
   jackson:
     time-zone: Asia/Ho_Chi_Minh
 
@@ -49,19 +51,30 @@ app:
     admin-email: ${ADMIN_EMAIL:admin@rtms.local}
     admin-password: ${ADMIN_PASSWORD:Admin@123}
     admin-full-name: Club Manager
-    # Tài khoản bác sĩ thú y + khu/ô chuồng mẫu để chạy thử. Tắt khi triển khai thật.
+    # users.phone là NOT NULL (ERD): số điện thoại của tài khoản quản lý đầu tiên.
+    admin-phone: ${ADMIN_PHONE:0900000000}
+    # Tài khoản demo (bác sĩ thú y, HLV, người chăm ngựa) và ô chuồng mẫu. Tắt khi triển khai thật.
     demo-data: ${SEED_DEMO_DATA:true}
+
+# Lưu ảnh/tệp lên Cloudinary. Giá trị thật đặt trong application-local.yml (máy) hoặc biến môi trường (Render).
   verification:
     code-valid-hours: 24
     resend-cooldown-seconds: 60
     max-sends-per-day: 5
     max-wrong-attempts: 5
     unverified-retention-days: 7
+
   upload:
     dir: ${UPLOAD_DIR:uploads}
     max-document-bytes: 10485760
+
   mail:
     from: ${MAIL_FROM:no-reply@rtms.local}
+
+cloudinary:
+  cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+  api-key: ${CLOUDINARY_API_KEY:}
+  api-secret: ${CLOUDINARY_API_SECRET:}
 
 springdoc:
   swagger-ui:

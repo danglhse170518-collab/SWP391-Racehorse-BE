@@ -1,6 +1,8 @@
 package com.rtms.repository;
 
 import com.rtms.entity.Stall;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.StallStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -35,4 +37,18 @@ public interface StallRepository extends JpaRepository<Stall, Integer> {
 
     /** Số ô chuồng đang hoạt động do người chăm ngựa này phụ trách. */
     long countByGroom_IdAndActiveTrue(Long groomId);
+
+    List<Stall> findByGroom_IdAndStatusNotOrderByCode(Long groomId, StallStatus status);
+
+    /** Các khu có ô chuồng (chưa đóng) do Groom phụ trách (Flow 04). */
+    @Query("""
+            select distinct s.area.id from Stall s
+            where s.groom.id = :groomId and s.status <> com.rtms.entity.enums.StallStatus.CLOSED""")
+    List<Integer> findAreaIdsByGroom(@Param("groomId") Long groomId);
+
+    /** Groom đang phụ trách ô chuồng trong một khu (Flow 04: báo tồn kho thấp). */
+    @Query("""
+            select distinct s.groom from Stall s
+            where s.area.id = :areaId and s.status <> com.rtms.entity.enums.StallStatus.CLOSED and s.groom is not null""")
+    List<User> findGroomsByArea(@Param("areaId") Integer areaId);
 }

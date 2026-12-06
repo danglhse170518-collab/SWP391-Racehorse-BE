@@ -95,6 +95,7 @@ public record AdmissionResponse(
 
     public static String statusLabel(AdmissionStatus s) {
         return switch (s) {
+            case WAITING_STALL, CANCELLED -> s.label();
             case DRAFT -> "Nháp";
             case SUBMITTED -> "Đã nộp";
             case RETURNED -> "Bị trả lại";

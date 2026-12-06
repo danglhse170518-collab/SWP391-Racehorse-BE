@@ -7,6 +7,7 @@ import lombok.*;
 import java.util.HashSet;
 import java.util.Set;
 
+/** 5 vai trò của hệ thống (roles), kèm quyền qua bảng role_permissions. */
 @Entity
 @Table(name = "roles")
 @Getter
@@ -21,10 +22,10 @@ public class Role {
     private Integer id;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, unique = true, length = 32)
+    @Column(nullable = false, unique = true, length = 30)
     private RoleCode code;
 
-    @Column(nullable = false, length = 100)
+    @Column(nullable = false, length = 50)
     private String name;
 
     @ManyToMany(fetch = FetchType.EAGER)

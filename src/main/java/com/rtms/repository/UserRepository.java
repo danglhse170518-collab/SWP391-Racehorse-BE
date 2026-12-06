@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -41,4 +42,28 @@ public interface UserRepository extends JpaRepository<User, Long> {
               and not exists (select h.id from Horse h where h.owner = u)
             """)
     List<User> findUnverifiedOwnersCreatedBefore(LocalDateTime before);
+
+    long countByRole_CodeAndActiveTrue(RoleCode code);
+
+    boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
+
+    boolean existsByPhoneAndIdNot(String phone, Long id);
+
+    /** Danh sách tài khoản cho Club Manager; q là chuỗi "%...%" đã viết thường hoặc null. */
+    @Query("""
+            select u from User u
+            where (:role is null or u.role.code = :role) and (:active is null or u.active = :active)
+              and (:q is null or lower(u.fullName) like :q or lower(u.email) like :q or u.phone like :q)""")
+    Page<User> search(@Param("role") RoleCode role, @Param("active") Boolean active, @Param("q") String q,
+                      Pageable pageable);
+
+    /** Mốc thu hồi token của một tài khoản (AccountRevocations nạp lại khi khởi động). */
+    interface TokenRevocation {
+        Long getId();
+
+        LocalDateTime getTokensValidAfter();
+    }
+
+    @Query("select u.id as id, u.tokensValidAfter as tokensValidAfter from User u where u.tokensValidAfter > :since")
+    List<TokenRevocation> findTokenRevocationsSince(@Param("since") LocalDateTime since);
 }

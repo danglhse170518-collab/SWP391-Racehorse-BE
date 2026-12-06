@@ -28,6 +28,8 @@ public class JwtService {
     private static final String CLAIM_ROLE = "role";
     private static final String CLAIM_PERMISSIONS = "perms";
     private static final String CLAIM_MUST_CHANGE_PASSWORD = "pwc";
+    /** Thời điểm phát hành tính bằng mili giây (iat chuẩn chỉ tới giây), dùng để thu hồi token theo tài khoản. */
+    private static final String CLAIM_ISSUED_AT_MS = "iatms";
 
     private final SecretKey key;
     private final long expirationMinutes;
@@ -52,6 +54,7 @@ public class JwtService {
                 .claim(CLAIM_ROLE, user.getRole().getCode().name())
                 .claim(CLAIM_PERMISSIONS, perms)
                 .claim(CLAIM_MUST_CHANGE_PASSWORD, user.isMustChangePassword())
+                .claim(CLAIM_ISSUED_AT_MS, now.toEpochMilli())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(exp))
                 .signWith(key)
@@ -59,21 +62,31 @@ public class JwtService {
         return new IssuedToken(token, exp);
     }
 
+    /** A valid token's principal plus when it was issued. */
+    public record ParsedToken(AuthUser user, Instant issuedAt) {}
+
     /** Returns the principal if the token is valid and not expired; empty otherwise. */
     public Optional<AuthUser> parse(String token) {
+        return parseWithIssuedAt(token).map(ParsedToken::user);
+    }
+
+    public Optional<ParsedToken> parseWithIssuedAt(String token) {
         try {
             Claims c = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
             List<?> rawPerms = c.get(CLAIM_PERMISSIONS, List.class);
             Set<String> perms = new HashSet<>();
             if (rawPerms != null) rawPerms.forEach(p -> perms.add(String.valueOf(p)));
-            return Optional.of(new AuthUser(
+            Number iatMs = c.get(CLAIM_ISSUED_AT_MS, Number.class);
+            Instant issuedAt = iatMs != null ? Instant.ofEpochMilli(iatMs.longValue())
+                    : c.getIssuedAt() != null ? c.getIssuedAt().toInstant() : Instant.EPOCH;
+            return Optional.of(new ParsedToken(new AuthUser(
                     Long.valueOf(c.getSubject()),
                     c.get(CLAIM_EMAIL, String.class),
                     RoleCode.valueOf(c.get(CLAIM_ROLE, String.class)),
                     perms,
                     Boolean.TRUE.equals(c.get(CLAIM_MUST_CHANGE_PASSWORD, Boolean.class)),
                     c.getId(),
-                    c.getExpiration().toInstant()));
+                    c.getExpiration().toInstant()), issuedAt));
         } catch (JwtException | IllegalArgumentException e) {
             return Optional.empty();
         }

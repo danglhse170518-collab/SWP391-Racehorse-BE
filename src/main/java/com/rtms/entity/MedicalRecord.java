@@ -1,6 +1,8 @@
 package com.rtms.entity;
 
 import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.ExamType;
+import com.rtms.entity.enums.Severity;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -19,8 +21,6 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class MedicalRecord {
-
-    public enum ExamType { ADMISSION, FOLLOW_UP, INCIDENT, ROUTINE }
 
     @Enumerated(EnumType.STRING)
     @Column(name = "exam_type", nullable = false)
@@ -42,6 +42,9 @@ public class MedicalRecord {
     @JoinColumn(name = "vet_id", nullable = false)
     private User vet;
 
+    @Column(name = "incident_id")
+    private Long incidentId;
+
     @Column(name = "exam_date", nullable = false)
     private LocalDateTime examDate;
 
@@ -54,8 +57,9 @@ public class MedicalRecord {
     @Column(name = "injury_location", length = 50)
     private String injuryLocation;
 
-    @Column(length = 20)
-    private String severity;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private Severity severity;
 
     @Column(name = "treatment_plan", length = 1000)
     private String treatmentPlan;

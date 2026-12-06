@@ -39,6 +39,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -48,6 +49,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 @Transactional
 public class HorseServiceImpl implements HorseService {
+
+    private static final Set<LifeStatus> IN_CARE = EnumSet.of(LifeStatus.ACTIVE, LifeStatus.PENDING_ADMISSION);
 
     private final HorseRepository horses;
     private final UserRepository users;
@@ -449,5 +452,49 @@ public class HorseServiceImpl implements HorseService {
         HorseDocument d = findDocument(id, docId);
         cloudinary.trackReplacement(null, new CloudinaryService.Asset(d.getFileUrl(), d.getPublicId(), d.getResourceType()));
         documents.delete(d);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Horse> horsesOfTrainer(Long trainerId) {
+        return horses.findByTrainer_IdAndLifeStatusInOrderByName(trainerId, IN_CARE);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Horse> horsesOfVet(Long vetId) {
+        return horses.findByVet_IdAndLifeStatusInOrderByName(vetId, IN_CARE);
+    }
+
+    /** Số ngựa còn ở trung tâm hoặc chờ nhập chuồng của chủ ngựa. */
+    @Override
+    @Transactional(readOnly = true)
+    public long countOwnerHorsesInCare(Long ownerId) {
+        return horses.countByOwner_IdAndLifeStatusIn(ownerId, IN_CARE);
+    }
+
+    /** Chuyển ngựa đang phụ trách của HLV cũ sang HLV mới. Trả về số ngựa. */
+    @Override
+    @Transactional
+    public int handOverTrainer(Long fromTrainerId, User to) {
+        List<Horse> horses = horsesOfTrainer(fromTrainerId);
+        horses.forEach(h -> h.setTrainer(to));
+        return horses.size();
+    }
+
+    /** Chuyển ngựa đang phụ trách của bác sĩ thú y cũ sang bác sĩ mới. Trả về số ngựa. */
+    @Override
+    @Transactional
+    public int handOverVet(Long fromVetId, User to) {
+        List<Horse> horses = horsesOfVet(fromVetId);
+        horses.forEach(h -> h.setVet(to));
+        return horses.size();
+    }
+
+    /** Ngựa đang ở trung tâm và có ô chuồng, kèm khu và Groom phụ trách (Flow 04). */
+    @Override
+    @Transactional(readOnly = true)
+    public List<Horse> activeInStalls() {
+        return horses.findInStallsByLifeStatus(LifeStatus.ACTIVE);
     }
 }

@@ -7,4 +7,6 @@ import java.util.Optional;
 
 public interface StableAreaRepository extends JpaRepository<StableArea, Integer> {
     Optional<StableArea> findByName(String name);
+
+    Optional<StableArea> findFirstByMedicineStoreTrue();
 }
