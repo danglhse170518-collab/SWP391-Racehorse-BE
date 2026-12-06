@@ -61,6 +61,21 @@ Chưa có service, controller, DTO của Flow 01 – mỗi người tự tạo t
 Script tạo database theo ERD: `database/mysql` (xem README). Đã kiểm tra app chạy với `ddl-auto=validate` trên database tạo từ V1–V3.
 Lưu ý: `medical_records.incident_id` tạm là cột `Long`, BE2 đổi thành `@ManyToOne Incident` khi làm Flow 03.
 
+## 2b. Flow 02 – bộ file huấn luyện (BE2)
+
+| Lớp | File |
+|---|---|
+| Entity | `TrainingPlanTemplate`, `TrainingPlan`, `TrainingSession`, `SessionVideo`, `VitalSign`, `ThresholdAlert`, `TrainingLock` + enum `TrainingPhase`, `SessionIntensity`, `SessionStatus`, `PlanStatus`, `AlertMetric` |
+| Service | `TrainingPlanService`, `TrainingSessionService`, `VitalSignService`, `ThresholdAlertService`, `TrainingDashboardService`, `LoadAdjustmentService`, `TrainingCoverageService`, `TrainingLockService`, `TrainingSettings`, `TrainingRules` (luật thuần), `TrainingJobs` (lịch chạy), `TrainingTemplateSeeder` |
+| Controller | `TrainingTemplateController`, `TrainingPlanController`, `TrainingSessionController`, `VitalSignController`, `ThresholdAlertController`, `TrainingDashboardController` |
+| Test | `Training*Test`, `LoadAdjustmentTest`, `TrainingEndToEndTest` (service, H2) và `Training*ControllerTest` (MockMvc, kiểm tra quyền) |
+
+File dùng chung đã sửa (cộng thêm, không đổi hành vi cũ): `NotificationRepository.existsByUser_IdAndTitleAndCreatedAtAfter` (BE1),
+`V1__create_tables.sql` thêm 4 cột nullable (`training_plans.closed_at`, `training_plans.created_at`, `training_sessions.completed_at`,
+`training_sessions.cancel_reason`). Bản deploy cũ nhận cột mới qua `ddl-auto=update`; chạy thêm `V4__training_flow02.sql`
+(chỉ thêm setting `plan.low_rating_avg`, an toàn khi chạy lại) bằng `load-tidb.ps1 -Files V4__training_flow02.sql`.
+Sơ đồ ERD `.drawio` cần cập nhật 4 cột trên.
+
 ## 3. Luật giữa các tầng
 
 - `controller` chỉ gọi `service`. **Không gọi thẳng `repository`.**
