@@ -419,6 +419,35 @@ Huỷ token hiện tại.
 
 ---
 
+### Kiểm tra sức khỏe ngựa đang ở trang trại
+
+Bác sĩ thú y dùng `GET /api/horses?status=ACTIVE&page=0&size=20` để lấy danh sách ngựa đang ở trang trại, gồm cân nặng và tình trạng sức khỏe hiện tại.
+
+| Method | Endpoint | Nội dung |
+|---|---|---|
+| `POST` | `/api/horses/{id}/routine-exams` | Lưu kết quả (201). Ví dụ `{"healthStatus":"MONITORING","weightKg":480.5,"note":"Theo dõi thêm"}` |
+| `GET` | `/api/horses/{id}/routine-exams` | Lịch sử kiểm tra định kỳ, mới nhất trước. Query `page` và `size` |
+
+Chỉ vai trò `VETERINARIAN` gọi được hai API kiểm tra. Ngựa phải ở trạng thái `ACTIVE` để ghi kết quả. Cân nặng bắt buộc từ 50 đến 1.500 kg, tối đa một chữ số thập phân. Ghi chú tùy chọn, tối đa 1.000 ký tự. Kết quả lưu ở `medical_records` với loại `ROUTINE` và cập nhật sức khỏe, cân nặng hiện tại trên `horses` trong cùng giao dịch.
+
+Trong tab **Lịch khám định kỳ theo chuồng**, `GET /api/routine-exams/schedule` trả lịch tuần hiện tại theo giờ Việt Nam và trạng thái `UPCOMING`, `DUE`, `OVERDUE` hoặc `COMPLETED`. Quy tắc tạm thời xếp khu có ID lẻ vào thứ Hai và khu có ID chẵn vào thứ Năm. Áp dụng cho ngựa đang hoạt động có ô chuồng đang sử dụng. Ngựa vào chuồng sau ngày khám của khu sẽ lên lịch từ tuần tiếp theo.
+
+Khi lưu phiếu theo lịch, gửi thêm `scheduledFor` (ngày kế hoạch) và `stallId` (ô trong lịch) cùng dữ liệu khám. Có thể lưu lịch đến hạn hoặc quá hạn trong tuần hiện tại. Máy chủ kiểm tra lại ô hiện tại, lưu ngày kế hoạch và ô chuồng trên bệnh án và trả `409` khi đã có kết quả hoặc lịch đã thay đổi. Phiếu ngoài lịch giữ cách gửi cũ.
+
+`GET /api/routine-exams/reminders` trả thông báo khám của bác sĩ hiện tại. Tác vụ chạy mỗi 5 phút, tạo tối đa một thông báo trong hệ thống cho mỗi bác sĩ, khu và ngày khám khi khu còn ngựa chưa khám. Đánh dấu đã đọc bằng API thông báo hiện có.
+
+### Theo dõi điều trị
+
+Chỉ bác sĩ thú y được gọi các API dưới đây. Kết quả khám định kỳ `MONITORING`, `INJURED` hoặc `QUARANTINE` đánh dấu ngựa đang hoạt động là cần theo dõi. Ngựa cũ có một trong những tình trạng này cũng xuất hiện trong hàng chờ.
+
+| Method | Endpoint | Nội dung |
+|---|---|---|
+| `GET` | `/api/treatment/queue` | Ngựa cần theo dõi. Query `page` và `size` |
+| `GET` | `/api/horses/{id}/treatment-exams` | Lịch sử điều trị và tái khám, mới nhất trước. Query `page` và `size` |
+| `POST` | `/api/horses/{id}/treatment-exams` | Ghi chẩn đoán `diagnosis` và `recovered` (bắt buộc). Có thể gửi `prescription`, `treatmentPlan`, `weightKg` |
+
+Gửi `recovered: true` sau khi tái khám và xác nhận hết bệnh. Hệ thống lưu bệnh án `FOLLOW_UP`, đổi trạng thái ngựa sang `ELIGIBLE` và đóng theo dõi trong cùng giao dịch. Khám định kỳ trả `409` nếu chọn `ELIGIBLE` khi ngựa còn cần xác nhận hết bệnh qua phiếu tái khám.
+
 ## 6. Chuồng, Thông báo & Cấu hình Upload
 
 ### Ô chuồng (`/api/stalls`)

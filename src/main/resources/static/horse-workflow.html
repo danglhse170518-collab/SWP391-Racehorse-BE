@@ -113,7 +113,16 @@
   </section>
   <section id="workspace" hidden>
     <h2 id="list-title"></h2>
-    <button id="refresh-exams" type="button" class="secondary" hidden>Làm mới danh sách chờ khám</button>
+    <label id="vet-list-label" hidden>Danh sách
+      <select id="vet-list">
+        <option value="routine">Lịch khám định kỳ theo chuồng</option>
+        <option value="treatment">Theo dõi điều trị</option>
+        <option value="farm">Ngựa đang ở trang trại</option>
+        <option value="admissions">Chờ khám nhập chuồng</option>
+      </select>
+    </label>
+    <button id="refresh-exams" type="button" class="secondary" hidden>Làm mới danh sách</button>
+    <div id="routine-reminders" hidden></div>
     <form id="filters" class="row">
       <label>Tìm ngựa<input name="search" type="search" placeholder="Tên, mã hồ sơ hoặc microchip"></label>
       <label>Trạng thái<select name="registrationStatus">
@@ -183,6 +192,8 @@
   let busy = false;
   let editingId = null;
   let page = 0;
+  let routineArea = new URLSearchParams(location.search).get('areaId');
+  let routineDate = new URLSearchParams(location.search).get('routineDate');
   let filters = {};
   const staffRoleNames = { HEAD_TRAINER: 'Huấn luyện viên trưởng', VETERINARIAN: 'Bác sĩ thú y', GROOM: 'Người chăm ngựa' };
   let staffPage = 0;
@@ -289,9 +300,12 @@
       return;
     }
     const vet = role === 'VETERINARIAN';
-    byId('list-title').textContent = vet ? 'Hồ sơ chờ thú y khám và kết luận' : role === 'HORSE_OWNER' ? 'Ngựa của tôi' : 'Duyệt hồ sơ ngựa';
+    byId('list-title').textContent = vet ? 'Khám sức khỏe ngựa' : role === 'HORSE_OWNER' ? 'Ngựa của tôi' : 'Duyệt hồ sơ ngựa';
     byId('filters').hidden = vet;
+    byId('vet-list-label').hidden = !vet;
+    byId('vet-list').value = 'routine';
     byId('refresh-exams').hidden = !vet;
+    byId('routine-reminders').hidden = !vet;
     byId('filters').reset();
     byId('filters').elements.registrationStatus.value = role === 'CLUB_MANAGER' ? 'SUBMITTED' : '';
     filters = fields(byId('filters'));
@@ -313,35 +327,252 @@
   }
 
   async function loadList(targetPage) {
+    if (user.role === 'VETERINARIAN' && byId('vet-list').value === 'routine') {
+      await loadRoutineSchedule();
+      return;
+    }
+    if (user.role === 'VETERINARIAN') await loadRoutineReminders();
+    if (user.role === 'VETERINARIAN' && byId('vet-list').value === 'treatment') {
+      await loadTreatmentQueue(targetPage);
+      return;
+    }
     const query = new URLSearchParams({ page: targetPage, size: 10 });
     Object.entries(filters).forEach(([name, value]) => {
       if (value.trim()) query.set(name, value.trim());
     });
     const vet = user.role === 'VETERINARIAN';
-    const result = await api((vet ? '/admissions/exam-queue?' : '/horses?') + query);
+    const admissionQueue = vet && byId('vet-list').value === 'admissions';
+    if (vet && !admissionQueue) query.set('status', 'ACTIVE');
+    const result = await api((admissionQueue ? '/admissions/exam-queue?' : '/horses?') + query);
     if (!result.items.length && targetPage > 0) return loadList(targetPage - 1);
     page = result.page;
     const list = byId('horses');
     list.replaceChildren();
     result.items.forEach(item => {
-      const horse = vet ? item.horse : item;
+      const horse = admissionQueue ? item.horse : item;
       const row = element('article');
       const stage = horse.registrationStatus === 'SUBMITTED' && horse.reviewedAt ? 'Đang xử lý khám nhập chuồng' : statuses[horse.registrationStatus];
-      row.append(element('h3', horse.name), element('p', horse.code + ' · ' + (vet ? 'Ngày hẹn ' + item.arrivalDate : stage)),
-        button(vet ? 'Mở phiếu khám' : 'Xem hồ sơ', () => vet ? openExam(item.id) : openHorse(horse.id)));
+      const details = admissionQueue ? 'Ngày hẹn ' + item.arrivalDate : vet
+        ? [healthLabels[horse.healthStatus] || 'Chưa có tình trạng sức khỏe', horse.weightKg == null ? 'Chưa cân' : horse.weightKg + ' kg'].join(' · ')
+        : stage;
+      row.append(element('h3', horse.name), element('p', horse.code + ' · ' + details),
+        button(admissionQueue ? 'Mở phiếu khám' : vet ? 'Kiểm tra ngoài lịch' : 'Xem hồ sơ',
+          () => admissionQueue ? openExam(item.id) : openHorse(horse.id)));
+      if (vet && !admissionQueue) row.append(button('Lịch sử điều trị', () => openTreatment(horse, false)));
       list.append(row);
     });
     if (!result.items.length) list.append(element('p', 'Không có hồ sơ phù hợp.'));
+    renderPagination(result);
+  }
+
+  function renderPagination(result) {
+    page = result.page;
     byId('pagination').hidden = result.totalPages <= 1;
     byId('pagination').dataset.pages = result.totalPages;
     byId('page-label').textContent = 'Trang ' + (page + 1) + ' / ' + result.totalPages;
   }
 
-  async function openHorse(id) {
+  async function loadTreatmentQueue(targetPage) {
+    const result = await api('/treatment/queue?page=' + targetPage + '&size=10');
+    if (!result.items.length && targetPage > 0) return loadTreatmentQueue(targetPage - 1);
+    const list = byId('horses');
+    list.replaceChildren();
+    for (const horse of result.items) {
+      const row = element('article');
+      row.append(element('h3', horse.name), element('p', horse.code + ' · ' + healthLabels[horse.healthStatus]),
+        button('Chẩn đoán, điều trị hoặc tái khám', () => openTreatment(horse, true)));
+      list.append(row);
+    }
+    if (!result.items.length) list.append(element('p', 'Không có ngựa đang cần theo dõi điều trị.'));
+    renderPagination(result);
+  }
+
+  async function openTreatment(horse, canRecord) {
+    const detail = byId('detail');
+    detail.replaceChildren(element('h3', horse.name + ' · ' + horse.code));
+    detail.hidden = false;
+    const path = '/horses/' + horse.id + '/treatment-exams';
+    if (canRecord) {
+      const form = element('form');
+      const diagnosis = element('textarea');
+      Object.assign(diagnosis, { required: true, maxLength: 1000 });
+      const prescription = element('textarea');
+      prescription.maxLength = 2000;
+      const plan = element('textarea');
+      plan.maxLength = 1000;
+      const weight = element('input');
+      Object.assign(weight, { type: 'number', min: 50, max: 1500, step: 0.1 });
+      const recovered = element('input');
+      recovered.type = 'checkbox';
+      recovered.style.width = 'auto';
+      for (const [title, field] of [['Chẩn đoán hoặc kết luận tái khám', diagnosis], ['Đơn thuốc (nếu có)', prescription],
+        ['Điều trị và diễn biến (nếu có)', plan], ['Cân nặng đo được (kg, nếu có)', weight],
+        ['Đã tái khám và xác nhận hết bệnh', recovered]]) {
+        const label = element('label', title);
+        label.append(field);
+        form.append(label);
+      }
+      form.append(element('button', 'Lưu phiếu điều trị hoặc tái khám'));
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        run(async () => {
+          await api(path, 'POST', {
+            diagnosis: diagnosis.value.trim(), prescription: prescription.value.trim() || null,
+            treatmentPlan: plan.value.trim() || null, weightKg: weight.value ? weight.valueAsNumber : null,
+            recovered: recovered.checked
+          });
+          await openTreatment(horse, !recovered.checked);
+          await loadTreatmentQueue(page);
+          notice(recovered.checked ? 'Đã xác nhận ngựa hết bệnh.' : 'Đã lưu kết quả điều trị.');
+        });
+      });
+      detail.append(form);
+    }
+
+    const history = element('section');
+    history.append(element('h3', 'Lịch sử điều trị'));
+    detail.append(history);
+    async function addHistory(historyPage) {
+      const result = await api(path + '?page=' + historyPage + '&size=10');
+      if (!result.totalItems) history.append(element('p', 'Chưa có phiếu điều trị.'));
+      for (const exam of result.items) {
+        const row = element('article');
+        row.append(element('h4', exam.healthStatus === 'ELIGIBLE' ? 'Đã xác nhận hết bệnh' : 'Điều trị / tái khám'),
+          element('p', new Date(exam.examDate).toLocaleString('vi-VN') + ' · ' + exam.vetName),
+          element('p', exam.diagnosis));
+        if (exam.prescription) row.append(element('p', 'Đơn thuốc: ' + exam.prescription));
+        if (exam.treatmentPlan) row.append(element('p', 'Điều trị: ' + exam.treatmentPlan));
+        history.append(row);
+      }
+      if (historyPage + 1 < result.totalPages) {
+        const more = button('Xem thêm phiếu', async () => {
+          await addHistory(historyPage + 1);
+          more.remove();
+        });
+        history.append(more);
+      }
+    }
+    await addHistory(0);
+    detail.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function loadRoutineReminders() {
+    const container = byId('routine-reminders');
+    const reminders = await api('/routine-exams/reminders');
+    if (user?.role !== 'VETERINARIAN') return;
+    const unread = reminders.filter(reminder => !reminder.read);
+    container.replaceChildren();
+    if (!unread.length) return;
+    container.append(element('h3', 'Thông báo khám định kỳ'));
+    unread.forEach(reminder => {
+      const row = element('article');
+      row.append(element('p', reminder.content), button('Xem khu chuồng', async () => {
+        const url = new URL(reminder.link, location.origin);
+        routineArea = url.searchParams.get('areaId');
+        routineDate = url.searchParams.get('routineDate');
+        await api('/notifications/' + reminder.id + '/read', 'POST');
+        byId('vet-list').value = 'routine';
+        byId('detail').hidden = true;
+        await loadList(0);
+      }));
+      container.append(row);
+    });
+  }
+
+  async function loadRoutineSchedule() {
+    const [schedule] = await Promise.all([api('/routine-exams/schedule'), loadRoutineReminders()]);
+    const list = byId('horses');
+    page = 0;
+    byId('pagination').hidden = true;
+    byId('pagination').dataset.pages = '0';
+    list.replaceChildren();
+    const stages = { UPCOMING: 'Sắp đến lịch', DUE: 'Đến lịch hôm nay', OVERDUE: 'Quá lịch', COMPLETED: 'Đã khám' };
+    if (routineArea) list.append(button('Xem tất cả khu chuồng', async () => {
+      routineArea = null;
+      routineDate = null;
+      byId('detail').hidden = true;
+      await loadRoutineSchedule();
+    }));
+    const areas = new Map();
+    for (const item of schedule.items) {
+      if (routineArea && (String(item.areaId) !== routineArea || item.scheduledFor !== routineDate)) continue;
+      if (!areas.has(item.areaId)) {
+        const area = element('article');
+        area.append(element('h3', 'Khu ' + item.areaName), element('p', 'Ngày khám ' + item.scheduledFor));
+        areas.set(item.areaId, area);
+        list.append(area);
+      }
+      const row = element('div');
+      const checkbox = element('input');
+      checkbox.type = 'checkbox';
+      checkbox.style.width = 'auto';
+      checkbox.checked = item.status === 'COMPLETED';
+      checkbox.disabled = item.status === 'COMPLETED' || item.status === 'UPCOMING';
+      const label = element('label');
+      label.className = 'row';
+      label.append(checkbox, document.createTextNode(item.stallCode + ' · ' + item.horseName + ' · ' + stages[item.status]));
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) {
+          run(async () => {
+            await openHorse(item.horseId, item);
+          }).finally(() => { checkbox.checked = false; });
+        }
+      });
+      row.append(label);
+      areas.get(item.areaId).append(row);
+    }
+    if (!areas.size) list.append(element('p', 'Không có ngựa trong lịch khám này.'));
+  }
+
+  async function openHorse(id, slot = null) {
     const horse = await api('/horses/' + id);
     const review = horse.registrationStatus === 'SUBMITTED' ? await api('/horses/' + id + '/review') : null;
     renderHorse(horse, review);
+    if (user.role === 'VETERINARIAN' && horse.lifeStatus === 'ACTIVE') await routineExamForm(horse, slot);
     byId('detail').scrollIntoView({ block: 'nearest' });
+  }
+
+  async function routineExamForm(horse, slot) {
+    const path = '/horses/' + horse.id + '/routine-exams';
+    const history = await api(path + '?size=1');
+    const detail = byId('detail');
+    detail.append(element('h3', 'Phiếu kiểm tra sức khỏe'));
+    if (slot) detail.append(element('p', 'Ô ' + slot.stallCode + ' · Ngày khám ' + slot.scheduledFor));
+    const latest = history.items[0];
+    if (latest) {
+      const date = new Date(latest.examDate).toLocaleString('vi-VN');
+      detail.append(element('p', 'Lần kiểm tra gần nhất · ' + date + ' · ' + latest.vetName
+        + ' · ' + healthLabels[latest.healthStatus] + ' · ' + latest.weightKg + ' kg'));
+      if (latest.note) detail.append(element('p', latest.note));
+    }
+    const form = element('form');
+    const health = element('select');
+    health.required = true;
+    health.add(new Option('Chọn kết quả', ''));
+    Object.entries(healthLabels).forEach(([code, label]) => health.add(new Option(label, code)));
+    const weight = element('input');
+    Object.assign(weight, { type: 'number', min: 50, max: 1500, step: 0.1, required: true });
+    const note = element('textarea');
+    note.maxLength = 1000;
+    for (const [label, field] of [['Tình trạng sức khỏe', health], ['Cân nặng đo được (kg)', weight], ['Lý do hoặc ghi chú (tùy chọn)', note]]) {
+      const wrapper = element('label', label);
+      wrapper.append(field);
+      form.append(wrapper);
+    }
+    form.append(element('button', 'Lưu kết quả kiểm tra'));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      run(async () => {
+        const result = { healthStatus: health.value, weightKg: weight.valueAsNumber, note: note.value.trim() || null };
+        if (slot) Object.assign(result, { scheduledFor: slot.scheduledFor, stallId: slot.stallId });
+        await api(path, 'POST', result);
+        if (slot) detail.hidden = true;
+        else await openHorse(horse.id);
+        await loadList(page);
+        notice('Đã lưu kết quả kiểm tra sức khỏe.');
+      });
+    });
+    detail.append(form);
   }
 
   function renderHorse(horse, review = null) {
@@ -659,7 +890,18 @@
   byId('staff-previous').addEventListener('click', () => run(() => loadStaff(staffPage - 1)));
   byId('staff-next').addEventListener('click', () => run(() => loadStaff(staffPage + 1)));
 
+  byId('vet-list').addEventListener('change', () => run(async () => {
+    routineArea = null;
+    routineDate = null;
+    byId('detail').hidden = true;
+    await loadList(0);
+  }));
   byId('refresh-exams').addEventListener('click', () => run(() => loadList(0)));
+  setInterval(() => {
+    if (user?.role === 'VETERINARIAN' && !byId('workspace').hidden && !busy) {
+      loadRoutineReminders().catch(() => {});
+    }
+  }, 60000);
   byId('auth-nav').addEventListener('click', event => {
     if (event.target.dataset.panel) {
       notice('');

@@ -6,13 +6,15 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 
 /**
  * Bệnh án / lần khám (medical_records).
- * Flow 01 chỉ dùng cho lần khám nhập chuồng; BE2 mở rộng cho Flow 03 (sự cố, chấn thương, đơn thuốc).
+ * Lưu kết quả khám nhập chuồng và kiểm tra sức khỏe định kỳ.
  */
 @Entity
-@Table(name = "medical_records")
+@Table(name = "medical_records", uniqueConstraints = @UniqueConstraint(
+        name = "uk_medical_record_horse_routine_date", columnNames = {"horse_id", "routine_scheduled_for"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -60,6 +62,9 @@ public class MedicalRecord {
     @Column(name = "treatment_plan", length = 1000)
     private String treatmentPlan;
 
+    @Column(length = 2000)
+    private String prescription;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "health_status_after", length = 20)
     private HealthStatus healthStatusAfter;
@@ -70,4 +75,14 @@ public class MedicalRecord {
 
     @Column(name = "exam_fee", precision = 14, scale = 0)
     private BigDecimal examFee;
+
+    @Column(name = "weight_kg", precision = 5, scale = 1)
+    private BigDecimal weightKg;
+
+    @Column(name = "routine_scheduled_for")
+    private LocalDate routineScheduledFor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "routine_stall_id")
+    private Stall routineStall;
 }

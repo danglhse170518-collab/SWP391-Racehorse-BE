@@ -104,6 +104,9 @@ public class Horse extends BaseEntity {
     @Column(name = "health_status", length = 20)
     private HealthStatus healthStatus;
 
+    @Column(name = "treatment_follow_up")
+    private Boolean treatmentFollowUp;
+
     @Column(name = "is_training_locked", nullable = false)
     @Builder.Default
     private boolean trainingLocked = false;
