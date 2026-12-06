@@ -7,4 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
     Page<Notification> findByUser_IdOrderByIdDesc(Long userId, Pageable pageable);
+
+    /** Đã gửi thông báo cùng tiêu đề cho người này kể từ một thời điểm chưa (job nhắc không gửi trùng; Flow 02). */
+    boolean existsByUser_IdAndTitleAndCreatedAtAfter(Long userId, String title, java.time.LocalDateTime since);
 }

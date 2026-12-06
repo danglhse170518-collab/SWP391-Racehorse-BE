@@ -233,6 +233,8 @@ CREATE TABLE `training_plans` (
   `end_date` DATE NOT NULL,
   `goal` VARCHAR(500) NULL,
   `status` VARCHAR(20) NOT NULL,
+  `closed_at` DATETIME(3) NULL,
+  `created_at` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
   CONSTRAINT `pk_training_plans` PRIMARY KEY (`id`),
   CONSTRAINT `ck_training_plans_1` CHECK (phase IN ('BASE','BUILD','PEAK','TAPER','RECOVERY')),
   CONSTRAINT `ck_training_plans_2` CHECK (end_date >= start_date)
@@ -252,6 +254,8 @@ CREATE TABLE `training_sessions` (
   `rating` TINYINT NULL,
   `trainer_comment` VARCHAR(1000) NULL,
   `evaluated_at` DATETIME(3) NULL,
+  `completed_at` DATETIME(3) NULL,
+  `cancel_reason` VARCHAR(500) NULL,
   CONSTRAINT `pk_training_sessions` PRIMARY KEY (`id`),
   CONSTRAINT `ck_training_sessions_1` CHECK (distance_m BETWEEN 200 AND 5000),
   CONSTRAINT `ck_training_sessions_2` CHECK (intensity IN ('LIGHT','MEDIUM','HEAVY')),
