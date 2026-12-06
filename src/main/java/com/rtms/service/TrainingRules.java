@@ -1,0 +1,204 @@
+package com.rtms.service;
+
+import com.rtms.entity.Horse;
+import com.rtms.entity.TrainingPlan;
+import com.rtms.entity.TrainingPlanTemplate;
+import com.rtms.entity.TrainingSession;
+import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.SessionIntensity;
+import com.rtms.entity.enums.SessionStatus;
+import com.rtms.exception.ApiException;
+
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.Period;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Các luật khi thêm hoặc dời một buổi tập (BR-12, BR-13, BR-14, BR-15). Hàm thuần: không đọc database, người gọi
+ * nạp sẵn các buổi tập của ngựa. Vi phạm thì ném ApiException tiếng Việt; cảnh báo lệch giáo án mẫu thì trả về danh sách.
+ */
+final class TrainingRules {
+
+    /** Chỉ buổi còn hiệu lực mới tính vào giới hạn: Đã lên lịch và Đã tập (Huỷ/Bỏ lỡ không tính). */
+    static final Set<SessionStatus> COUNTED = EnumSet.of(SessionStatus.PLANNED, SessionStatus.DONE);
+
+    static final int MIN_DISTANCE_M = 200;
+    static final int MAX_DISTANCE_M = 5000;
+    static final int MAX_SESSIONS_PER_DAY = 2;
+    static final int MIN_HOURS_BETWEEN_HEAVY = 48;
+    /** Buổi không ghi giờ coi như bắt đầu lúc 08:00 khi tính khoảng nghỉ giữa hai buổi Nặng. */
+    static final LocalTime DEFAULT_TIME = LocalTime.of(8, 0);
+    /** Chỉ so tỷ lệ Nhẹ/Vừa/Nặng với giáo án mẫu khi giáo án đã có từng này buổi, để khỏi cảnh báo vô nghĩa ở buổi đầu. */
+    static final int MIN_SESSIONS_FOR_MIX_WARNING = 5;
+    static final int MIX_TOLERANCE_POINTS = 10;
+
+    private TrainingRules() {
+    }
+
+    /** Buổi tập đang được thêm/dời. excludeId: id buổi đang dời (để không tự tính chính nó). */
+    record Candidate(TrainingPlan plan, LocalDate date, LocalTime time, int distanceM,
+                     SessionIntensity intensity, Long excludeId) {
+    }
+
+    /** Giới hạn của hệ thống lấy từ system_settings. */
+    record Limits(int maxWeeklyIncreasePct, int minAgeHeavyYears) {
+    }
+
+    /**
+     * Kiểm tra theo thứ tự: ngày, cự ly, tình trạng ngựa, số buổi trong ngày, nghỉ 48h, tải tuần.
+     *
+     * @param horseSessions mọi buổi của ngựa (mọi giáo án), nên nạp từ thứ Hai tuần trước đến hai ngày sau chủ nhật của tuần đó
+     * @param planSessions  mọi buổi của giáo án này (để so tỷ lệ với giáo án mẫu)
+     * @return các cảnh báo (rỗng nếu không có); buổi vẫn được lưu
+     */
+    static List<String> check(Candidate c, Horse horse, boolean locked, List<TrainingSession> horseSessions,
+                              List<TrainingSession> planSessions, Limits limits, LocalDate today) {
+        checkDate(c.plan(), c.date(), today);
+        checkDistance(c.distanceM());
+        checkCondition(horse, c.intensity(), locked, c.date(), limits.minAgeHeavyYears());
+
+        List<TrainingSession> others = horseSessions.stream()
+                .filter(s -> COUNTED.contains(s.getStatus()))
+                .filter(s -> c.excludeId() == null || !c.excludeId().equals(s.getId()))
+                .toList();
+        checkDaily(c, others);
+        checkRest(c, others);
+        checkWeekly(c, others, limits.maxWeeklyIncreasePct());
+        return warnings(c, planSessions);
+    }
+
+    // ---- từng luật -----------------------------------------------------------------------------------
+
+    static void checkDate(TrainingPlan plan, LocalDate date, LocalDate today) {
+        if (date == null) throw ApiException.badRequest("Vui lòng chọn ngày tập.");
+        if (date.isBefore(plan.getStartDate()) || date.isAfter(plan.getEndDate())) {
+            throw ApiException.badRequest("Ngày tập phải nằm trong thời gian của giáo án ("
+                    + TrainingAccess.date(plan.getStartDate()) + " - " + TrainingAccess.date(plan.getEndDate()) + ").");
+        }
+        if (date.isBefore(today)) {
+            throw ApiException.badRequest("Không thể xếp buổi tập vào ngày đã qua.");
+        }
+    }
+
+    static void checkDistance(int distanceM) {
+        if (distanceM < MIN_DISTANCE_M || distanceM > MAX_DISTANCE_M) {
+            throw ApiException.badRequest("Cự ly buổi tập phải từ " + MIN_DISTANCE_M + " đến " + MAX_DISTANCE_M + " m.");
+        }
+    }
+
+    /** BR-13, BR-14, BR-15 (tuổi): theo tình trạng sức khoẻ, khoá huấn luyện và tuổi của ngựa. */
+    static void checkCondition(Horse horse, SessionIntensity intensity, boolean locked, LocalDate date, int minAgeHeavyYears) {
+        HealthStatus health = horse.getHealthStatus();
+        if (health == HealthStatus.INJURED || health == HealthStatus.QUARANTINE) {
+            throw ApiException.badRequest("Ngựa đang ở trạng thái " + health.label() + ", không thể xếp buổi tập.");
+        }
+        if (intensity.isDemanding() && health == HealthStatus.MONITORING) {
+            throw ApiException.badRequest("Ngựa đang ở trạng thái Theo dõi, chỉ được xếp buổi tập Nhẹ.");
+        }
+        if (intensity.isDemanding() && locked) {
+            throw ApiException.badRequest("Ngựa đang bị khoá huấn luyện, chỉ được xếp buổi tập Nhẹ.");
+        }
+        if (intensity == SessionIntensity.HEAVY && horse.getBirthDate() != null
+                && Period.between(horse.getBirthDate(), date).getYears() < minAgeHeavyYears) {
+            throw ApiException.badRequest("Ngựa dưới " + minAgeHeavyYears + " tuổi không được tập buổi Nặng.");
+        }
+    }
+
+    static void checkDaily(Candidate c, List<TrainingSession> others) {
+        List<TrainingSession> sameDay = others.stream().filter(s -> s.getSessionDate().equals(c.date())).toList();
+        if (sameDay.size() >= MAX_SESSIONS_PER_DAY) {
+            throw ApiException.badRequest("Mỗi ngựa chỉ có tối đa " + MAX_SESSIONS_PER_DAY + " buổi tập một ngày.");
+        }
+        if (c.intensity() == SessionIntensity.HEAVY
+                && sameDay.stream().anyMatch(s -> s.getIntensity() == SessionIntensity.HEAVY)) {
+            throw ApiException.badRequest("Mỗi ngựa chỉ có tối đa 1 buổi Nặng một ngày.");
+        }
+    }
+
+    /** Hai buổi Nặng cách nhau ít nhất 48 giờ (ngày + giờ bắt đầu). */
+    static void checkRest(Candidate c, List<TrainingSession> others) {
+        if (c.intensity() != SessionIntensity.HEAVY) return;
+        LocalDateTime start = startOf(c.date(), c.time());
+        for (TrainingSession s : others) {
+            if (s.getIntensity() != SessionIntensity.HEAVY) continue;
+            LocalDateTime other = startOf(s.getSessionDate(), s.getStartTime());
+            if (Duration.between(other, start).abs().compareTo(Duration.ofHours(MIN_HOURS_BETWEEN_HEAVY)) < 0) {
+                String hint = other.isBefore(start)
+                        ? "sớm nhất lúc " + TrainingAccess.dateTime(other.plusHours(MIN_HOURS_BETWEEN_HEAVY))
+                        : "chậm nhất lúc " + TrainingAccess.dateTime(other.minusHours(MIN_HOURS_BETWEEN_HEAVY));
+                throw ApiException.badRequest("Hai buổi Nặng phải cách nhau ít nhất " + MIN_HOURS_BETWEEN_HEAVY
+                        + " giờ (đã có buổi Nặng lúc " + TrainingAccess.dateTime(other) + "); buổi này " + hint + ".");
+            }
+        }
+    }
+
+    /** Tổng cự ly tuần (thứ Hai - chủ nhật) không vượt tuần trước quá maxPct %; bỏ qua nếu tuần trước chưa có buổi nào. */
+    static void checkWeekly(Candidate c, List<TrainingSession> others, int maxPct) {
+        LocalDate weekStart = weekStart(c.date());
+        long previous = distanceBetween(others, weekStart.minusDays(7), weekStart.minusDays(1));
+        if (previous == 0) return;
+        long thisWeek = distanceBetween(others, weekStart, weekStart.plusDays(6)) + c.distanceM();
+        long allowed = previous * (100L + maxPct) / 100L;
+        if (thisWeek * 100L > previous * (100L + maxPct)) {
+            throw ApiException.badRequest("Tổng cự ly tuần này sẽ là " + thisWeek + " m, vượt mức tối đa " + allowed
+                    + " m (tuần trước " + previous + " m, chỉ được tăng tối đa " + maxPct + "%).");
+        }
+    }
+
+    /** Cảnh báo (không chặn): cự ly ngoài khoảng của giáo án mẫu, hoặc tỷ lệ Nhẹ/Vừa/Nặng lệch mẫu quá 10 điểm. */
+    static List<String> warnings(Candidate c, List<TrainingSession> planSessions) {
+        List<String> warnings = new ArrayList<>();
+        TrainingPlanTemplate t = c.plan().getTemplate();
+        if (t == null) return warnings;
+
+        if (t.getMinDistanceM() != null && c.distanceM() < t.getMinDistanceM()
+                || t.getMaxDistanceM() != null && c.distanceM() > t.getMaxDistanceM()) {
+            warnings.add("Cự ly " + c.distanceM() + " m nằm ngoài khoảng " + t.getMinDistanceM() + "-" + t.getMaxDistanceM()
+                    + " m của giáo án mẫu " + t.getName() + ".");
+        }
+
+        List<SessionIntensity> mix = new ArrayList<>(planSessions.stream()
+                .filter(s -> COUNTED.contains(s.getStatus()))
+                .filter(s -> c.excludeId() == null || !c.excludeId().equals(s.getId()))
+                .map(TrainingSession::getIntensity).toList());
+        mix.add(c.intensity());
+        if (mix.size() >= MIN_SESSIONS_FOR_MIX_WARNING) {
+            checkMix(warnings, mix, SessionIntensity.LIGHT, t.getLightPct());
+            checkMix(warnings, mix, SessionIntensity.MEDIUM, t.getMediumPct());
+            checkMix(warnings, mix, SessionIntensity.HEAVY, t.getHeavyPct());
+        }
+        return warnings;
+    }
+
+    // ---- hỗ trợ --------------------------------------------------------------------------------------
+
+    static LocalDate weekStart(LocalDate d) {
+        return d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+    }
+
+    static LocalDateTime startOf(LocalDate date, LocalTime time) {
+        return date.atTime(time == null ? DEFAULT_TIME : time);
+    }
+
+    private static long distanceBetween(List<TrainingSession> sessions, LocalDate from, LocalDate to) {
+        return sessions.stream().filter(s -> !s.getSessionDate().isBefore(from) && !s.getSessionDate().isAfter(to))
+                .mapToLong(TrainingSession::getDistanceM).sum();
+    }
+
+    private static void checkMix(List<String> warnings, List<SessionIntensity> mix, SessionIntensity level, Integer templatePct) {
+        if (templatePct == null) return;
+        long actual = Math.round(100.0 * mix.stream().filter(i -> i == level).count() / mix.size());
+        if (Math.abs(actual - templatePct) > MIX_TOLERANCE_POINTS) {
+            warnings.add("Tỷ lệ buổi " + level.label() + " trong giáo án là " + actual + "%, giáo án mẫu quy định "
+                    + templatePct + "%.");
+        }
+    }
+}
