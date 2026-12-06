@@ -37,8 +37,22 @@ public record HorseResponse(
         HorseRegistrationStatus registrationStatus,
         String reviewReason,
         LocalDateTime reviewedAt,
-        Long reviewedById
+        Long reviewedById,
+        boolean trainingLocked,
+        String ownerName,
+        String stallCode,
+        String stableAreaName,
+        ParentInfo sire,
+        ParentInfo dam
 ) {
+
+    public record ParentInfo(Long id, String code, String name, String registrationNo,
+                             HorseSex sex, LocalDate birthDate, boolean external) {}
+
+    private static ParentInfo parent(Horse horse) {
+        return horse == null ? null : new ParentInfo(horse.getId(), horse.getCode(), horse.getName(),
+                horse.getRegistrationNo(), horse.getSex(), horse.getBirthDate(), horse.isExternal());
+    }
 
     public static HorseResponse from(Horse h) {
         return new HorseResponse(
@@ -67,7 +81,13 @@ public record HorseResponse(
                 h.getRegistrationStatus() == null ? HorseRegistrationStatus.APPROVED : h.getRegistrationStatus(),
                 h.getRegistrationReviewReason(),
                 h.getRegistrationReviewedAt(),
-                h.getRegistrationReviewedBy() == null ? null : h.getRegistrationReviewedBy().getId()
+                h.getRegistrationReviewedBy() == null ? null : h.getRegistrationReviewedBy().getId(),
+                h.isTrainingLocked(),
+                h.getOwner() == null ? null : h.getOwner().getFullName(),
+                h.getStall() == null ? null : h.getStall().getCode(),
+                h.getStall() == null ? null : h.getStall().getArea().getName(),
+                parent(h.getSire()),
+                parent(h.getDam())
         );
     }
 }

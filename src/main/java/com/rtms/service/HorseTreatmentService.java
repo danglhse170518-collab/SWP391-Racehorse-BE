@@ -5,6 +5,7 @@ import com.rtms.dto.request.TreatmentExamRequest;
 import com.rtms.dto.response.TreatmentExamResponse;
 import com.rtms.entity.Horse;
 import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.exception.ApiException;
@@ -45,7 +46,7 @@ public class HorseTreatmentService {
         horses.findById(id).filter(horse -> !horse.isDeleted())
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         return PageResponse.of(exams.findByHorse_IdAndExamTypeOrderByExamDateDescIdDesc(
-                id, MedicalRecord.ExamType.FOLLOW_UP, pageRequest(page, size)), TreatmentExamResponse::from);
+                id, ExamType.FOLLOW_UP, pageRequest(page, size)), TreatmentExamResponse::from);
     }
 
     @Transactional
@@ -58,7 +59,7 @@ public class HorseTreatmentService {
         boolean recovered = Boolean.TRUE.equals(request.recovered());
         HealthStatus status = recovered ? HealthStatus.ELIGIBLE : horse.getHealthStatus();
         MedicalRecord exam = exams.save(MedicalRecord.builder()
-                .examType(MedicalRecord.ExamType.FOLLOW_UP).horse(horse).vet(vet).examDate(LocalDateTime.now())
+                .examType(ExamType.FOLLOW_UP).horse(horse).vet(vet).examDate(LocalDateTime.now())
                 .diagnosis(request.diagnosis().strip()).prescription(request.prescription())
                 .treatmentPlan(request.treatmentPlan()).weightKg(request.weightKg())
                 .healthStatusAfter(status).build());

@@ -5,6 +5,7 @@ import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.request.SaveHorseRequest;
 import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
+import com.rtms.dto.response.HorseMedicalHistoryResponse;
 import com.rtms.dto.response.HorseResponse;
 import com.rtms.entity.Horse;
 import com.rtms.entity.HorseAdmission;
@@ -12,6 +13,7 @@ import com.rtms.entity.HorseDocument;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
+import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.HorseSex;
 import com.rtms.entity.enums.LifeStatus;
@@ -20,6 +22,7 @@ import com.rtms.exception.ApiException;
 import com.rtms.repository.HorseAdmissionRepository;
 import com.rtms.repository.HorseDocumentRepository;
 import com.rtms.repository.HorseRepository;
+import com.rtms.repository.MedicalRecordRepository;
 import com.rtms.repository.StallRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
@@ -38,12 +41,14 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -59,6 +64,7 @@ public class HorseServiceImpl implements HorseService {
     private final StallRepository stalls;
     private final AdmissionService admissionService;
     private final HorseAdmissionRepository admissions;
+    private final MedicalRecordRepository medicalRecords;
 
     @Transactional(readOnly = true)
     @Override
@@ -66,6 +72,7 @@ public class HorseServiceImpl implements HorseService {
                                             String search,
                                             LifeStatus status,
                                             HorseRegistrationStatus registrationStatus,
+                                            HealthStatus healthStatus,
                                             int page,
                                             int size) {
         if (page < 0 || size < 1 || size > 100) {
@@ -93,6 +100,9 @@ public class HorseServiceImpl implements HorseService {
             }
             if (status != null) {
                 conditions.add(cb.equal(root.get("lifeStatus"), status));
+            }
+            if (healthStatus != null) {
+                conditions.add(cb.equal(root.get("healthStatus"), healthStatus));
             }
             if (search != null && !search.isBlank()) {
                 String term = "%" + search.trim().toLowerCase(Locale.ROOT)
@@ -153,9 +163,41 @@ public class HorseServiceImpl implements HorseService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public PageResponse<HorseMedicalHistoryResponse> medicalHistory(Long id, AuthUser user, boolean weightsOnly,
+                                                                     int page, int size) {
+        requireRecordAccess(id, user);
+        if (page < 0 || size < 1 || size > 100) {
+            throw ApiException.badRequest("Trang phải từ 0, kích thước trang từ 1 đến 100.");
+        }
+        var pageable = PageRequest.of(page, size);
+        var result = weightsOnly
+                ? medicalRecords.findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(id, pageable)
+                : medicalRecords.findByHorse_IdOrderByExamDateDescIdDesc(id, pageable);
+        return PageResponse.of(result, HorseMedicalHistoryResponse::from);
+    }
+
+    private void requireRecordAccess(Long id, AuthUser user) {
+        switch (user.role()) {
+            case CLUB_MANAGER, HORSE_OWNER -> accessible(id, user, false);
+            case VETERINARIAN -> {
+                Horse horse = getById(id);
+                if (horse.getLifeStatus() != LifeStatus.ACTIVE && horse.getRegistrationSubmittedAt() == null
+                        && horse.getRegistrationStatus() != HorseRegistrationStatus.SUBMITTED
+                        && !admissions.existsByHorse_IdAndStatusNot(id, AdmissionStatus.DRAFT)) {
+                    throw ApiException.forbidden("Bác sĩ thú y chỉ được xem hồ sơ đã nộp.");
+                }
+            }
+            default -> throw ApiException.forbidden("Bạn không có quyền xem giấy tờ hoặc bệnh án ngựa.");
+        }
+    }
+
+    @Override
     public HorseResponse create(SaveHorseRequest r, AuthUser user) {
-        if (user.role() != RoleCode.HORSE_OWNER) {
-            throw ApiException.forbidden("Chỉ chủ ngựa được tạo hồ sơ và gửi yêu cầu thêm ngựa.");
+        if (user.role() == RoleCode.CLUB_MANAGER) {
+            reviewer(user);
+        } else if (user.role() != RoleCode.HORSE_OWNER) {
+            throw ApiException.forbidden("Chỉ chủ ngựa hoặc quản lý được tạo hồ sơ.");
         }
         Horse h = new Horse();
         apply(h, r, user);
@@ -171,7 +213,19 @@ public class HorseServiceImpl implements HorseService {
 
     @Override
     public HorseResponse update(Long id, SaveHorseRequest r, AuthUser user) {
-        Horse h = accessible(id, user, true);
+        Horse h;
+        if (user.role() == RoleCode.CLUB_MANAGER) {
+            reviewer(user);
+            h = horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+            if (!editable(h) || h.getLifeStatus() == LifeStatus.ACTIVE || h.getStall() != null) {
+                throw ApiException.conflict("Chỉ được sửa hồ sơ nháp hoặc bị từ chối chưa nhập chuồng.");
+            }
+            if (r.ownerId() != null && (h.getOwner() == null || !r.ownerId().equals(h.getOwner().getId()))) {
+                throw ApiException.conflict("Không được chuyển chủ sở hữu qua thao tác sửa hồ sơ.");
+            }
+        } else {
+            h = accessible(id, user, true);
+        }
         if (h.isExternal() != r.external()) {
             throw ApiException.conflict("Không được đổi loại ngựa sau khi tạo.");
         }
@@ -300,6 +354,9 @@ public class HorseServiceImpl implements HorseService {
             throw ApiException.forbidden("Chủ ngựa chỉ được gửi hồ sơ ngựa của mình, không được tạo ngựa bên ngoài.");
         }
         Long ownerId = user.role() == RoleCode.HORSE_OWNER ? user.id() : r.ownerId();
+        if (user.role() == RoleCode.CLUB_MANAGER && ownerId == null && h.getOwner() != null) {
+            ownerId = h.getOwner().getId();
+        }
         if (user.role() == RoleCode.HORSE_OWNER && r.ownerId() != null && !r.ownerId().equals(user.id())) {
             throw ApiException.forbidden("Không được tạo hoặc chuyển ngựa cho người khác.");
         }
@@ -417,9 +474,12 @@ public class HorseServiceImpl implements HorseService {
     @Override
     @Transactional(readOnly = true)
     public List<HorseDocumentResponse> documents(Long id, AuthUser user) {
-        accessible(id, user, false);
-        return documents.findByHorseIdOrderByUploadedAtDesc(id).stream()
-                .map(HorseDocumentResponse::from)
+        requireRecordAccess(id, user);
+        var horseDocuments = documents.findByHorseIdOrderByUploadedAtDesc(id).stream()
+                .map(HorseDocumentResponse::from);
+        return Stream.concat(horseDocuments, admissionService.documentsForHorse(user, id).stream())
+                .sorted(Comparator.comparing(HorseDocumentResponse::uploadedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
     }
 

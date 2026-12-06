@@ -141,10 +141,17 @@ class AdmissionFlowTest {
                 .andExpect(jsonPath("$.message").value("Vui lòng tải lên ít nhất một ảnh giấy tờ của ngựa."));
 
         uploadPng(owner, id);
+        String vet = login("vet@rtms.local", "Demo@123");
+        String horseDocuments = "/api/horses/" + horseId + "/documents";
+        call(get(horseDocuments), vet, null).andExpect(status().isForbidden());
         call(post("/api/admissions/" + id + "/submit"), owner, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUBMITTED"))
                 .andExpect(jsonPath("$.horse.sire.external").value(true));
+        var vetDocuments = body(call(get(horseDocuments), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].source").value("ADMISSION"))
+                .andExpect(jsonPath("$[0].admissionId").value(id)));
+        call(get(vetDocuments.get(0).get("fileUrl").asText()), vet, null).andExpect(status().isOk());
 
         // Đã nộp thì không sửa được
         call(put("/api/admissions/" + id), owner, dossier("Tên khác", chip)).andExpect(status().isConflict());
@@ -186,12 +193,17 @@ class AdmissionFlowTest {
         call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
                 .andExpect(status().isBadRequest());
 
-        String vet = login("vet@rtms.local", "Demo@123");
         call(get("/api/admissions/exam-queue"), vet, null).andExpect(status().isOk());
         call(post("/api/admissions/" + id + "/exam"), vet, Map.of("diagnosis", "Khoẻ mạnh",
                 "healthStatus", "ELIGIBLE", "fitForTraining", true, "weightKg", 480.5, "examFee", 500000))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exam.healthStatus").value("ELIGIBLE"));
+        String history = "/api/horses/" + horseId + "/medical-history";
+        call(get(history).param("weightsOnly", "true"), owner, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].examType").value("ADMISSION"))
+                .andExpect(jsonPath("$.items[0].weightKg").value(480.5));
+        call(get(history), manager, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(1));
 
         call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
                 .andExpect(status().isConflict());
@@ -203,6 +215,12 @@ class AdmissionFlowTest {
                 .andExpect(jsonPath("$.horse.lifeStatus").value("ACTIVE"))
                 .andExpect(jsonPath("$.horse.stallCode").value(stallCode))
                 .andExpect(jsonPath("$.horse.admittedAt").value(LocalDate.now().toString()));
+        call(get("/api/horses/" + horseId), owner, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.trainingLocked").value(false))
+                .andExpect(jsonPath("$.stallCode").value(stallCode))
+                .andExpect(jsonPath("$.stableAreaName").isNotEmpty())
+                .andExpect(jsonPath("$.ownerName").isNotEmpty())
+                .andExpect(jsonPath("$.sire.external").value(true));
 
         // Ô chuồng đã có ngựa không còn trong danh sách trống
         JsonNode after = body(call(get("/api/stalls/available"), manager, null));

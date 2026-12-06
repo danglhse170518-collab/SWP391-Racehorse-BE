@@ -74,11 +74,13 @@ class HorseRegistrationWorkflowTest {
     }
 
     @Test
-    void onlyOwnerCreatesAndCannotImpersonateAnotherOwner() {
+    void managerCreatesForAnOwnerAndOwnersCannotImpersonateAnotherOwner() {
         AuthUser owner = principal(owner());
         assertThat(service.create(request("Own horse", null, false), owner).ownerId()).isEqualTo(owner.id());
-        assertThatThrownBy(() -> service.create(request("Admin horse", owner.id(), false), manager()))
-                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(403));
+        assertThat(service.create(request("Admin horse", owner.id(), false), manager()).ownerId())
+                .isEqualTo(owner.id());
+        assertThatThrownBy(() -> service.create(request("Missing owner", null, false), manager()))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(400));
         assertThatThrownBy(() -> service.create(request("Spoofed owner", owner().getId(), false), owner))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(403));
         assertThatThrownBy(() -> service.create(request("External", null, true), owner)).isInstanceOf(ApiException.class);
@@ -98,7 +100,7 @@ class HorseRegistrationWorkflowTest {
         assertThatThrownBy(() -> service.deletePhoto(id, owner)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.delete(id, owner)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.update(id, request("Admin changed", owner.id(), false), manager()))
-                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(403));
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));
     }
 
     @Test
@@ -175,9 +177,9 @@ class HorseRegistrationWorkflowTest {
         AuthUser trainer = principal(users.findByEmailIgnoreCase("trainer@rtms.local").orElseThrow());
         assertThatThrownBy(() -> service.get(id, trainer)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getStatus().value()).isEqualTo(403));
-        assertThat(service.list(trainer, null, null, null, 0, 20).items()).noneMatch(h -> h.id().equals(id));
-        assertThat(service.list(manager(), null, null, HorseRegistrationStatus.DRAFT, 0, 20).items()).anyMatch(h -> h.id().equals(id));
-        assertThat(service.list(principal(owner()), null, null, null, 0, 20).items()).noneMatch(h -> h.id().equals(id));
+        assertThat(service.list(trainer, null, null, null, null, 0, 20).items()).noneMatch(h -> h.id().equals(id));
+        assertThat(service.list(manager(), null, null, HorseRegistrationStatus.DRAFT, null, 0, 20).items()).anyMatch(h -> h.id().equals(id));
+        assertThat(service.list(principal(owner()), null, null, null, null, 0, 20).items()).noneMatch(h -> h.id().equals(id));
     }
 
     @Test

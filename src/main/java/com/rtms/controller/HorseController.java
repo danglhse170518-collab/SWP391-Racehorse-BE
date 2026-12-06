@@ -6,6 +6,8 @@ import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.dto.response.HorseResponse;
+import com.rtms.dto.response.HorseMedicalHistoryResponse;
+import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.DocumentType;
 import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.LifeStatus;
@@ -40,15 +42,25 @@ public class HorseController {
     public PageResponse<HorseResponse> list(@AuthenticationPrincipal AuthUser user,
                                             @RequestParam(required = false) String search,
                                             @RequestParam(required = false) LifeStatus status,
+                                            @RequestParam(required = false) HealthStatus healthStatus,
                                             @RequestParam(required = false) HorseRegistrationStatus registrationStatus,
                                             @RequestParam(defaultValue = "0") int page,
                                             @RequestParam(defaultValue = "20") int size) {
-        return service.list(user, search, status, registrationStatus, page, size);
+        return service.list(user, search, status, registrationStatus, healthStatus, page, size);
     }
 
     @GetMapping("/{id}")
     public HorseResponse get(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
         return service.get(id, user);
+    }
+
+    @GetMapping("/{id}/medical-history")
+    @PreAuthorize("hasAnyRole('CLUB_MANAGER','HORSE_OWNER','VETERINARIAN')")
+    public PageResponse<HorseMedicalHistoryResponse> medicalHistory(
+            @PathVariable Long id, @AuthenticationPrincipal AuthUser user,
+            @RequestParam(defaultValue = "false") boolean weightsOnly,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return service.medicalHistory(id, user, weightsOnly, page, size);
     }
 
     @GetMapping("/available-stalls")
@@ -59,14 +71,14 @@ public class HorseController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('HORSE_OWNER')")
+    @PreAuthorize("hasAnyRole('CLUB_MANAGER','HORSE_OWNER')")
     public HorseResponse create(@Valid @RequestBody SaveHorseRequest request,
                                 @AuthenticationPrincipal AuthUser user) {
         return service.create(request, user);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('HORSE_OWNER')")
+    @PreAuthorize("hasAnyRole('CLUB_MANAGER','HORSE_OWNER')")
     public HorseResponse update(@PathVariable Long id,
                                 @Valid @RequestBody SaveHorseRequest request,
                                 @AuthenticationPrincipal AuthUser user) {
@@ -136,6 +148,7 @@ public class HorseController {
     }
 
     @GetMapping("/{id}/documents")
+    @PreAuthorize("hasAnyRole('CLUB_MANAGER','HORSE_OWNER','VETERINARIAN')")
     public List<HorseDocumentResponse> documents(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
         return service.documents(id, user);
     }

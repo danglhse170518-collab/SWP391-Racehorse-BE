@@ -55,12 +55,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleTooLarge(MaxUploadSizeExceededException ex) {
-        long requestBytes = uploadPolicy.limits().maxRequestBytes();
-        String requestLimit = requestBytes % (1024L * 1024) == 0
-                ? requestBytes / (1024L * 1024) + " MB" : requestBytes + " byte";
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(ErrorResponse.of(413,
-                "File hoặc tổng yêu cầu vượt quá dung lượng cho phép. Mỗi file tối đa "
-                        + uploadPolicy.fileLimitLabel() + ", tổng yêu cầu tối đa " + requestLimit + "."));
+                "File hoặc tổng yêu cầu vượt quá dung lượng cho phép. Giới hạn mỗi file: "
+                        + uploadPolicy.fileLimitLabel() + ", giới hạn tổng yêu cầu: " + uploadPolicy.requestLimitLabel() + "."));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

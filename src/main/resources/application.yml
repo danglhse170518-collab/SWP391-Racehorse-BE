@@ -13,8 +13,8 @@ spring:
     password: ${DB_PASSWORD:}
   servlet:
     multipart:
-      max-file-size: ${UPLOAD_MAX_FILE_SIZE:50MB}
-      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:51MB}
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:-1}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:-1}
   # SMTP (tuỳ chọn). Không đặt MAIL_HOST thì mã xác minh chỉ in ra log.
   mail:
     host: ${MAIL_HOST:}

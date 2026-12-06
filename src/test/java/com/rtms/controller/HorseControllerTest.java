@@ -98,6 +98,31 @@ class HorseControllerTest {
     }
 
     @Test
+    void managerCreatesAndEditsDraftForAnOwnerWithoutChangingOwnership() throws Exception {
+        long managerId = users.findByEmailIgnoreCase("admin@rtms.local").orElseThrow().getId();
+        var manager = as(RoleCode.CLUB_MANAGER, managerId);
+        String body = mvc.perform(post("/api/horses").with(manager)
+                        .contentType("application/json")
+                        .content("{\"name\":\"Managed draft\",\"sex\":\"MALE\",\"ownerId\":" + ownerId() + "}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.ownerId").value(ownerId()))
+                .andReturn().getResponse().getContentAsString();
+        long id = new ObjectMapper().readTree(body).get("id").asLong();
+        String path = "/api/horses/" + id;
+        mvc.perform(put(path).with(manager).contentType("application/json")
+                        .content("{\"name\":\"Updated draft\",\"sex\":\"MALE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ownerId").value(ownerId()));
+        mvc.perform(put(path).with(manager).contentType("application/json")
+                        .content("{\"name\":\"Invalid transfer\",\"sex\":\"MALE\",\"ownerId\":9999}"))
+                .andExpect(status().isConflict());
+        mvc.perform(get(path + "/medical-history").with(as(RoleCode.HORSE_OWNER, 9999L)))
+                .andExpect(status().isForbidden());
+        horses.findById(id).orElseThrow().setRegistrationStatus(com.rtms.entity.enums.HorseRegistrationStatus.SUBMITTED);
+        mvc.perform(put(path).with(manager).contentType("application/json")
+                        .content("{\"name\":\"In review\",\"sex\":\"MALE\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void treatmentRemainsOpenUntilVetRecordsRecovery() throws Exception {
         long vetId = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow().getId();
         var vet = as(RoleCode.VETERINARIAN, vetId);
@@ -110,6 +135,11 @@ class HorseControllerTest {
                 .andExpect(status().isCreated());
         mvc.perform(get("/api/treatment/queue").with(vet)).andExpect(status().isOk())
                 .andExpect(jsonPath(entry).isNotEmpty());
+        mvc.perform(get("/api/horses").param("status", "ACTIVE").param("healthStatus", "INJURED").with(vet))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].id", Matchers.hasItem(horse.getId().intValue())));
+        mvc.perform(get("/api/horses").param("status", "ACTIVE").param("healthStatus", "ELIGIBLE").with(vet))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].id",
+                        Matchers.not(Matchers.hasItem(horse.getId().intValue()))));
         mvc.perform(post(base + "/routine-exams").with(vet).contentType("application/json")
                         .content("{\"healthStatus\":\"ELIGIBLE\",\"weightKg\":480}"))
                 .andExpect(status().isConflict());

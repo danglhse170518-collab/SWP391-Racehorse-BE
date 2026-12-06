@@ -1,5 +1,6 @@
 package com.rtms.dto.response;
 
+import com.rtms.entity.AdmissionDocument;
 import com.rtms.entity.HorseDocument;
 import com.rtms.entity.enums.DocumentType;
 
@@ -10,10 +11,21 @@ public record HorseDocumentResponse(
         DocumentType docType,
         String fileUrl,
         String fileName,
-        LocalDateTime uploadedAt
+        LocalDateTime uploadedAt,
+        Source source,
+        Long admissionId
 ) {
+    public enum Source { HORSE, ADMISSION }
 
     public static HorseDocumentResponse from(HorseDocument d) {
-        return new HorseDocumentResponse(d.getId(), d.getDocType(), d.getFileUrl(), d.getFileName(), d.getUploadedAt());
+        return new HorseDocumentResponse(d.getId(), d.getDocType(), d.getFileUrl(), d.getFileName(), d.getUploadedAt(),
+                Source.HORSE, null);
+    }
+
+    public static HorseDocumentResponse from(AdmissionDocument d) {
+        Long admissionId = d.getAdmission().getId();
+        String url = "/api/admissions/" + admissionId + "/documents/" + d.getId() + "/file";
+        return new HorseDocumentResponse(d.getId(), d.getDocType(), url, d.getOriginalName(), d.getUploadedAt(),
+                Source.ADMISSION, admissionId);
     }
 }
