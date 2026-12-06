@@ -1,0 +1,96 @@
+package com.rtms.service;
+
+import com.rtms.dto.request.CreateTrainingPlanRequest;
+import com.rtms.dto.request.EvaluateSessionRequest;
+import com.rtms.dto.request.RecordVitalSignsRequest;
+import com.rtms.dto.request.SaveTrainingSessionRequest;
+import com.rtms.dto.response.ThresholdAlertResponse;
+import com.rtms.dto.response.TrainingPlanResponse;
+import com.rtms.dto.response.TrainingSessionResponse;
+import com.rtms.dto.response.VitalSignResponse;
+import com.rtms.entity.enums.SessionIntensity;
+import com.rtms.entity.enums.SessionStatus;
+import com.rtms.entity.enums.Surface;
+import com.rtms.entity.enums.TrainingPhase;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Flow 02 – đường đi trọn vẹn: lập giáo án từ giáo án mẫu, xếp buổi (một buổi bị luật từ chối), tập xong, bác sĩ nhập chỉ số
+ * vượt ngưỡng, xử lý cảnh báo, đánh giá, job bỏ lỡ và lock enforcer.
+ */
+class TrainingEndToEndTest extends TrainingTestBase {
+
+    @Autowired TrainingPlanService planService;
+    @Autowired TrainingSessionService sessionService;
+    @Autowired VitalSignService vitalService;
+    @Autowired ThresholdAlertService alertService;
+    @Autowired TrainingDashboardService dashboardService;
+
+    private SaveTrainingSessionRequest body(LocalDate date, int distance, SessionIntensity intensity) {
+        return new SaveTrainingSessionRequest(date, LocalTime.of(6, 0), distance, null, Surface.TURF, intensity, groom.getId());
+    }
+
+    @Test
+    void fullTrainingJourney() {
+        LocalDate today = LocalDate.now();
+
+        // 1. lập giáo án từ giáo án mẫu BUILD
+        TrainingPlanResponse plan = planService.create(new CreateTrainingPlanRequest(horse.getId(),
+                template(TrainingPhase.BUILD).getId(), today, today.plusDays(14), "Tăng sức bền"), auth(trainer));
+        assertThat(plan.phase()).isEqualTo(TrainingPhase.BUILD);
+
+        // 2. xếp buổi: cự ly vượt giới hạn bị từ chối, các buổi hợp lệ được lưu
+        assertThatThrownBy(() -> sessionService.create(plan.id(), body(today, 6000, SessionIntensity.LIGHT), auth(trainer)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+        TrainingSessionResponse heavy = sessionService.create(plan.id(), body(today, 1600, SessionIntensity.HEAVY), auth(trainer));
+        assertThatThrownBy(() -> sessionService.create(plan.id(), body(today, 1200, SessionIntensity.HEAVY), auth(trainer)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+        TrainingSessionResponse light = sessionService.create(plan.id(), body(today.plusDays(1), 200, SessionIntensity.LIGHT), auth(trainer));
+        TrainingSessionResponse later = sessionService.create(plan.id(), body(today.plusDays(5), 200, SessionIntensity.HEAVY), auth(trainer));
+
+        // 3. groom đánh dấu đã tập
+        assertThat(sessionService.complete(heavy.id(), auth(groom)).status()).isEqualTo(SessionStatus.DONE);
+
+        // 4. bác sĩ nhập chỉ số vượt ngưỡng -> cảnh báo + thông báo
+        VitalSignResponse vitals = vitalService.record(heavy.id(),
+                new RecordVitalSignsRequest(235, 60, new BigDecimal("39.0"), null, null), auth(vet));
+        assertThat(vitals.alerts()).extracting(ThresholdAlertResponse::metric).hasSize(2);
+        assertThat(titlesOf(trainer)).contains("Cảnh báo chỉ số vượt ngưỡng");
+        assertThat(dashboardService.dashboard(auth(trainer)).openAlertCount()).isEqualTo(2);
+
+        // 5. xử lý cảnh báo
+        vitals.alerts().forEach(a -> assertThat(alertService.handle(a.id(), auth(trainer)).handled()).isTrue());
+        assertThat(dashboardService.dashboard(auth(trainer)).openAlertCount()).isZero();
+
+        // 6. đánh giá buổi tập: hai cảnh báo trong 7 ngày -> đề xuất hạ giai đoạn (chỉ thông báo)
+        TrainingSessionResponse evaluated = sessionService.evaluate(heavy.id(),
+                new EvaluateSessionRequest(4, "Mệt cuối buổi", List.of("https://video.test/a.mp4")), auth(trainer));
+        assertThat(evaluated.rating()).isEqualTo(4);
+        assertThat(evaluated.videoUrls()).containsExactly("https://video.test/a.mp4");
+        assertThat(titlesOf(trainer)).anyMatch(t -> t.startsWith("Đề xuất hạ giai đoạn"));
+        assertThat(planService.get(plan.id(), auth(trainer)).phase()).isEqualTo(TrainingPhase.BUILD);
+
+        // 7. job bỏ lỡ: buổi Nhẹ của ngày mai quá hạn
+        assertThat(sessionService.markMissed(today.plusDays(1))).isEqualTo(1);
+        assertThat(sessionService.get(light.id(), auth(trainer)).status()).isEqualTo(SessionStatus.MISSED);
+
+        // 8. ngựa bị khoá: lock enforcer huỷ buổi Nặng tương lai
+        horse.setTrainingLocked(true);
+        horses.save(horse);
+        assertThat(sessionService.cancelDemandingSessionsOfLockedHorses()).isEqualTo(1);
+        TrainingSessionResponse canceled = sessionService.get(later.id(), auth(trainer));
+        assertThat(canceled.status()).isEqualTo(SessionStatus.CANCELED);
+        assertThat(canceled.cancelReason()).isNotBlank();
+        assertThat(dashboardService.fitness(horse.getId(), auth(trainer)).trainingLocked()).isTrue();
+    }
+}
