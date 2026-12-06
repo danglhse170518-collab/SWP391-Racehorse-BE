@@ -64,7 +64,7 @@ class AdmissionFlowTest {
     private String verifiedOwner(boolean withProfile) throws Exception {
         String email = "owner" + SEQ.incrementAndGet() + "@test.local";
         call(post("/api/auth/register"), null, Map.of("fullName", "Chủ ngựa " + SEQ.get(), "email", email,
-                "phone", String.format("09%08d", SEQ.get()), "password", "Owner@123", "confirmPassword", "Owner@123"))
+                "phone", String.format("086%07d", SEQ.get()), "password", "Owner@123", "confirmPassword", "Owner@123"))
                 .andExpect(status().isCreated());
         String token = login(email, "Owner@123");
         if (withProfile) {

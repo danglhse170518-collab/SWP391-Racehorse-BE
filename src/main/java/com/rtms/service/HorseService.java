@@ -7,6 +7,7 @@ import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.dto.response.HorseResponse;
 import com.rtms.entity.Horse;
+import com.rtms.entity.User;
 import com.rtms.entity.enums.DocumentType;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.HorseRegistrationStatus;
@@ -52,4 +53,11 @@ public interface HorseService {
     HorseDocumentResponse document(Long id, Long documentId, DocumentType type, MultipartFile file, AuthUser user);
 
     void deleteDocument(Long id, Long documentId, AuthUser user);
+
+    List<Horse> horsesOfTrainer(Long trainerId);
+    List<Horse> horsesOfVet(Long vetId);
+    long countOwnerHorsesInCare(Long ownerId);
+    int handOverTrainer(Long fromTrainerId, User to);
+    int handOverVet(Long fromVetId, User to);
+    List<Horse> activeInStalls();
 }

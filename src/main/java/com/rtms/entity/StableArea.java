@@ -3,7 +3,7 @@ package com.rtms.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
-/** Khu chuồng (stable_areas). Một khu đặc biệt là kho thuốc. */
+/** Khu chuồng (stable_areas). Khu đặc biệt: kho thuốc, khu cách ly. */
 @Entity
 @Table(name = "stable_areas")
 @Getter
@@ -26,4 +26,8 @@ public class StableArea {
     @Column(name = "is_medicine_store", nullable = false)
     @Builder.Default
     private boolean medicineStore = false;
+
+    @Column(name = "is_quarantine", nullable = false)
+    @Builder.Default
+    private boolean quarantine = false;
 }

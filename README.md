@@ -14,12 +14,32 @@ Cấu trúc thư mục, phân công module và quy ước làm việc: xem [CONT
 Tài khoản seed (phải đổi mật khẩu ở lần đăng nhập đầu): `admin@rtms.local` / `Admin@123`
 (đổi bằng `ADMIN_EMAIL` / `ADMIN_PASSWORD`).
 
+## Database
+
+Script MySQL theo ERD nằm ở [`database/mysql`](database/mysql/README.md): `V1__create_tables.sql` (48 bảng),
+`V2__add_foreign_keys.sql` (92 khoá ngoại), `V3__seed_reference_data.sql` (5 vai trò, cấu hình hệ thống, kho thuốc,
+khu cách ly). Entity trong `entity/` khớp đúng các bảng này.
+
+Tạo database `rtms` đúng ERD (khuyên dùng, nhất là khi database cũ do bản trước tự sinh):
+
+```powershell
+$mysql = "C:Program FilesMySQLMySQL Server 8.4inmysql.exe"
+& $mysql -u root -p -e "DROP DATABASE IF EXISTS rtms; CREATE DATABASE rtms CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+Get-Content databasemysqlV1__create_tables.sql -Raw | & $mysql -u root -p --default-character-set=utf8mb4 rtms
+Get-Content databasemysqlV2__add_foreign_keys.sql -Raw | & $mysql -u root -p --default-character-set=utf8mb4 rtms
+Get-Content databasemysqlV3__seed_reference_data.sql -Raw | & $mysql -u root -p --default-character-set=utf8mb4 rtms
+```
+
+Rồi chạy app: lần đầu app tự tạo tài khoản quản lý và (khi `SEED_DEMO_DATA=true`) tài khoản demo
+`vet@` / `trainer@` / `groom@rtms.local` mật khẩu `Demo@123`, khu A, B với 10 ô chuồng A-01…B-05.
+Muốn kiểm tra entity có khớp database không: chạy với `--spring.jpa.hibernate.ddl-auto=validate`.
+Thêm bảng/cột mới thì viết file `V4__...sql`, không sửa V1–V3.
+
 ## Auth API
 
 | Method | Path | Auth | Mô tả |
 |---|---|---|---|
 | POST | `/api/auth/login` | – | `{ email, password }` → JWT + thông tin user + `mustChangePassword` |
-| POST | `/api/auth/register` | – | Bản test: `{ fullName, email, phone, password, confirmPassword }` → tài khoản HORSE_OWNER và JWT |
 | GET | `/api/auth/me` | Bearer | Tài khoản đang đăng nhập |
 | POST | `/api/auth/change-password` | Bearer | `{ currentPassword, newPassword, confirmPassword }` → JWT mới |
 | POST | `/api/auth/logout` | Bearer | Huỷ token |
@@ -28,18 +48,82 @@ Luật (SRS): sai email hay sai mật khẩu báo cùng một câu; sai 5 lần 
 và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustChangePassword = true` chỉ gọi được
 `/me`, `/change-password`, `/logout`.
 
-Đăng ký có xác minh email vẫn dùng `/api/auth/register` khi chế độ test tắt, cùng `/verify-email` và `/resend-code`. Luồng tự đăng ký trong bản test được bật riêng bằng `app.registration.enabled=true` trong `application-local.yml` (hoặc `SELF_REGISTRATION_ENABLED=true`). Khi bật, tài khoản chủ ngựa tự đặt mật khẩu, được đăng nhập ngay và không cần xác minh email theo cấu hình bản test. Mặc định tính năng này tắt; không dùng chế độ đăng ký bỏ xác minh cho triển khai thật. API không cho người đăng ký chọn role admin/nhân viên.
+## Quản lý tài khoản nhân viên (Club Manager)
+
+| Method | Path | Mô tả |
+|---|---|---|
+| GET | `/api/staff-accounts?role=&active=&q=&page=&size=` | Danh sách tài khoản (kể cả chủ ngựa), tìm theo tên, email, số điện thoại |
+| GET | `/api/staff-accounts/{id}` | Chi tiết, kèm hồ sơ nhân viên |
+| POST | `/api/staff-accounts` | Tạo nhân viên → `{ account, temporaryPassword }` (201) |
+| PUT | `/api/staff-accounts/{id}` | Sửa họ tên, email, số điện thoại, hồ sơ (không đổi vai trò) |
+| POST | `/api/staff-accounts/{id}/reset-password` | Mật khẩu tạm mới, mở khoá đăng nhập, huỷ mọi phiên |
+| GET | `/api/staff-accounts/{id}/handover` | Xem trước việc cần bàn giao, lý do chặn, người nhận hợp lệ |
+| POST | `/api/staff-accounts/{id}/deactivate` | `{ handoverToUserId }` → vô hiệu hoá và bàn giao |
+| POST | `/api/staff-accounts/{id}/reactivate` | Kích hoạt lại |
+
+Luật: mật khẩu tạm 12 ký tự chỉ trả về một lần (gửi email sẽ thêm sau), người dùng phải đổi ở lần đăng nhập đầu;
+không tạo tài khoản chủ ngựa ở đây, tài khoản chủ ngựa chỉ xem, vô hiệu hoá, kích hoạt lại; không xoá cứng;
+bác sĩ thú y bắt buộc có số chứng chỉ hành nghề; email, số điện thoại, số chứng chỉ không trùng.
+Vô hiệu hoá: không tự vô hiệu hoá mình, luôn còn ít nhất một Club Manager, chủ ngựa còn ngựa ở trung tâm
+hoặc chờ nhập chuồng thì bị chặn. Nhân viên còn việc phải chọn người nhận cùng vai trò: Groom chuyển ô chuồng và
+việc chăm sóc chưa làm từ hôm nay; HLV và bác sĩ chuyển ngựa đang phụ trách. Kích hoạt lại không trả việc về.
+Đặt lại mật khẩu và vô hiệu hoá ghi `users.tokens_valid_after`: token cấp trước mốc này bị từ chối (401).
+Bộ lọc JWT kiểm tra mốc này trong bộ nhớ (`AccountRevocations`, nạp lại từ DB khi khởi động), không đọc DB mỗi request.
+
+## Flow 05 API (đăng ký đua và kết quả)
+
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/api/races?from&to&includePast` | CM, HT, Vet, Owner | Lịch giải (mặc định từ hôm nay) |
+| GET | `/api/races/{id}` | CM, HT, Vet, Owner | Chi tiết giải |
+| POST/PUT/DELETE | `/api/races[/{id}]` | CM | Thêm, sửa (giải chưa diễn ra), xoá (giải chưa có lượt đăng ký) |
+| GET | `/api/races/{id}/eligibility?horseId=` | HT, CM | Ngựa có đủ điều kiện không, kèm mọi lý do |
+| POST | `/api/race-entries` | HT phụ trách | `{ raceId, horseId }` → chờ chủ ngựa duyệt |
+| GET | `/api/race-entries?raceId&horseId&status` | CM, HT, Vet, Owner | Danh sách (chủ ngựa chỉ thấy ngựa mình) |
+| POST | `/api/race-entries/{id}/approve` · `/decline` | Owner | `{ note }` tuỳ chọn; duyệt thì ghi lệ phí vào chi phí ngựa |
+| POST | `/api/race-entries/{id}/cancel` | HT, CM | `{ reason }`; lệ phí chưa vào hoá đơn được xoá |
+| PUT | `/api/race-entries/{id}/result` | CM | `{ finishPosition, finishTime "1:23.45", prizeAmount, notFinished }` |
+| GET | `/api/horses/{horseId}/race-history` | CM, HT, Vet, Owner | Giải trước khi về trung tâm + kết quả ở trung tâm, tổng tiền thưởng |
+
+Luật (BR-29, BR-30): ngựa phải ACTIVE, sức khoẻ Đủ điều kiện, không bị khoá tập, đúng tuổi tại ngày đua, còn hạn đăng ký,
+mỗi giải một lượt còn hiệu lực. Chủ ngựa duyệt trước `approveBy` (48 giờ hoặc hạn đăng ký, lấy mốc sớm hơn), quá hạn job
+15 phút tự huỷ. Hạng của giải chỉ hiển thị (ngựa chưa có hạng trong ERD). Chặn khi hoá đơn quá hạn 30 ngày (BR-50) đã có
+chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / ngựa rời trung tâm gọi `RaceEntryService.cancelForHorse`.
 
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,
-`CORS_ORIGINS`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `PORT`, `SELF_REGISTRATION_ENABLED`.
-
-`UPLOAD_MAX_FILE_SIZE` (mặc định `50MB`) và `UPLOAD_MAX_REQUEST_SIZE` (mặc định `51MB`) điều chỉnh `spring.servlet.multipart`. Tổng request phải lớn hơn giới hạn mỗi file để chứa dữ liệu multipart. Có thể ghi đè cùng cấu hình trong `application-local.yml` và khởi động lại backend. Client có thể đọc giới hạn thực tế từ `GET /api/upload-limits` sau khi đăng nhập.
+`CORS_ORIGINS`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_PHONE` (10 số, mặc định `0900000000`), `SEED_DEMO_DATA`, `PORT`,
+`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (lưu ảnh và tệp).
 
 ## Test
 
 `mvn test` (dùng H2 trong bộ nhớ, không cần MySQL).
+
+## Deploy (Render Free + TiDB Cloud Starter, giống EXE101)
+
+Đang chạy: https://swp391-racehorse-be.onrender.com/swagger-ui/index.html
+
+1. **Database (TiDB Cloud Starter, miễn phí, tương thích MySQL):** tạo instance ở AWS Singapore, mở *Connect* để lấy Host / User và bấm *Generate Password*.
+   Nạp V1 → V2 → V3 vào database `rtms` (script hỏi mật khẩu trong terminal, không lưu lại):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File databasemysqlload-tidb.ps1 -DbHost <host> -User <prefix>.root
+   ```
+2. **Render → New → Web Service** → chọn repo này, nhánh `main`, *Language: Docker* (Render dùng `Dockerfile` ở gốc repo), gói Free.
+3. **Environment variables** trên Render:
+
+| Biến | Giá trị |
+|---|---|
+| `DB_URL` | `jdbc:mysql://<host>:4000/rtms?sslMode=VERIFY_IDENTITY&serverTimezone=Asia/Ho_Chi_Minh` |
+| `DB_USERNAME` / `DB_PASSWORD` | user (`<prefix>.root`) / mật khẩu TiDB |
+| `JWT_SECRET` | chuỗi Base64 ≥ 32 byte, khác bản dev |
+| `ADMIN_PASSWORD` | mật khẩu tài khoản quản lý đầu tiên |
+| `CORS_ORIGINS` | domain frontend, ví dụ `https://rtms-fe.vercel.app` |
+| `DDL_AUTO` | `update` (giống EXE101: Hibernate tự thêm bảng/cột mới; xem CONTRIBUTING 6a) |
+| `SEED_DEMO_DATA` | `false` khi chạy thật |
+
+Render tự đặt `PORT`. Sau khi deploy: `https://<tên-service>.onrender.com/swagger-ui.html`.
+Gói Free của Render ngủ sau 15 phút không có request, lần gọi đầu mất ~1 phút để thức dậy.
 
 ## Horse CRUD và Cloudinary
 
@@ -103,20 +187,6 @@ Chỉ dùng với giấy tờ cho phép chia sẻ qua URL. Nếu cần tài li�
 Khi thay/xóa file, file cũ được xóa sau khi DB commit; upload mới được dọn nếu DB rollback.
 Lỗi dọn file được ghi log để xử lý lại, chưa có hàng đợi tự động retry.
 Xóa mềm ngựa giữ lại file và lịch sử, không gọi xóa hàng loạt trên Cloudinary.
-
-## Kiểm thử bằng Swagger UI
-
-Mở http://localhost:8080/swagger-ui.html. Đăng nhập qua POST /api/auth/login, sao chép accessToken và nhập vào Authorize. Nếu mustChangePassword là true, gọi POST /api/auth/change-password rồi Authorize lại bằng token mới trước khi thử API khác.
-
-Để thêm ngựa và gửi yêu cầu bằng API, chủ ngựa thực hiện lần lượt:
-
-1. `POST /api/horses` để tạo hồ sơ, lưu `id` trả về.
-2. `PUT /api/horses/{id}/photo` với multipart `file` để tải ảnh gốc.
-3. Sau khi ảnh đã lưu thành công, gọi `POST /api/horses/{id}/submit` để gửi quản lý duyệt.
-
-Ba bước là các yêu cầu API riêng. Nếu upload lỗi, thử lại trên cùng `id`; không tạo thêm hồ sơ. Quản lý dùng API duyệt và nhập chuồng hoặc trả lại kèm lý do như bảng bên trên.
-
-## Luồng nhập chuồng chi tiết có sẵn trên nhánh
 
 ## Flow 01 – Đăng ký chủ ngựa và nhập chuồng
 

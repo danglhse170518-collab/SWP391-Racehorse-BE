@@ -1,6 +1,7 @@
 package com.rtms.entity;
 
 import com.rtms.entity.enums.AdmissionStatus;
+import com.rtms.entity.enums.QueueReason;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -37,6 +38,16 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "return_reason", length = 500)
     private String returnReason;
 
+    @Column(name = "queued_at")
+    private LocalDateTime queuedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "queue_reason", length = 20)
+    private QueueReason queueReason;
+
+    @Column(name = "skip_reason", length = 500)
+    private String skipReason;
+
     /** Ô chuồng được chọn khi duyệt/nhận ngựa. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reserved_stall_id")
@@ -63,6 +74,9 @@ public class HorseAdmission extends BaseEntity {
 
     @Column(name = "decision_reason", length = 500)
     private String decisionReason;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
 
     @OneToMany(mappedBy = "admission", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id")

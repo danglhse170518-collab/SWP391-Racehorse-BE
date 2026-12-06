@@ -42,6 +42,25 @@ BE3 làm Flow 04, 05, 06 (chăm sóc, đua, hoá đơn).
 
 Mỗi người chỉ sửa file có tiền tố của mình. Cần sửa file của người khác thì nhắn người đó.
 
+## 2a. Flow 01 – khung đã có trên `main`
+
+Entity viết **đúng theo ERD** (`database/mysql/V1__create_tables.sql`, `V2__add_foreign_keys.sql`): đúng tên bảng, tên cột, độ dài, khoá ngoại.
+Mỗi entity có sẵn một repository trống (`JpaRepository`), cần truy vấn gì thì tự thêm.
+
+| Bảng (ERD) | Entity | Enum dùng |
+|---|---|---|
+| users, roles, permissions, role_permissions | `User`, `Role`, `Permission` | `RoleCode` |
+| owner_profiles, email_verifications | `OwnerProfile`, `EmailVerification` | |
+| stable_areas, stalls, stall_assignments | `StableArea`, `Stall`, `StallAssignment` | `StallStatus` |
+| horses, previous_race_records | `Horse`, `PreviousRaceRecord` | `HorseSex`, `HorseBreed`, `HealthStatus`, `LifeStatus`, `DepartureType` |
+| horse_admissions, admission_documents | `HorseAdmission`, `AdmissionDocument` | `AdmissionStatus`, `QueueReason`, `DocumentType` |
+| medical_records | `MedicalRecord` | `ExamType`, `Severity`, `HealthStatus` |
+| notifications, audit_logs | `Notification`, `AuditLog` | |
+
+Chưa có service, controller, DTO của Flow 01 – mỗi người tự tạo theo bảng phân công ở mục 2.
+Script tạo database theo ERD: `database/mysql` (xem README). Đã kiểm tra app chạy với `ddl-auto=validate` trên database tạo từ V1–V3.
+Lưu ý: `medical_records.incident_id` tạm là cột `Long`, BE2 đổi thành `@ManyToOne Incident` khi làm Flow 03.
+
 ## 3. Luật giữa các tầng
 
 - `controller` chỉ gọi `service`. **Không gọi thẳng `repository`.**
@@ -64,7 +83,7 @@ Mỗi người chỉ sửa file có tiền tố của mình. Cần sửa file c�
 
 ## 5. Viết code
 
-- Entity có `id`, `created_at`, `updated_at` thì `extends BaseEntity`.
+- Entity viết theo ERD (`database/mysql`). Bảng nào có đủ `id`, `created_at`, `updated_at` mới `extends BaseEntity`.
 - Báo lỗi nghiệp vụ: `throw ApiException.notFound("Không tìm thấy ngựa.")`, hoặc `badRequest`, `conflict`, `forbidden`.
   Thông báo bằng **tiếng Việt, câu dễ hiểu**, không đưa mã lỗi nội bộ (SRS).
 - Danh sách có phân trang trả `PageResponse.of(page, HorseResponse::from)`.
@@ -88,6 +107,23 @@ main  ←  dev  ←  feature/<chức-năng>
 Commit message: `<chức năng>: <việc đã làm>`, ví dụ `horse: add admission submit API`.
 
 Không commit: `application-local.yml` (mật khẩu), `target/`, `.idea/`.
+
+## 6a. Entity mới và database trên bản deploy
+
+Bản deploy (Render + TiDB, xem README) chạy với `DDL_AUTO=update` (giống EXE101): mỗi lần Render build lại từ `main`,
+Hibernate **tự tạo bảng / thêm cột còn thiếu** theo entity. Thêm entity rồi push là xong, không phải chạy SQL tay.
+
+Hibernate `update` **không** làm những việc sau, nên phải tự xử lý:
+- **Đổi tên cột / bảng:** Hibernate tạo cột mới bên cạnh, cột cũ (và dữ liệu) vẫn nằm đó.
+- **Xoá cột, đổi kiểu, thêm NOT NULL / UNIQUE cho cột đã có dữ liệu:** không tự đổi hoặc báo lỗi khi khởi động.
+  → Viết `database/mysql/V4__<mo_ta>.sql` và chạy lên TiDB (người giữ mật khẩu TiDB):
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File databasemysqlload-tidb.ps1 -DbHost <host> -User <prefix>.root -Files V4__<mo_ta>.sql
+  ```
+
+Để ERD và script không lệch khỏi code: ai thêm bảng/cột thì **cập nhật ERD và `V1__create_tables.sql`** trong cùng commit.
+Trước khi push chạy `mvn test` và chạy thử app local.
+Mật khẩu TiDB và các biến bí mật trên Render không ghi vào repo, không dán vào chat nhóm công khai.
 
 ## 7. Làm việc với frontend
 
