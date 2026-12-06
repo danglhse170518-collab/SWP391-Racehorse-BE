@@ -44,15 +44,16 @@ try {
   & $MySql @common -e "DROP DATABASE IF EXISTS $Db; CREATE DATABASE $Db CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
   if ($LASTEXITCODE -ne 0) { throw 'cannot create the test database (check user, password and CREATE privilege)' }
 
-  Write-Host '2. UP: V1, V2, V3'
+  Write-Host '2. UP: V1, V2, V3, V4'
   Invoke-SqlFile "$Here\V1__create_tables.sql" $Db
   Invoke-SqlFile "$Here\V2__add_foreign_keys.sql" $Db
   Invoke-SqlFile "$Here\V3__seed_reference_data.sql" $Db
+  Invoke-SqlFile "$Here\V4__extend_horse_registration.sql" $Db
 
   Write-Host '3. Check the structure'
-  Assert-Equal 'tables' (Get-Scalar "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$Db'") 48
-  Assert-Equal 'foreign keys' (Get-Scalar "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='$Db'") 92
-  Assert-Equal 'check constraints' (Get-Scalar "SELECT COUNT(*) FROM information_schema.check_constraints WHERE constraint_schema='$Db'") 44
+  Assert-Equal 'tables' (Get-Scalar "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$Db'") 49
+  Assert-Equal 'foreign keys' (Get-Scalar "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='$Db'") 94
+  Assert-Equal 'check constraints' (Get-Scalar "SELECT COUNT(*) FROM information_schema.check_constraints WHERE constraint_schema='$Db'") 45
   Assert-Equal 'roles' (Get-Scalar 'SELECT COUNT(*) FROM roles') 5
   Assert-Equal 'settings' (Get-Scalar 'SELECT COUNT(*) FROM system_settings') 33
 
@@ -61,7 +62,8 @@ try {
   Test-Rejected 'horse pointing to a missing owner' "INSERT INTO horses (code,name,sex,life_status,owner_id) VALUES ('HR-T2','Test','MALE','ACTIVE',999999)"
   Test-Rejected 'payment with amount 0' "INSERT INTO payments (invoice_id,amount,method,paid_at) VALUES (1,0,'CASH',NOW())"
 
-  Write-Host '5. DOWN: U3, U2, U1'
+  Write-Host '5. DOWN: U4, U3, U2, U1'
+  Invoke-SqlFile "$Here\down\U4__revert_horse_registration.sql" $Db
   Invoke-SqlFile "$Here\down\U3__delete_reference_data.sql" $Db
   Invoke-SqlFile "$Here\down\U2__drop_foreign_keys.sql" $Db
   Invoke-SqlFile "$Here\down\U1__drop_tables.sql" $Db
