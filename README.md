@@ -134,10 +134,11 @@ Backend gọi Upload API có chữ ký, không đưa API secret cho frontend.
 
 | Method | Path | Dữ liệu / kết quả |
 |---|---|---|
-| GET | `/api/horses` | `page=0&size=20&search=Thunder&registrationStatus=SUBMITTED`; trả PageResponse; vẫn hỗ trợ `status` cho trạng thái vòng đời |
-| GET | `/api/horses/{id}` | Chi tiết ngựa |
-| POST | `/api/horses` | Chủ ngựa tạo bản nháp của mình; trả 201 |
-| PUT | `/api/horses/{id}` | Chủ ngựa sửa bản nháp hoặc hồ sơ bị trả lại; thay toàn bộ trường JSON |
+| GET | `/api/horses` | `page=0&size=20&search=Thunder&registrationStatus=SUBMITTED`; trả PageResponse; lọc theo `status` (vòng đời) và `healthStatus` (sức khỏe) |
+| GET | `/api/horses/{id}` | Chi tiết ngựa, chủ sở hữu, khu/ô chuồng, phả hệ và cờ khóa huấn luyện |
+| GET | `/api/horses/{id}/medical-history` | Lịch sử bệnh án phân trang. Thêm `weightsOnly=true` để chỉ lấy các lần có cân nặng |
+| POST | `/api/horses` | Chủ ngựa tạo bản nháp của mình. Quản lý tạo bản nháp cho chủ ngựa qua `ownerId`. Trả 201. |
+| PUT | `/api/horses/{id}` | Chủ ngựa hoặc quản lý sửa bản nháp hoặc hồ sơ bị từ chối. Dữ liệu được cập nhật theo body. |
 | DELETE | `/api/horses/{id}` | Chủ ngựa xóa mềm bản nháp/bị trả lại của mình; admin giữ quyền xóa có kiểm tra vòng đời |
 | POST | `/api/horses/{id}/submit` | Chủ ngựa gửi yêu cầu sau khi đã tải ảnh thành công |
 | GET | `/api/horses/available-stalls` | Admin xem ô chuồng trống để nhập chuồng |
@@ -152,8 +153,8 @@ Backend gọi Upload API có chữ ký, không đưa API secret cho frontend.
 | DELETE | `/api/horses/{id}/documents/{documentId}` | Xóa giấy tờ; trả 204 |
 
 Tất cả API yêu cầu Bearer JWT và đã đổi mật khẩu ban đầu nếu tài khoản dùng mật khẩu tạm.
-Chỉ HORSE_OWNER tạo ngựa mới: chủ sở hữu lấy từ token, `external` phải là false; không được tạo ngựa cho người khác.
-Admin CLUB_MANAGER xem và duyệt yêu cầu, không tự tạo hoặc sửa nội dung hồ sơ/ảnh/giấy tờ thay chủ ngựa.
+Chủ ngựa lấy chủ sở hữu từ token. Quản lý tạo hồ sơ cho chủ ngựa đang hoạt động bằng `ownerId`. `external` phải là `false` với hồ sơ mới trên API này.
+Quản lý có thể sửa hồ sơ nháp hoặc hồ sơ bị từ chối trước khi nhập chuồng. Nếu bỏ `ownerId` khi sửa, hệ thống giữ chủ hiện tại. Việc nộp hồ sơ và ghi ảnh/giấy tờ vẫn do chủ ngựa thực hiện.
 Luồng yêu cầu: `DRAFT` → `SUBMITTED` → `APPROVED` hoặc `REJECTED`. Chủ ngựa chỉ sửa/xóa bản nháp hoặc hồ sơ bị trả lại, rồi gửi lại.
 Manager duyệt hồ sơ để chuyển ngựa vào danh sách chờ khám. Bác sĩ thú y ghi tình trạng sức khỏe và kết luận `approvedForAdmission`. Khi kết luận là `true`, Manager mới chọn chuồng. Backend kiểm tra và khóa ô chuồng khi nhận ngựa, sau đó ghi lịch sử phân ô.
 Hồ sơ cũ chưa có trạng thái duyệt được hiển thị APPROVED và không tự chuyển ô chuồng hay tự tạo lịch sử nhập chuồng.
@@ -176,7 +177,7 @@ Không xóa ngựa đang ACTIVE, có chuồng, hoặc đang là bố/mẹ trong 
 
 `breed`, `sireId`, `damId` là tùy chọn; các giá trị enum xem Swagger.
 Tạo hồ sơ trước, sau đó upload ảnh/giấy tờ bằng ID trả về. Bắt buộc có ảnh lưu thành công trước khi gửi yêu cầu; upload lỗi vẫn giữ bản nháp để chủ ngựa thử lại.
-Ảnh nhận JPG/PNG/WEBP; giấy tờ nhận JPG/PNG/WEBP/PDF, mặc định tối đa 50 MB mỗi file. File gốc được gửi nguyên vẹn, không tự nén hoặc đổi kích thước. Giới hạn của Cloudinary phụ thuộc gói tài khoản và có thể thấp hơn giới hạn ứng dụng; tăng cấu hình backend không thay đổi giới hạn tài khoản Cloudinary. Khi nhà cung cấp từ chối file vì dung lượng, API trả 413 kèm thông báo riêng.
+Ảnh nhận JPG/PNG/WEBP. Mặc định ứng dụng không đặt giới hạn dung lượng ảnh. Có thể đặt giới hạn triển khai qua `UPLOAD_MAX_FILE_SIZE` và `UPLOAD_MAX_REQUEST_SIZE`. Giấy tờ ngựa nhận JPG/PNG/WEBP/PDF, tối đa 50 MB mỗi file. Backend chuyển tiếp file gốc sang Cloudinary. Khi Cloudinary từ chối vì vượt giới hạn tài khoản, API trả `413` kèm thông báo riêng.
 `docType`: `REGISTRATION_PAPER`, `OWNERSHIP_PROOF`, `VACCINATION_BOOK`, `OTHER`.
 File được kiểm tra MIME và chữ ký định dạng trước khi tải lên.
 Giấy tờ dùng bảng `horse_documents`, độc lập với giấy tờ của từng lượt nhập chuồng `admission_documents`.

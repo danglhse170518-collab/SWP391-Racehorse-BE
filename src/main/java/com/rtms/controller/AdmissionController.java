@@ -18,6 +18,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -105,10 +106,14 @@ public class AdmissionController {
     public ResponseEntity<Resource> file(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                          @PathVariable Long docId) {
         AdmissionService.DocumentFile f = admissionService.documentFile(me, id, docId);
+        boolean knownType = f.contentType() != null && !f.contentType().isBlank();
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(f.contentType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
-                        .filename(f.fileName(), StandardCharsets.UTF_8).build().toString())
+                .contentType(knownType ? MediaType.parseMediaType(f.contentType()) : MediaType.APPLICATION_OCTET_STREAM)
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, (knownType ? ContentDisposition.inline() : ContentDisposition.attachment())
+                        .filename(f.fileName() == null || f.fileName().isBlank() ? "document" : f.fileName(),
+                                StandardCharsets.UTF_8).build().toString())
                 .body(f.resource());
     }
 

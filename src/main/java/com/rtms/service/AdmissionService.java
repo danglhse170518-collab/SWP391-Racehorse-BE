@@ -5,6 +5,7 @@ import com.rtms.dto.request.AdmissionExamRequest;
 import com.rtms.dto.request.DossierRequest;
 import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.response.AdmissionResponse;
+import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.entity.AdmissionDocument;
 import com.rtms.entity.Horse;
 import com.rtms.entity.HorseAdmission;
@@ -20,6 +21,7 @@ import com.rtms.entity.enums.StallStatus;
 import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.HorseAdmissionRepository;
+import com.rtms.repository.HorseDocumentRepository;
 import com.rtms.repository.MedicalRecordRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.repository.HorseRepository;
@@ -53,6 +55,7 @@ public class AdmissionService {
     private static final int MAX_DOCUMENTS = 10;
 
     private final HorseAdmissionRepository admissionRepository;
+    private final HorseDocumentRepository horseDocumentRepository;
     private final MedicalRecordRepository medicalRecordRepository;
     private final UserRepository userRepository;
     private final HorseRepository horseRepository;
@@ -119,7 +122,7 @@ public class AdmissionService {
             throw ApiException.badRequest("Vui lòng cập nhật địa chỉ và số CCCD hoặc mã số thuế "
                     + "trong hồ sơ cá nhân trước khi nộp hồ sơ ngựa.");
         }
-        if (a.getDocuments().isEmpty()) {
+        if (a.getDocuments().isEmpty() && !horseDocumentRepository.existsByHorseId(a.getHorse().getId())) {
             throw ApiException.badRequest("Vui lòng tải lên ít nhất một ảnh giấy tờ của ngựa.");
         }
         a.setStatus(AdmissionStatus.SUBMITTED);
@@ -154,6 +157,15 @@ public class AdmissionService {
     public DocumentFile documentFile(AuthUser me, Long id, Long docId) {
         AdmissionDocument doc = document(readable(me, id), docId);
         return new DocumentFile(fileStorage.load(doc.getFileUrl()), doc.getContentType(), doc.getOriginalName());
+    }
+
+    @Transactional(readOnly = true)
+    public List<HorseDocumentResponse> documentsForHorse(AuthUser me, Long horseId) {
+        return admissionRepository.findByHorse_Id(horseId).stream()
+                .filter(admission -> canRead(me, admission))
+                .flatMap(admission -> admission.getDocuments().stream())
+                .map(HorseDocumentResponse::from)
+                .toList();
     }
 
     // ------------------------------------------------------------------ Quản lý câu lạc bộ
@@ -320,6 +332,7 @@ public class AdmissionService {
                 .fitForTraining(req.fitForTraining())
                 .approvedForAdmission(req.approvedForAdmission())
                 .examFee(req.examFee())
+                .weightKg(req.weightKg())
                 .build());
         a.setExamRecord(record);
         horse.setHealthStatus(req.healthStatus()); // BR-09: tình trạng đầu tiên do lần khám nhập chuồng đặt.
@@ -361,13 +374,18 @@ public class AdmissionService {
     /** Chủ ngựa chỉ xem hồ sơ của mình; quản lý và bác sĩ thú y xem mọi hồ sơ đã nộp. */
     private HorseAdmission readable(AuthUser me, Long id) {
         HorseAdmission a = find(id);
-        boolean owner = a.getHorse().getOwner() != null && a.getHorse().getOwner().getId().equals(me.id());
-        boolean staff = (me.role() == RoleCode.CLUB_MANAGER || me.role() == RoleCode.VETERINARIAN)
-                && a.getStatus() != AdmissionStatus.DRAFT;
-        if (!owner && !staff) {
+        if (!canRead(me, a)) {
             throw ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng.");
         }
         return a;
+    }
+
+    private boolean canRead(AuthUser me, HorseAdmission a) {
+        if (a.getHorse().isDeleted()) return false;
+        boolean owner = a.getHorse().getOwner() != null && a.getHorse().getOwner().getId().equals(me.id());
+        boolean staff = (me.role() == RoleCode.CLUB_MANAGER || me.role() == RoleCode.VETERINARIAN)
+                && a.getStatus() != AdmissionStatus.DRAFT;
+        return owner || staff;
     }
 
     private HorseAdmission ownedEditable(AuthUser me, Long id) {

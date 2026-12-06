@@ -1,6 +1,7 @@
 package com.rtms.repository;
 
 import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.enums.ExamType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -13,7 +14,13 @@ import java.util.List;
 public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Long> {
     @EntityGraph(attributePaths = "vet")
     Page<MedicalRecord> findByHorse_IdAndExamTypeOrderByExamDateDescIdDesc(
-            Long horseId, MedicalRecord.ExamType type, Pageable pageable);
+            Long horseId, ExamType type, Pageable pageable);
+
+    @EntityGraph(attributePaths = "vet")
+    Page<MedicalRecord> findByHorse_IdOrderByExamDateDescIdDesc(Long horseId, Pageable pageable);
+
+    @EntityGraph(attributePaths = "vet")
+    Page<MedicalRecord> findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(Long horseId, Pageable pageable);
 
     boolean existsByHorse_IdAndRoutineScheduledFor(Long horseId, LocalDate scheduledFor);
 

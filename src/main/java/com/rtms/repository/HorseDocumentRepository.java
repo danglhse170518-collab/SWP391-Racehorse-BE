@@ -10,5 +10,7 @@ public interface HorseDocumentRepository extends JpaRepository<HorseDocument, Lo
 
     List<HorseDocument> findByHorseIdOrderByUploadedAtDesc(Long horseId);
 
+    boolean existsByHorseId(Long horseId);
+
     Optional<HorseDocument> findByIdAndHorseId(Long id, Long horseId);
 }

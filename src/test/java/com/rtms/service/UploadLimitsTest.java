@@ -40,6 +40,18 @@ class UploadLimitsTest {
     }
 
     @Test
+    void unlimitedPhotosKeepTheExistingDocumentLimit() {
+        var policy = policy(-1, -1);
+        long aboveOldLimit = 50L * 1024 * 1024 + 1;
+        assertThat(policy.limits().maxFileBytes()).isEqualTo(-1);
+        assertThat(policy.limits().maxRequestBytes()).isEqualTo(-1);
+        assertThatCode(() -> policy.validateFile(fileWithReportedSize(aboveOldLimit))).doesNotThrowAnyException();
+        assertThatThrownBy(() -> policy.validateHorseDocument(fileWithReportedSize(aboveOldLimit)))
+                .isInstanceOfSatisfying(ApiException.class, error ->
+                        assertThat(error.getStatus()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
+    }
+
+    @Test
     void cloudinaryServiceRejectsAboveConfiguredLimitBeforeReadingOrSendingContent() {
         var service = new CloudinaryServiceImpl("test-cloud", "test-key", "test-secret",
                 policy(50L * 1024 * 1024, 51L * 1024 * 1024));

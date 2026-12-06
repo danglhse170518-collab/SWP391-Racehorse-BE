@@ -7,7 +7,9 @@ import com.rtms.service.UploadPolicyService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -61,7 +63,8 @@ public class CloudinaryServiceImpl implements CloudinaryService {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Cloudinary chưa được cấu hình bằng thông tin thật. Hãy kiểm tra mục cloudinary trong application-local.yml và khởi động lại backend.");
         }
-        uploadPolicy.validateFile(file);
+        if (photo) uploadPolicy.validateFile(file);
+        else uploadPolicy.validateHorseDocument(file);
         String type = file.getContentType();
         boolean image = Set.of("image/jpeg", "image/png", "image/webp").contains(type == null ? "" : type);
         if (!image && (photo || !"application/pdf".equals(type))) {
@@ -69,7 +72,10 @@ public class CloudinaryServiceImpl implements CloudinaryService {
         }
         String resource = photo ? "image" : "raw";
         try {
-            byte[] data = file.getBytes();
+            byte[] data;
+            try (var input = file.getInputStream()) {
+                data = input.readNBytes(13);
+            }
             boolean valid = type != null && switch (type) {
                 case "image/jpeg" -> data.length > 2
                         && (data[0] & 255) == 255 && (data[1] & 255) == 216 && (data[2] & 255) == 255;
@@ -88,12 +94,11 @@ public class CloudinaryServiceImpl implements CloudinaryService {
             var body = new LinkedMultiValueMap<String, Object>();
             String timestamp = Long.toString(Instant.now().getEpochSecond());
             String folder = photo ? "rtms/horses/photos" : "rtms/horses/documents";
-            body.add("file", new ByteArrayResource(data) {
-                @Override
-                public String getFilename() {
-                    return photo ? "photo" : "document" + (image ? ".img" : ".pdf");
-                }
-            });
+            String filename = photo ? "photo" : "document" + (image ? ".img" : ".pdf");
+            var fileHeaders = new HttpHeaders();
+            fileHeaders.setContentType(MediaType.parseMediaType(type));
+            fileHeaders.setContentDisposition(ContentDisposition.formData().name("file").filename(filename).build());
+            body.add("file", new HttpEntity<>(file.getResource(), fileHeaders));
             body.add("folder", folder);
             body.add("timestamp", timestamp);
             body.add("api_key", key);
@@ -116,9 +121,7 @@ public class CloudinaryServiceImpl implements CloudinaryService {
             log.warn("Cloudinary upload rejected with HTTP {}", e.getStatusCode().value());
             if (providerFileTooLarge(e)) {
                 throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE,
-                        "Cloudinary từ chối file vì vượt giới hạn dung lượng của tài khoản. Giới hạn nhận file của ứng dụng là "
-                                + uploadPolicy.fileLimitLabel()
-                                + ", nhưng gói Cloudinary có thể giới hạn thấp hơn. Hãy kiểm tra giới hạn gói hoặc chọn ảnh nhỏ hơn.");
+                        "Cloudinary từ chối file vì vượt giới hạn dung lượng của tài khoản. Hãy kiểm tra gói Cloudinary hoặc chọn file nhỏ hơn.");
             }
             String message = switch (e.getStatusCode().value()) {
                 case 401 -> "Cloudinary từ chối xác thực. Hãy kiểm tra Cloud name, API key và API secret của cùng một tài khoản.";

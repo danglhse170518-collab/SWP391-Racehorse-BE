@@ -5,6 +5,7 @@ import com.rtms.dto.request.RoutineExamRequest;
 import com.rtms.dto.response.RoutineExamResponse;
 import com.rtms.entity.Horse;
 import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.exception.ApiException;
@@ -39,7 +40,7 @@ public class RoutineExamService {
                 ? schedule.requireDueSlot(horse, request.scheduledFor(), request.stallId()) : null;
         var vet = users.findById(me.id()).orElseThrow();
         MedicalRecord exam = exams.save(MedicalRecord.builder()
-                .examType(MedicalRecord.ExamType.ROUTINE)
+                .examType(ExamType.ROUTINE)
                 .horse(horse).vet(vet).examDate(LocalDateTime.now())
                 .healthStatusAfter(request.healthStatus()).weightKg(request.weightKg())
                 .routineScheduledFor(request.scheduledFor()).routineStall(stall)
@@ -60,7 +61,7 @@ public class RoutineExamService {
         horses.findById(id).filter(horse -> !horse.isDeleted())
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         return PageResponse.of(exams.findByHorse_IdAndExamTypeOrderByExamDateDescIdDesc(
-                id, MedicalRecord.ExamType.ROUTINE, PageRequest.of(page, size)), RoutineExamResponse::from);
+                id, ExamType.ROUTINE, PageRequest.of(page, size)), RoutineExamResponse::from);
     }
 
     private void requireActive(Horse horse) {

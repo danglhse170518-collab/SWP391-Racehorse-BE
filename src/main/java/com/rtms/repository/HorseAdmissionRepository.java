@@ -31,6 +31,11 @@ public interface HorseAdmissionRepository extends JpaRepository<HorseAdmission, 
 
     Optional<HorseAdmission> findFirstByHorse_IdOrderByIdDesc(Long horseId);
 
+    @EntityGraph(attributePaths = "documents")
+    List<HorseAdmission> findByHorse_Id(Long horseId);
+
+    boolean existsByHorse_IdAndStatusNot(Long horseId, AdmissionStatus status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<HorseAdmission> findTopByHorse_IdOrderByIdDesc(Long horseId);
 

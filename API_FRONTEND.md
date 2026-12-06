@@ -338,11 +338,11 @@ Huỷ token hiện tại.
 
 | Method | Endpoint | Role | Mô tả |
 |---|---|---|---|
-| `GET` | `/api/horses` | Authenticated | Danh sách phân trang. Query: `search`, `status` (`LifeStatus`), `registrationStatus` (`HorseRegistrationStatus`), `page=0`, `size=20` |
+| `GET` | `/api/horses` | Authenticated | Danh sách phân trang. Query: `search`, `status` (`LifeStatus`), `healthStatus` (`HealthStatus`), `registrationStatus` (`HorseRegistrationStatus`), `page=0`, `size=20` |
 | `GET` | `/api/horses/{id}` | Authenticated | Chi tiết ngựa (`HorseResponse`) |
 | `GET` | `/api/horses/available-stalls` | `CLUB_MANAGER` | Ô chuồng trống `[{ id, code, areaName }]` |
-| `POST` | `/api/horses` | `HORSE_OWNER` | Tạo hồ sơ ngựa nháp (`201 Created`, body `SaveHorseRequest`) |
-| `PUT` | `/api/horses/{id}` | `HORSE_OWNER` | Cập nhật ngựa khi `DRAFT` hoặc `REJECTED` (body `SaveHorseRequest`) |
+| `POST` | `/api/horses` | `HORSE_OWNER` hoặc `CLUB_MANAGER` | Tạo hồ sơ ngựa nháp (`201 Created`, body `SaveHorseRequest`) |
+| `PUT` | `/api/horses/{id}` | `HORSE_OWNER` hoặc `CLUB_MANAGER` | Cập nhật ngựa khi `DRAFT` hoặc `REJECTED` (body `SaveHorseRequest`) |
 | `POST` | `/api/horses/{id}/submit` | `HORSE_OWNER` | Gửi yêu cầu duyệt (bắt buộc đã upload ảnh ngựa) |
 | `POST` | `/api/horses/{id}/refer-to-vet` | `CLUB_MANAGER` | Duyệt hồ sơ và chuyển thú y. Gửi `{"papersMatch":true}` |
 | `GET` | `/api/horses/{id}/review` | Chủ ngựa, quản lý | Hồ sơ khám đang xử lý (HTTP 204 nếu chưa chuyển thú y) |
@@ -352,7 +352,7 @@ Huỷ token hiện tại.
 | `DELETE` | `/api/horses/{id}` | `CLUB_MANAGER \| HORSE_OWNER` | Xoá mềm ngựa (`204 No Content`) |
 | `PUT` | `/api/horses/{id}/photo` | Authenticated (chủ ngựa khi sửa) | Upload / cập nhật ảnh ngựa (`multipart/form-data`, part `file`) |
 | `DELETE` | `/api/horses/{id}/photo` | Authenticated (chủ ngựa khi sửa) | Xoá ảnh ngựa (`204 No Content`) |
-| `GET` | `/api/horses/{id}/documents` | Authenticated | Danh sách tài liệu (`List<HorseDocumentResponse>`) |
+| `GET` | `/api/horses/{id}/documents` | Chủ sở hữu, quản lý, bác sĩ thú y theo quyền đọc | Danh sách tài liệu từ hồ sơ ngựa và hồ sơ nhập chuồng (`List<HorseDocumentResponse>`) |
 | `POST` | `/api/horses/{id}/documents` | Authenticated (chủ ngựa khi sửa) | Upload tài liệu (`201 Created`): query `docType` + `multipart/form-data` part `file` |
 | `PUT` | `/api/horses/{id}/documents/{documentId}` | Authenticated (chủ ngựa khi sửa) | Thay thế tài liệu: query `docType` + `multipart/form-data` part `file` |
 | `DELETE` | `/api/horses/{id}/documents/{documentId}` | Authenticated (chủ ngựa khi sửa) | Xoá tài liệu (`204 No Content`) |
@@ -419,6 +419,13 @@ Huỷ token hiện tại.
 
 ---
 
+### Hồ sơ đầy đủ, lịch sử y tế và giấy tờ
+
+- `HorseResponse` trả thêm `trainingLocked`, `ownerName`, `stallCode`, `stableAreaName`, `sire` và `dam`. Mỗi mục bố/mẹ có ID, mã, tên, số đăng ký, giới tính, ngày sinh và cờ `external`. Các trường ID hiện có vẫn dùng được.
+- `GET /api/horses/{id}/medical-history?page=0&size=20` trả bệnh án theo ngựa, mới nhất trước. Thêm `weightsOnly=true` để lấy các lần có số cân. Quyền đọc gồm chủ sở hữu, quản lý và bác sĩ đối với ngựa đang hoạt động hoặc đã nộp hồ sơ.
+- `GET /api/horses/{id}/documents` áp dụng cùng quyền đọc với lịch sử y tế, trả giấy tờ hồ sơ ngựa và giấy tờ nhập chuồng mà người gọi được phép xem. Dùng cặp `source` và `id` làm khóa hiển thị. Với `source=ADMISSION`, gọi `fileUrl` kèm Bearer JWT và dùng `admissionId` để xác định phiếu gốc. API ghi giữ nguyên theo nguồn. Khi nộp phiếu nhập chuồng, giấy tờ đã tải ở một trong hai nguồn đều được chấp nhận.
+- `CLUB_MANAGER` có thể tạo bản nháp với `ownerId` là tài khoản chủ ngựa đang hoạt động, và sửa hồ sơ nháp hoặc bị từ chối chưa nhập chuồng. `PUT` giữ nguyên chủ sở hữu và từ chối yêu cầu chuyển chủ.
+
 ### Kiểm tra sức khỏe ngựa đang ở trang trại
 
 Bác sĩ thú y dùng `GET /api/horses?status=ACTIVE&page=0&size=20` để lấy danh sách ngựa đang ở trang trại, gồm cân nặng và tình trạng sức khỏe hiện tại.
@@ -482,11 +489,11 @@ Gửi `recovered: true` sau khi tái khám và xác nhận hết bệnh. Hệ th
 - **`POST /api/notifications/{id}/read`** (Authenticated): Đánh dấu thông báo đã đọc (`200 OK`).
 
 ### Giới hạn Upload (`/api/upload-limits`)
-- **`GET /api/upload-limits`** (Authenticated): Lấy cấu hình kích thước upload từ backend.
+- **`GET /api/upload-limits`** (Authenticated): Lấy cấu hình kích thước upload từ backend. Giá trị `-1` nghĩa là ứng dụng không đặt giới hạn cho trường tương ứng. Cloudinary có thể đặt giới hạn riêng.
   ```json
   {
-    "maxFileBytes": 52428800,
-    "maxRequestBytes": 53477376,
+    "maxFileBytes": -1,
+    "maxRequestBytes": -1,
     "photoTypes": ["image/jpeg", "image/png", "image/webp"]
   }
   ```

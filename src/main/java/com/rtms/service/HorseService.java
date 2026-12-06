@@ -6,6 +6,8 @@ import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.dto.response.HorseResponse;
+import com.rtms.dto.response.HorseMedicalHistoryResponse;
+import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.Horse;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.DocumentType;
@@ -18,7 +20,10 @@ import java.util.List;
 import java.util.Optional;
 
 public interface HorseService {
-    PageResponse<HorseResponse> list(AuthUser user, String search, LifeStatus status, HorseRegistrationStatus registrationStatus, int page, int size);
+    PageResponse<HorseResponse> list(AuthUser user, String search, LifeStatus status,
+                                     HorseRegistrationStatus registrationStatus, HealthStatus healthStatus, int page, int size);
+
+    PageResponse<HorseMedicalHistoryResponse> medicalHistory(Long id, AuthUser user, boolean weightsOnly, int page, int size);
 
     Horse getById(Long id);
 
