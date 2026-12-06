@@ -175,4 +175,3 @@ ALTER TABLE `notifications`
 
 ALTER TABLE `audit_logs`
   ADD CONSTRAINT `fk_audit_logs_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
-

@@ -1,7 +1,7 @@
 package com.rtms.entity;
 
-import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.Severity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -9,7 +9,10 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** Lần khám của ngựa (medical_records). Flow 01 dùng examType = ADMISSION (khám nhập chuồng). */
+/**
+ * Bệnh án / lần khám (medical_records).
+ * Flow 01 chỉ dùng cho lần khám nhập chuồng; BE2 mở rộng cho Flow 03 (sự cố, chấn thương, đơn thuốc).
+ */
 @Entity
 @Table(name = "medical_records")
 @Getter
@@ -18,6 +21,14 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class MedicalRecord {
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "exam_type", nullable = false)
+    @Builder.Default
+    private ExamType examType = ExamType.ADMISSION;
+
+    @Column(name = "approved_for_admission")
+    private Boolean approvedForAdmission;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -31,13 +42,8 @@ public class MedicalRecord {
     @JoinColumn(name = "vet_id", nullable = false)
     private User vet;
 
-    /** FK tới incidents (Flow 03, BE2). Khi có entity Incident thì đổi thành @ManyToOne Incident incident. */
     @Column(name = "incident_id")
     private Long incidentId;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "exam_type", nullable = false, length = 20)
-    private ExamType examType;
 
     @Column(name = "exam_date", nullable = false)
     private LocalDateTime examDate;
@@ -62,6 +68,10 @@ public class MedicalRecord {
     @Column(name = "health_status_after", length = 20)
     private HealthStatus healthStatusAfter;
 
-    @Column(name = "exam_fee", precision = 12, scale = 0)
+    /** Khám nhập chuồng: ngựa có đủ sức khoẻ để tập luyện không. */
+    @Column(name = "fit_for_training")
+    private Boolean fitForTraining;
+
+    @Column(name = "exam_fee", precision = 14, scale = 0)
     private BigDecimal examFee;
 }

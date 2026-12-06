@@ -4,10 +4,10 @@ import com.rtms.entity.enums.DepartureType;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.HorseBreed;
 import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.LifeStatus;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -24,11 +24,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Horse {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+public class Horse extends BaseEntity {
 
     /** HR-0001, HR-0002… (BR-06). */
     @Column(unique = true, length = 10)
@@ -37,8 +33,15 @@ public class Horse {
     @Column(nullable = false, length = 100)
     private String name;
 
-    @Column(name = "photo_url", nullable = false, length = 500)
+    @Column(name = "photo_url", length = 500)
     private String photoUrl;
+
+    @Column(length = 255)
+    private String photoPublicId;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean deleted = false;
 
     @Enumerated(EnumType.STRING)
     @Column(length = 50)
@@ -109,6 +112,24 @@ public class Horse {
     @Column(name = "life_status", nullable = false, length = 20)
     private LifeStatus lifeStatus;
 
+    /** Null ở dữ liệu cũ được coi là hồ sơ đã có trước luồng duyệt. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "registration_status", length = 20)
+    private HorseRegistrationStatus registrationStatus;
+
+    @Column(name = "registration_submitted_at")
+    private LocalDateTime registrationSubmittedAt;
+
+    @Column(name = "registration_review_reason", length = 500)
+    private String registrationReviewReason;
+
+    @Column(name = "registration_reviewed_at")
+    private LocalDateTime registrationReviewedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "registration_reviewed_by")
+    private User registrationReviewedBy;
+
     @Column(name = "admitted_at")
     private LocalDate admittedAt;
 
@@ -121,8 +142,4 @@ public class Horse {
 
     @Column(name = "departure_note", length = 500)
     private String departureNote;
-
-    @CreationTimestamp
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
 }

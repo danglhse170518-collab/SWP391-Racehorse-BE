@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
     Page<Notification> findByUser_IdOrderByIdDesc(Long userId, Pageable pageable);
+
+    long countByUser_IdAndReadFalse(Long userId);
 }
