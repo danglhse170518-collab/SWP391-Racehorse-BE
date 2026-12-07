@@ -2,7 +2,8 @@ package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.SaveHorseRequest;
-import com.rtms.dto.request.PapersCheckRequest;
+import com.rtms.dto.request.AdmitRequest;
+import com.rtms.dto.request.ScheduleArrivalRequest;
 import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.dto.response.HorseResponse;
@@ -35,9 +36,15 @@ public interface HorseService {
 
     HorseResponse submit(Long id, AuthUser user);
 
-    HorseResponse approve(Long id, Integer stallId, AuthUser user);
+    default HorseResponse approve(Long id, Integer stallId, AuthUser user) {
+        return approveWithStaff(id, new AdmitRequest(stallId), user);
+    }
 
-    HorseResponse referToVet(Long id, PapersCheckRequest papers, AuthUser user);
+    HorseResponse approveWithStaff(Long id, AdmitRequest request, AuthUser user);
+
+    HorseResponse cancel(Long id, String reason, AuthUser user);
+
+    HorseResponse referToVet(Long id, ScheduleArrivalRequest request, AuthUser user);
 
     Optional<AdmissionResponse> review(Long id, AuthUser user);
 

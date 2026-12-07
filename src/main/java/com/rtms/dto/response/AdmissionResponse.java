@@ -32,6 +32,7 @@ public record AdmissionResponse(
         String returnReason,
         LocalDate arrivalDate,
         boolean papersChecked,
+        ReservedStallInfo reservedStall,
         ExamInfo exam,
         LocalDateTime decidedAt,
         String decisionReason,
@@ -50,6 +51,8 @@ public record AdmissionResponse(
     }
 
     /** Thông tin hàng chờ ô chuồng (BR-56); chỉ có khi hồ sơ đang chờ. */
+    public record ReservedStallInfo(Integer id, String code) {}
+
     public record QueueInfo(Integer position, String reason, String reasonLabel, LocalDateTime queuedAt,
                             LocalDateTime confirmRequestedAt) {}
 
@@ -106,6 +109,7 @@ public record AdmissionResponse(
                         h.getPhotoUrl(), detail ? h.getDeclaredMedicalHistory() : null),
                 o == null ? null : new OwnerInfo(o.getId(), o.getFullName(), o.getEmail(), o.getPhone()),
                 a.getSubmittedAt(), a.getReturnReason(), a.getArrivalDate(), a.isPapersChecked(),
+                a.getReservedStall() == null ? null : new ReservedStallInfo(a.getReservedStall().getId(), a.getReservedStall().getCode()),
                 m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),
                         m.getDiagnosis(), m.getHealthStatusAfter(), m.getFitForTraining(), m.getExamFee(),
                         m.getApprovedForAdmission()),

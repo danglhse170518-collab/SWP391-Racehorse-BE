@@ -182,8 +182,8 @@ Backend gọi Upload API có chữ ký, không đưa API secret cho frontend.
 | DELETE | `/api/horses/{id}` | Chủ ngựa xóa mềm bản nháp/bị trả lại của mình; admin giữ quyền xóa có kiểm tra vòng đời |
 | POST | `/api/horses/{id}/submit` | Chủ ngựa gửi yêu cầu sau khi đã tải ảnh thành công |
 | GET | `/api/horses/available-stalls` | Admin xem ô chuồng trống để nhập chuồng |
-| POST | `/api/horses/{id}/refer-to-vet` | Manager xác nhận hồ sơ và chuyển thú y. Gửi `{"papersMatch":true}` |
-| POST | `/api/horses/{id}/approve` | Manager xếp chuồng sau khi thú y duyệt, JSON `{ "stallId": 1 }` |
+| POST | `/api/horses/{id}/refer-to-vet` | Gửi {arrivalDate, stallId?, skipReason?} để hẹn và giữ ô. Bỏ stallId để tự chọn ô hoặc vào hàng chờ khi hết chỗ. |
+| POST | `/api/horses/{id}/approve` | Gửi {stallId?, trainerId?, vetId?}. Mặc định dùng ô đã giữ và tự phân công. |
 | POST | `/api/horses/{id}/reject` | Admin trả lại hồ sơ, bắt buộc JSON `{ "reason": "Cần bổ sung thông tin" }` |
 | PUT | `/api/horses/{id}/photo` | multipart `file`; tải mới hoặc thay ảnh |
 | DELETE | `/api/horses/{id}/photo` | Xóa ảnh; trả 204 |
@@ -272,6 +272,13 @@ sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MA
 | Mọi người | GET / POST | `/api/notifications`, `/api/notifications/unread-count`, `/api/notifications/{id}/read` | Thông báo |
 
 Trạng thái hồ sơ: Nháp → Đã nộp → (Bị trả lại → Đã nộp) → Đã hẹn ngày đến → Đã nhận vào chuồng / Bị từ chối.
+
+**Trình tự nhập chuồng từ hồ sơ ngựa**
+
+1. Quản lý đặt hẹn bằng POST /api/horses/{id}/refer-to-vet. Kiểm tra kết quả qua GET /api/horses/{id}/review. Response có trạng thái SCHEDULED và reservedStall, hoặc WAITING_STALL và queue nếu hết ô tự chọn. Quản lý có thể hẹn lại cho hồ sơ đang chờ khi có ô.
+2. Khi ngựa đến, quản lý gọi POST /api/admissions/{admissionId}/papers-check và gửi papersMatch cùng scannedMicrochipId nếu có quét. Hồ sơ đã đối chiếu mới xuất hiện trong hàng khám của bác sĩ.
+3. Chủ ngựa có thể gọi POST /api/horses/{id}/cancel cho hồ sơ đã nộp hoặc POST /api/admissions/{admissionId}/cancel trước khi được nhận. Nếu đã giữ ô, ô được trả lại.
+4. Sau khi bác sĩ xác nhận đủ điều kiện, quản lý dùng POST /api/horses/{id}/approve để nhận ngựa và phân công. Ngựa chưa được gán HLV cần được phân công trước khi đăng ký giải đua.
 
 ## Dữ liệu mẫu
 

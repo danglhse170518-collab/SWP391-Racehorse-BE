@@ -4,6 +4,7 @@ import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.SaveHorseRequest;
 import com.rtms.dto.request.AdmissionExamRequest;
 import com.rtms.dto.request.PapersCheckRequest;
+import com.rtms.dto.request.ScheduleArrivalRequest;
 import com.rtms.entity.*;
 import com.rtms.entity.enums.*;
 import com.rtms.exception.ApiException;
@@ -131,8 +132,9 @@ class HorseRegistrationWorkflowTest {
     }
 
     private long examine(long id, boolean cleared) {
-        service.referToVet(id, new PapersCheckRequest(null, true), manager());
+        service.referToVet(id, new ScheduleArrivalRequest(java.time.LocalDate.now()), manager());
         var admission = admissions.findFirstByHorse_IdOrderByIdDesc(id).orElseThrow();
+        admissionService.checkPapers(manager(), admission.getId(), new PapersCheckRequest(null, true));
         admissionService.recordExam(principal(users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow()),
                 admission.getId(), new AdmissionExamRequest(null, "Exam", HealthStatus.ELIGIBLE, true, null, null, cleared));
         return id;
@@ -148,7 +150,7 @@ class HorseRegistrationWorkflowTest {
         assertThatThrownBy(() -> service.approve(id, stall.getId(), manager())).isInstanceOf(ApiException.class);
         assertThat(horses.findById(id).orElseThrow().getRegistrationStatus()).isEqualTo(HorseRegistrationStatus.SUBMITTED);
         assertThat(horses.findById(id).orElseThrow().getStall()).isNull();
-        stall.setStatus(StallStatus.AVAILABLE);
+        stall.setStatus(StallStatus.RESERVED);
         var approved = service.approve(id, stall.getId(), manager());
         assertThat(approved.registrationStatus()).isEqualTo(HorseRegistrationStatus.APPROVED);
         assertThat(approved.lifeStatus()).isEqualTo(LifeStatus.ACTIVE);

@@ -11,6 +11,7 @@ import com.rtms.repository.HorseRepository;
 import com.rtms.repository.StallRepository;
 import com.rtms.repository.StallAssignmentRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,7 +57,10 @@ public class StallService {
     /** Giữ chỗ ô trống đầu tiên hệ thống gợi ý. */
     @Transactional
     public java.util.Optional<Stall> reserveFirstAvailable() {
-        return stallRepository.findAvailableForAdmission().stream().findFirst().map(s -> reserve(s.getId()));
+        return stallRepository.lockAvailableForAdmission(PageRequest.of(0, 1)).stream().findFirst().map(stall -> {
+            stall.setStatus(StallStatus.RESERVED);
+            return stall;
+        });
     }
 
     /** Ô đã giữ cho hồ sơ: khoá lại và kiểm tra vẫn chưa có ngựa khác. */

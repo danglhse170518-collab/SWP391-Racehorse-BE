@@ -99,8 +99,11 @@ class AdmissionQueueTest {
     void noFreeStallMeansTheDossierMustWait() {
         stallRepo.findAvailableForAdmission().forEach(s -> s.setStatus(StallStatus.MAINTENANCE));
         HorseAdmission a = dossier("HQ011", AdmissionStatus.SUBMITTED);
-        assertThatThrownBy(() -> service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, null))
-                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        var result = service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, null);
+        assertThat(result.status()).isEqualTo(AdmissionStatus.WAITING_STALL);
+        assertThat(result.queue().reason()).isEqualTo("NO_STALL");
+        assertThat(result.arrivalDate()).isNull();
+        assertThat(result.reservedStall()).isNull();
     }
 
     @Test

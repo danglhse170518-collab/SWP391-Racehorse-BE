@@ -2,6 +2,7 @@ package com.rtms.dto.request;
 
 import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 
 import java.time.LocalDate;
 
@@ -15,7 +16,7 @@ public record ScheduleArrivalRequest(
         String skipReason,
 
         /** Ô chuồng giữ chỗ; để trống = ô trống đầu tiên hệ thống gợi ý (BR-54). */
-        Integer stallId
+        @Positive Integer stallId
 ) {
     public ScheduleArrivalRequest(LocalDate arrivalDate) {
         this(arrivalDate, null, null);

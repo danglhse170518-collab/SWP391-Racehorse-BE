@@ -2,6 +2,7 @@ package com.rtms.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rtms.config.security.JwtService;
+import com.rtms.entity.HorseAdmission;
 import com.rtms.entity.StableArea;
 import com.rtms.entity.Stall;
 import com.rtms.entity.enums.AdmissionStatus;
@@ -70,12 +71,26 @@ class OwnerAdmissionJourneyTest {
                 .andExpect(jsonPath("$.registrationStatus").value("DRAFT"))
                 .andReturn().getResponse().getContentAsString();
         long horseId = json.readTree(creation).path("id").asLong();
+        var draft = admissions.saveAndFlush(HorseAdmission.builder().horse(horses.getReferenceById(horseId))
+                .status(AdmissionStatus.DRAFT).build());
+        mvc.perform(get("/api/horses/" + horseId + "/review").header("Authorization", ownerHeader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(draft.getId()))
+                .andExpect(jsonPath("$.status").value("DRAFT"));
         when(cloudinary.upload(any(), eq(true))).thenReturn(new CloudinaryService.Asset(
                 "https://res.cloudinary.com/test/journey.png", "journey-photo", "image"));
         mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/horses/" + horseId + "/photo")
                         .file(new MockMultipartFile("file", "horse.png", "image/png", new byte[]{1}))
                         .header("Authorization", ownerHeader))
                 .andExpect(status().isOk());
+        mvc.perform(post("/api/horses/" + horseId + "/submit").header("Authorization", ownerHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrationStatus").value("SUBMITTED"));
+
+        long firstAdmissionId = admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId();
+        assertThat(firstAdmissionId).isEqualTo(draft.getId());
+        mvc.perform(post("/api/horses/" + horseId + "/cancel").header("Authorization", ownerHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lifeStatus").value("NOT_ADMITTED"));
+        assertThat(admissions.findById(firstAdmissionId).orElseThrow().getStatus()).isEqualTo(AdmissionStatus.CANCELLED);
         mvc.perform(post("/api/horses/" + horseId + "/submit").header("Authorization", ownerHeader))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.registrationStatus").value("SUBMITTED"));
 
@@ -93,9 +108,13 @@ class OwnerAdmissionJourneyTest {
                         .contentType("application/json").content("{\"stallId\":" + stall.getId() + "}"))
                 .andExpect(status().isConflict());
         mvc.perform(post("/api/horses/" + horseId + "/refer-to-vet").header("Authorization", managerHeader)
-                        .contentType("application/json").content("{\"papersMatch\":true}"))
+                        .contentType("application/json").content("{\"arrivalDate\":\"" + java.time.LocalDate.now().plusDays(1) + "\",\"stallId\":" + stall.getId() + "}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.lifeStatus").value("PENDING_ADMISSION"));
         long admissionId = admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId();
+        mvc.perform(get("/api/horses/" + horseId + "/review").header("Authorization", managerHeader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.papersChecked").value(false))
+                .andExpect(jsonPath("$.reservedStall.id").value(stall.getId()));
         var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
         String vetHeader = "Bearer " + jwt.issue(vet).value();
         String exam = """
@@ -103,6 +122,20 @@ class OwnerAdmissionJourneyTest {
                 """;
         mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", managerHeader)
                         .contentType("application/json").content(exam)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
+                        .contentType("application/json").content(exam)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/admissions/" + admissionId + "/papers-check").header("Authorization", managerHeader)
+                        .contentType("application/json").content("{\"papersMatch\":true}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/admissions/" + admissionId + "/reschedule").header("Authorization", managerHeader)
+                        .contentType("application/json")
+                        .content("{\"arrivalDate\":\"" + java.time.LocalDate.now() + "\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
+                        .contentType("application/json").content(exam)).andExpect(status().isConflict());
+        mvc.perform(post("/api/admissions/" + admissionId + "/papers-check").header("Authorization", managerHeader)
+                        .contentType("application/json").content("{\"papersMatch\":true}"))
+                .andExpect(status().isOk());
         mvc.perform(get("/api/admissions/exam-queue").header("Authorization", vetHeader))
                 .andExpect(jsonPath("$.items[?(@.id == " + admissionId + ")]").isNotEmpty());
         mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
@@ -113,14 +146,18 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(post("/api/horses/" + horseId + "/approve").header("Authorization", vetHeader)
                         .contentType("application/json").content("{\"stallId\":" + stall.getId() + "}"))
                 .andExpect(status().isForbidden());
+        var trainer = users.findByEmailIgnoreCase("trainer@rtms.local").orElseThrow();
         mvc.perform(post("/api/horses/" + horseId + "/approve").header("Authorization", managerHeader)
-                        .contentType("application/json").content("{\"stallId\":" + stall.getId() + "}"))
+                        .contentType("application/json")
+                        .content("{\"trainerId\":" + trainer.getId() + ",\"vetId\":" + vet.getId() + "}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.registrationStatus").value("APPROVED"))
                 .andExpect(jsonPath("$.lifeStatus").value("ACTIVE"))
                 .andExpect(jsonPath("$.stallId").value(stall.getId()));
 
         assertThat(horses.findById(horseId).orElseThrow().getStall().getId()).isEqualTo(stall.getId());
+        assertThat(horses.findById(horseId).orElseThrow().getTrainer().getId()).isEqualTo(trainer.getId());
+        assertThat(horses.findById(horseId).orElseThrow().getVet().getId()).isEqualTo(vet.getId());
         assertThat(stalls.findById(stall.getId()).orElseThrow().getStatus()).isEqualTo(StallStatus.OCCUPIED);
         assertThat(admissions.findAll()).anySatisfy(admission -> {
             assertThat(admission.getHorse().getId()).isEqualTo(horseId);
