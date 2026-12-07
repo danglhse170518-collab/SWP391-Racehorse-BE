@@ -72,8 +72,8 @@ Lưu ý: `medical_records.incident_id` tạm là cột `Long`, BE2 đổi thành
 
 File dùng chung đã sửa (cộng thêm, không đổi hành vi cũ): `NotificationRepository.existsByUser_IdAndTitleAndCreatedAtAfter` (BE1),
 `V1__create_tables.sql` thêm 4 cột nullable (`training_plans.closed_at`, `training_plans.created_at`, `training_sessions.completed_at`,
-`training_sessions.cancel_reason`). Bản deploy cũ nhận cột mới qua `ddl-auto=update`; chạy thêm `V4__training_flow02.sql`
-(chỉ thêm setting `plan.low_rating_avg`, an toàn khi chạy lại) bằng `load-tidb.ps1 -Files V4__training_flow02.sql`.
+`training_sessions.cancel_reason`). Bản deploy cũ nhận cột mới qua `ddl-auto=update`; chạy thêm `V6__training_flow02.sql`
+(chỉ thêm setting `plan.low_rating_avg`, an toàn khi chạy lại) bằng `load-tidb.ps1 -Files V6__training_flow02.sql`.
 Sơ đồ ERD `.drawio` cần cập nhật 4 cột trên.
 
 ## 3. Luật giữa các tầng

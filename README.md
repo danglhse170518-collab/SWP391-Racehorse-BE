@@ -125,7 +125,7 @@ Vừa/Nặng tương lai của ngựa bị khoá. Điểm trung bình 3 buổi g
 
 Các ngưỡng đọc từ `system_settings` (có mặc định nếu thiếu): `alert.max_heart_rate_bpm`, `alert.max_temperature_c`,
 `plan.missing_alert_days`, `plan.renew_reminder_days`, `session.missed_alert_count`, `load.max_weekly_increase_pct`,
-`training.min_age_heavy_years`, `plan.low_rating_avg` (mới, mặc định 2,5; thêm bằng `V4__training_flow02.sql`).
+`training.min_age_heavy_years`, `plan.low_rating_avg` (mới, mặc định 2,5; thêm bằng `V6__training_flow02.sql`).
 Giáo án mẫu được nạp tự động khi khởi động (`TrainingTemplateSeeder`).
 Flow 03 gọi `TrainingSessionService.cancelDemandingSessions(horseId, reason)` ngay khi đặt khoá huấn luyện.
 
@@ -144,7 +144,7 @@ Flow 03 gọi `TrainingSessionService.cancelDemandingSessions(horseId, reason)` 
 Đang chạy: https://swp391-racehorse-be.onrender.com/swagger-ui/index.html
 
 1. **Database (TiDB Cloud Starter, miễn phí, tương thích MySQL):** tạo instance ở AWS Singapore, mở *Connect* để lấy Host / User và bấm *Generate Password*.
-   Nạp V1 → V2 → V3 vào database `rtms` (database đã có từ trước thì chạy thêm V4: `-Files V4__training_flow02.sql`, chạy lại nhiều lần vẫn an toàn) (script hỏi mật khẩu trong terminal, không lưu lại):
+   Nạp V1 → V2 → V3 vào database `rtms` (database đã có từ trước thì chạy thêm các migration mới theo thứ tự (V4, V5, V6): `-Files V4__extend_horse_registration.sql,V5__horse_admission_compatibility.sql,V6__training_flow02.sql`, chạy lại nhiều lần vẫn an toàn) (script hỏi mật khẩu trong terminal, không lưu lại):
    ```powershell
    powershell -ExecutionPolicy Bypass -File databasemysqlload-tidb.ps1 -DbHost <host> -User <prefix>.root
    ```
