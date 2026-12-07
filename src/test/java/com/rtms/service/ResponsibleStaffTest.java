@@ -89,6 +89,26 @@ class ResponsibleStaffTest extends TrainingTestBase {
     }
 
     @Test
+    void trainersAtTheLimitAreSkippedAndWhenAllAreFullTheHorseMustWait() {
+        for (int i = 0; i < 20; i++) plan(horse, TrainingPhase.BASE, LocalDate.now(), LocalDate.now().plusDays(10));
+        Horse h = unassigned("HRS004");
+        responsibleStaff.assignOnAdmission(h, null, null, manager);
+        assertThat(h.getTrainer()).isEqualTo(otherTrainer);
+        var full = responsibleStaff.workload().trainers().stream().filter(s -> s.id().equals(trainer.getId())).findFirst().orElseThrow();
+        assertThat(full.full()).isTrue();
+        assertThat(full.limit()).isEqualTo(20);
+
+        var warnings = responsibleStaff.assignOnAdmission(unassigned("HRS005"), trainer.getId(), null, manager);
+        assertThat(warnings).anyMatch(w -> w.contains("đã đạt giới hạn 20"));
+
+        Horse other = horse("HRS006", "Ngựa HRS006", 4, HealthStatus.ELIGIBLE);
+        other.setTrainer(otherTrainer);
+        for (int i = 0; i < 20; i++) plan(other, TrainingPhase.BASE, LocalDate.now(), LocalDate.now().plusDays(10));
+        assertThatThrownBy(() -> responsibleStaff.assignOnAdmission(unassigned("HRS007"), null, null, manager))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
     void deactivatingTrainerHandsOverHorsesAndRunningPlans() {
         TrainingPlan plan = plan(horse, TrainingPhase.BASE, LocalDate.now(), LocalDate.now().plusDays(20));
 

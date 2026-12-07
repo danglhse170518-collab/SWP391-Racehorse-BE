@@ -60,7 +60,7 @@ và chủ ngựa chưa xác minh email không đăng nhập được; khi `mustC
 | GET | `/api/staff-accounts/{id}/handover` | Xem trước việc cần bàn giao (ô chuồng, việc chăm sóc, ngựa, giáo án đang chạy), lý do chặn, người nhận hợp lệ |
 | POST | `/api/staff-accounts/{id}/deactivate` | `{ handoverToUserId }` → vô hiệu hoá và bàn giao |
 | POST | `/api/staff-accounts/{id}/reactivate` | Kích hoạt lại |
-| GET | `/api/staff-accounts/workload` | Số ngựa đang phụ trách của từng HLV, bác sĩ (ít nhất trước = gợi ý khi nhận ngựa) |
+| GET | `/api/staff-accounts/workload` | Tải việc của từng HLV, bác sĩ, Groom so với giới hạn 20 / 40 / 8 (`limit`, `full`); ít ngựa nhất trước = gợi ý khi nhận ngựa |
 
 Luật: mật khẩu tạm 12 ký tự chỉ trả về một lần (gửi email sẽ thêm sau), người dùng phải đổi ở lần đăng nhập đầu;
 không tạo tài khoản chủ ngựa ở đây, tài khoản chủ ngựa chỉ xem, vô hiệu hoá, kích hoạt lại; không xoá cứng;
@@ -251,11 +251,17 @@ sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MA
 | Chủ ngựa | PUT | `/api/admissions/{id}` | Sửa khi Nháp / Bị trả lại |
 | Chủ ngựa | POST / DELETE | `/api/admissions/{id}/documents[/{docId}]` | Tải lên / xoá giấy tờ (PDF, JPG, PNG ≤ 10 MB), lưu trên Cloudinary |
 | Chủ ngựa | POST | `/api/admissions/{id}/submit` | Nộp hồ sơ |
-| Chủ ngựa | GET | `/api/admissions/my` | Hồ sơ của tôi |
+| Chủ ngựa | GET | `/api/admissions/my` | Hồ sơ của tôi (hồ sơ đang chờ có `queue.position`, lý do chờ) |
+| Chủ ngựa | POST | `/api/admissions/{id}/cancel` | Huỷ hồ sơ trước khi ngựa được nhận (lý do tuỳ chọn) |
+| Chủ ngựa | POST | `/api/admissions/{id}/stay-in-queue` | Xác nhận tiếp tục chờ khi được hỏi sau 60 ngày |
 | Chung | GET | `/api/admissions/{id}`, `/api/admissions/{id}/documents/{docId}/file` | Chi tiết, xem file |
 | Quản lý | GET | `/api/admissions?status=SUBMITTED&status=SCHEDULED` | Hàng chờ duyệt |
 | Quản lý | POST | `/api/admissions/{id}/return` | Trả lại kèm lý do |
-| Quản lý | POST | `/api/admissions/{id}/schedule` | Hẹn ngày ngựa đến |
+| Quản lý | POST | `/api/admissions/{id}/wait` | `{ queueReason: NO_STALL | NO_STAFF }` nhận hồ sơ nhưng đưa vào hàng chờ (BR-56) |
+| Quản lý | GET | `/api/admissions/waiting` | Hàng chờ theo thứ tự vào hàng |
+| Quản lý | POST | `/api/admissions/{id}/schedule` | `{ arrivalDate, skipReason? }` hẹn ngày đến; còn hồ sơ chờ trước thì bắt buộc `skipReason` (lưu audit log) |
+| Quản lý | POST | `/api/admissions/{id}/reschedule` | Ngựa không đến đúng hẹn: hẹn ngày khác |
+| Quản lý | POST | `/api/admissions/{id}/cancel` | `{ reason }` huỷ hồ sơ (ngựa không đến), bắt buộc lý do |
 | Quản lý | POST | `/api/admissions/{id}/papers-check` | Đối chiếu giấy tờ gốc. Mã quét microchip là tùy chọn |
 | Quản lý | POST | `/api/admissions/{id}/admit` | `{ stallId, trainerId?, vetId? }` nhận ngựa, xếp ô chuồng, gán HLV và bác sĩ phụ trách (để trống = người đang phụ trách ít ngựa nhất, BR-57) |
 | Quản lý | PUT | `/api/horses/{id}/responsible-staff` | `{ trainerId?, vetId? }` đổi HLV / bác sĩ phụ trách; giáo án đang chạy đi theo HLV mới |

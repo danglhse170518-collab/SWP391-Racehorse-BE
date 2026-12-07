@@ -29,6 +29,18 @@ public interface HorseAdmissionRepository extends JpaRepository<HorseAdmission, 
 
     boolean existsByHorse_Owner_Id(Long ownerId);
 
+    /** Hàng chờ ô chuồng theo thứ tự vào hàng (BR-56). */
+    @EntityGraph(attributePaths = {"horse", "horse.owner"})
+    List<HorseAdmission> findByStatusOrderByQueuedAtAscIdAsc(AdmissionStatus status);
+
+    long countByStatus(AdmissionStatus status);
+
+    /** Số hồ sơ đứng trước trong hàng chờ. */
+    @Query("""
+            select count(a) from HorseAdmission a where a.status = com.rtms.entity.enums.AdmissionStatus.WAITING_STALL
+              and a.id <> :id and (a.queuedAt < :queuedAt or (a.queuedAt = :queuedAt and a.id < :id))""")
+    long countWaitingAhead(@Param("id") Long id, @Param("queuedAt") java.time.LocalDateTime queuedAt);
+
     Optional<HorseAdmission> findFirstByHorse_IdOrderByIdDesc(Long horseId);
 
     @EntityGraph(attributePaths = "documents")

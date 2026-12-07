@@ -78,6 +78,14 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
 
+    /** BR-56: lúc hỏi chủ ngựa có tiếp tục chờ không (sau 60 ngày trong hàng chờ); null khi chưa hỏi hoặc đã trả lời. */
+    @Column(name = "queue_check_sent_at")
+    private LocalDateTime queueCheckSentAt;
+
+    /** Lần gần nhất chủ ngựa xác nhận tiếp tục chờ. */
+    @Column(name = "queue_confirmed_at")
+    private LocalDateTime queueConfirmedAt;
+
     @OneToMany(mappedBy = "admission", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id")
     @Builder.Default

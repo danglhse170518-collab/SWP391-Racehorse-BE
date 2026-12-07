@@ -141,7 +141,45 @@ public class AdmissionController {
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public AdmissionResponse schedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                       @Valid @RequestBody ScheduleArrivalRequest request) {
-        return admissionService.scheduleArrival(me, id, request.arrivalDate());
+        return admissionService.scheduleArrival(me, id, request.arrivalDate(), request.skipReason());
+    }
+
+    @Operation(summary = "[Quản lý] Ngựa không đến đúng hẹn: hẹn ngày khác")
+    @PostMapping("/{id}/reschedule")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse reschedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                        @Valid @RequestBody ScheduleArrivalRequest request) {
+        return admissionService.reschedule(me, id, request.arrivalDate());
+    }
+
+    @Operation(summary = "[Quản lý] Nhận hồ sơ nhưng chưa có ô chuồng / thiếu nhân sự: đưa vào hàng chờ (BR-56)")
+    @PostMapping("/{id}/wait")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse waitInQueue(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                         @Valid @RequestBody com.rtms.dto.request.WaitQueueRequest request) {
+        return admissionService.waitInQueue(me, id, request.queueReason());
+    }
+
+    @Operation(summary = "[Quản lý] Hàng chờ ô chuồng theo thứ tự vào hàng")
+    @GetMapping("/waiting")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public List<AdmissionResponse> waiting() {
+        return admissionService.waitingQueue();
+    }
+
+    @Operation(summary = "[Chủ ngựa / Quản lý] Huỷ hồ sơ trước khi ngựa được nhận (quản lý bắt buộc nhập lý do)")
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('HORSE_OWNER','CLUB_MANAGER')")
+    public AdmissionResponse cancel(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                    @Valid @RequestBody(required = false) com.rtms.dto.request.CancelAdmissionRequest request) {
+        return admissionService.cancel(me, id, request == null ? null : request.reason());
+    }
+
+    @Operation(summary = "[Chủ ngựa] Xác nhận tiếp tục chờ ô chuồng khi được hỏi sau 60 ngày")
+    @PostMapping("/{id}/stay-in-queue")
+    @PreAuthorize("hasRole('HORSE_OWNER')")
+    public AdmissionResponse stayInQueue(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        return admissionService.stayInQueue(me, id);
     }
 
     @Operation(summary = "[Quản lý] Xác nhận đối chiếu giấy tờ gốc (mã microchip quét được là tùy chọn)")

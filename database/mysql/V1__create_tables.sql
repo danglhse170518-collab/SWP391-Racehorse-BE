@@ -140,6 +140,8 @@ CREATE TABLE `horse_admissions` (
   `decided_at` DATETIME(3) NULL,
   `decision_reason` VARCHAR(500) NULL,
   `cancelled_at` DATETIME(3) NULL,
+  `queue_check_sent_at` DATETIME(3) NULL,
+  `queue_confirmed_at` DATETIME(3) NULL,
   CONSTRAINT `pk_horse_admissions` PRIMARY KEY (`id`),
   CONSTRAINT `ck_horse_admissions_1` CHECK (status IN ('DRAFT','SUBMITTED','RETURNED','WAITING_STALL','SCHEDULED','ADMITTED','REJECTED','CANCELLED')),
   CONSTRAINT `ck_horse_admissions_2` CHECK (queue_reason IS NULL OR queue_reason IN ('NO_STALL','NO_STAFF'))

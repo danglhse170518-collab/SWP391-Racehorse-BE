@@ -37,8 +37,22 @@ public record AdmissionResponse(
         String decisionReason,
         List<DocumentInfo> documents,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        QueueInfo queue,
+        List<String> warnings
 ) {
+
+    /** Thông tin hàng chờ ô chuồng (BR-56); chỉ có khi hồ sơ đang chờ. */
+    public record QueueInfo(Integer position, String reason, String reasonLabel, LocalDateTime queuedAt,
+                            LocalDateTime confirmRequestedAt) {}
+
+    public static AdmissionResponse from(HorseAdmission a, Integer queuePosition, List<String> warnings) {
+        return build(a, true, queuePosition, warnings);
+    }
+
+    public static AdmissionResponse summary(HorseAdmission a, Integer queuePosition) {
+        return build(a, false, queuePosition, null);
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record HorseInfo(Long id, String code, String name, LocalDate birthDate, HorseSex sex, String color,
@@ -58,14 +72,14 @@ public record AdmissionResponse(
                                LocalDateTime uploadedAt) {}
 
     public static AdmissionResponse from(HorseAdmission a) {
-        return build(a, true);
+        return build(a, true, null, null);
     }
 
     public static AdmissionResponse summary(HorseAdmission a) {
-        return build(a, false);
+        return build(a, false, null, null);
     }
 
-    private static AdmissionResponse build(HorseAdmission a, boolean detail) {
+    private static AdmissionResponse build(HorseAdmission a, boolean detail, Integer queuePosition, List<String> warnings) {
         Horse h = a.getHorse();
         User o = h.getOwner();
         MedicalRecord m = detail ? a.getExamRecord() : null;
@@ -82,7 +96,12 @@ public record AdmissionResponse(
                         m.getApprovedForAdmission()),
                 a.getDecidedAt(), a.getDecisionReason(),
                 detail ? a.getDocuments().stream().map(AdmissionResponse::document).toList() : null,
-                a.getCreatedAt(), a.getUpdatedAt());
+                a.getCreatedAt(), a.getUpdatedAt(),
+                a.getStatus() != AdmissionStatus.WAITING_STALL ? null : new QueueInfo(queuePosition,
+                        a.getQueueReason() == null ? null : a.getQueueReason().name(),
+                        a.getQueueReason() == null ? null : a.getQueueReason().label(),
+                        a.getQueuedAt(), a.getQueueCheckSentAt()),
+                warnings == null || warnings.isEmpty() ? null : warnings);
     }
 
     private static ParentInfo parent(Horse p) {
