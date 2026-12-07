@@ -303,6 +303,7 @@ Huỷ token hiện tại.
   "submittedAt": "2026-12-03T10:00:00",
   "returnReason": null,
   "arrivalDate": "2026-12-10",
+  "reservedStall": { "id": 3, "code": "A-03" },
   "papersChecked": false,
   "exam": {
     "id": 1,
@@ -344,10 +345,11 @@ Huỷ token hiện tại.
 | `POST` | `/api/horses` | `HORSE_OWNER` hoặc `CLUB_MANAGER` | Tạo hồ sơ ngựa nháp (`201 Created`, body `SaveHorseRequest`) |
 | `PUT` | `/api/horses/{id}` | `HORSE_OWNER` hoặc `CLUB_MANAGER` | Cập nhật ngựa khi `DRAFT` hoặc `REJECTED` (body `SaveHorseRequest`) |
 | `POST` | `/api/horses/{id}/submit` | `HORSE_OWNER` | Gửi yêu cầu duyệt (bắt buộc đã upload ảnh ngựa) |
-| `POST` | `/api/horses/{id}/refer-to-vet` | `CLUB_MANAGER` | Duyệt hồ sơ và chuyển thú y. Gửi `{"papersMatch":true}` |
-| `GET` | `/api/horses/{id}/review` | Chủ ngựa, quản lý | Hồ sơ khám đang xử lý (HTTP 204 nếu chưa chuyển thú y) |
+| `POST` | `/api/horses/{id}/refer-to-vet` | `CLUB_MANAGER` | Gửi {arrivalDate, stallId?, skipReason?} để hẹn và giữ ô. Bỏ stallId để tự chọn ô hoặc vào hàng chờ khi hết chỗ. |
+| `POST` | `/api/horses/{id}/cancel` | `HORSE_OWNER` | Hủy hồ sơ đã nộp của mình, giải phóng ô đã giữ. Body tùy chọn `{"reason":"..."}`. |
+| `GET` | `/api/horses/{id}/review` | Chủ ngựa, quản lý | Hồ sơ nhập chuồng gần nhất theo quyền. Chủ ngựa xem được bản nháp của mình. Quản lý xem hồ sơ đã nộp. HTTP 204 nếu chưa có hồ sơ có thể xem |
 | `POST` | `/api/admissions/{id}/exam-decision` | `VETERINARIAN` | Kết luận cho phiếu đã khám còn chờ duyệt. Gửi `{"approvedForAdmission":true}` hoặc `false`, dùng ID hồ sơ nhập chuồng |
-| `POST` | `/api/horses/{id}/approve` | `CLUB_MANAGER` | Sau khi thú y xác nhận đủ điều kiện, chọn chuồng bằng `{ "stallId": 1 }` |
+| `POST` | `/api/horses/{id}/approve` | `CLUB_MANAGER` | Gửi {stallId?, trainerId?, vetId?}. Mặc định dùng ô đã giữ và tự phân công. |
 | `POST` | `/api/horses/{id}/reject` | `CLUB_MANAGER` | Từ chối yêu cầu: `{ "reason": "..." }` |
 | `DELETE` | `/api/horses/{id}` | `CLUB_MANAGER \| HORSE_OWNER` | Xoá mềm ngựa (`204 No Content`) |
 | `PUT` | `/api/horses/{id}/photo` | Authenticated (chủ ngựa khi sửa) | Upload / cập nhật ảnh ngựa (`multipart/form-data`, part `file`) |
@@ -454,6 +456,13 @@ Chỉ bác sĩ thú y được gọi các API dưới đây. Kết quả khám �
 | `POST` | `/api/horses/{id}/treatment-exams` | Ghi chẩn đoán `diagnosis` và `recovered` (bắt buộc). Có thể gửi `prescription`, `treatmentPlan`, `weightKg` |
 
 Gửi `recovered: true` sau khi tái khám và xác nhận hết bệnh. Hệ thống lưu bệnh án `FOLLOW_UP`, đổi trạng thái ngựa sang `ELIGIBLE` và đóng theo dõi trong cùng giao dịch. Khám định kỳ trả `409` nếu chọn `ELIGIBLE` khi ngựa còn cần xác nhận hết bệnh qua phiếu tái khám.
+
+**Trình tự nhập chuồng từ hồ sơ ngựa**
+
+1. Quản lý đặt hẹn bằng POST /api/horses/{id}/refer-to-vet. Kiểm tra kết quả qua GET /api/horses/{id}/review. Response có trạng thái SCHEDULED và reservedStall, hoặc WAITING_STALL và queue nếu hết ô tự chọn. Quản lý có thể hẹn lại cho hồ sơ đang chờ khi có ô.
+2. Khi ngựa đến, quản lý gọi POST /api/admissions/{admissionId}/papers-check và gửi papersMatch cùng scannedMicrochipId nếu có quét. Hồ sơ đã đối chiếu mới xuất hiện trong hàng khám của bác sĩ.
+3. Chủ ngựa có thể gọi POST /api/horses/{id}/cancel cho hồ sơ đã nộp hoặc POST /api/admissions/{admissionId}/cancel trước khi được nhận. Nếu đã giữ ô, ô được trả lại.
+4. Sau khi bác sĩ xác nhận đủ điều kiện, quản lý dùng POST /api/horses/{id}/approve để nhận ngựa và phân công. Ngựa chưa được gán HLV cần được phân công trước khi đăng ký giải đua.
 
 ## 6. Chuồng, Thông báo & Cấu hình Upload
 

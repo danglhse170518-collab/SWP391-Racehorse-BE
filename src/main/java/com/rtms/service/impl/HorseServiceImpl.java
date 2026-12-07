@@ -1,7 +1,8 @@
 package com.rtms.service.impl;
 
 import com.rtms.config.security.AuthUser;
-import com.rtms.dto.request.PapersCheckRequest;
+import com.rtms.dto.request.AdmitRequest;
+import com.rtms.dto.request.ScheduleArrivalRequest;
 import com.rtms.dto.request.SaveHorseRequest;
 import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
@@ -38,7 +39,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -236,6 +236,7 @@ public class HorseServiceImpl implements HorseService {
 
     @Override
     public HorseResponse submit(Long id, AuthUser user) {
+        horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         Horse h = accessible(id, user, true);
         if (h.getPhotoUrl() == null || h.getPhotoUrl().isBlank()) {
             throw ApiException.badRequest("Vui lòng tải ảnh ngựa trước khi gửi yêu cầu duyệt.");
@@ -249,8 +250,24 @@ public class HorseServiceImpl implements HorseService {
         h.setRegistrationReviewedBy(null);
         h.setRegistrationReviewedAt(null);
         h.setLifeStatus(LifeStatus.PENDING_ADMISSION);
+        submittedAdmission(h);
         horses.flush();
         return HorseResponse.from(h);
+    }
+
+    @Override
+    public HorseResponse cancel(Long id, String reason, AuthUser user) {
+        if (user.role() != RoleCode.HORSE_OWNER) {
+            throw ApiException.forbidden("Chỉ chủ ngựa được hủy hồ sơ qua chức năng này.");
+        }
+        horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        Horse horse = accessible(id, user, false);
+        if (registrationStatus(horse) != HorseRegistrationStatus.SUBMITTED) {
+            throw ApiException.conflict("Chỉ được hủy hồ sơ ngựa đang chờ xử lý.");
+        }
+        HorseAdmission admission = submittedAdmission(horse);
+        admissionService.cancel(user, admission.getId(), reason);
+        return HorseResponse.from(horse);
     }
 
     private User reviewer(AuthUser user) {
@@ -283,13 +300,14 @@ public class HorseServiceImpl implements HorseService {
     @Transactional(readOnly = true)
     public Optional<AdmissionResponse> review(Long id, AuthUser user) {
         accessible(id, user, false);
-        return admissions.findFirstByHorse_IdOrderByIdDesc(id)
-                .filter(a -> a.getStatus() == AdmissionStatus.SCHEDULED)
-                .map(AdmissionResponse::from);
+        var latest = user.role() == RoleCode.HORSE_OWNER
+                ? admissions.findFirstByHorse_IdOrderByIdDesc(id)
+                : admissions.findFirstByHorse_IdAndStatusNotOrderByIdDesc(id, AdmissionStatus.DRAFT);
+        return latest.map(a -> admissionService.get(user, a.getId()));
     }
 
     @Override
-    public HorseResponse referToVet(Long id, PapersCheckRequest papers, AuthUser user) {
+    public HorseResponse referToVet(Long id, ScheduleArrivalRequest request, AuthUser user) {
         reviewer(user);
         Horse horse = submittedForReview(id);
         if (horse.getStall() != null || horse.getLifeStatus() == LifeStatus.ACTIVE) {
@@ -299,27 +317,32 @@ public class HorseServiceImpl implements HorseService {
                 || horse.getOwner() == null || !horse.getOwner().isActive()) {
             throw ApiException.conflict("Hồ sơ phải có ảnh và chủ ngựa đang hoạt động để được duyệt.");
         }
-        HorseAdmission admission = admissions.findTopByHorse_IdOrderByIdDesc(id)
-                .filter(a -> a.getStatus() != AdmissionStatus.REJECTED)
+        HorseAdmission admission = submittedAdmission(horse);
+        admissionService.scheduleArrival(user, admission.getId(), request.arrivalDate(),
+                request.skipReason(), request.stallId());
+        return HorseResponse.from(horse);
+    }
+
+    private HorseAdmission submittedAdmission(Horse horse) {
+        HorseAdmission admission = admissions.findTopByHorse_IdOrderByIdDesc(horse.getId())
+                .filter(a -> a.getStatus() != AdmissionStatus.REJECTED && a.getStatus() != AdmissionStatus.CANCELLED)
                 .orElseGet(() -> admissions.save(HorseAdmission.builder().horse(horse)
                         .submittedAt(horse.getRegistrationSubmittedAt()).status(AdmissionStatus.SUBMITTED).build()));
         if (admission.isEditableByOwner()) {
             admission.setStatus(AdmissionStatus.SUBMITTED);
             admission.setSubmittedAt(horse.getRegistrationSubmittedAt());
         }
-        admissionService.scheduleArrival(user, admission.getId(), LocalDate.now());
-        admissionService.checkPapers(user, admission.getId(), papers);
-        return HorseResponse.from(horse);
+        return admission;
     }
 
     @Override
-    public HorseResponse approve(Long id, Integer stallId, AuthUser user) {
+    public HorseResponse approveWithStaff(Long id, AdmitRequest request, AuthUser user) {
         reviewer(user);
         Horse horse = submittedForReview(id);
         HorseAdmission admission = admissions.findTopByHorse_IdOrderByIdDesc(id)
                 .filter(a -> a.getStatus() == AdmissionStatus.SCHEDULED)
                 .orElseThrow(() -> ApiException.conflict("Cần chuyển hồ sơ cho thú y và có kết quả khám trước khi xếp chuồng."));
-        admissionService.admit(user, admission.getId(), stallId);
+        admissionService.admit(user, admission.getId(), request.stallId(), request.trainerId(), request.vetId());
         return HorseResponse.from(horse);
     }
 
@@ -331,7 +354,8 @@ public class HorseServiceImpl implements HorseService {
         }
         Horse h = submittedForReview(id);
         var pending = admissions.findTopByHorse_IdOrderByIdDesc(id)
-                .filter(a -> a.getStatus() == AdmissionStatus.SCHEDULED || a.getStatus() == AdmissionStatus.SUBMITTED);
+                .filter(a -> a.getStatus() == AdmissionStatus.SCHEDULED || a.getStatus() == AdmissionStatus.SUBMITTED
+                        || a.getStatus() == AdmissionStatus.WAITING_STALL);
         if (pending.isPresent()) {
             admissionService.reject(user, pending.get().getId(), reason);
             return HorseResponse.from(h);

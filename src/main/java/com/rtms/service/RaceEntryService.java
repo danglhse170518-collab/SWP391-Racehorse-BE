@@ -68,7 +68,10 @@ public class RaceEntryService {
     public RaceEntryResponse register(RegisterRaceEntryRequest req, AuthUser user) {
         Race race = raceService.getRaceForUpdate(req.raceId());
         Horse horse = horseService.getById(req.horseId());
-        if (horse.getTrainer() != null && !horse.getTrainer().getId().equals(user.id())) {
+        if (horse.getTrainer() == null) {
+            throw ApiException.conflict("Ngựa chưa được phân công HLV phụ trách để đăng ký giải.");
+        }
+        if (!horse.getTrainer().getId().equals(user.id())) {
             throw ApiException.forbidden("Chỉ HLV phụ trách ngựa " + horse.getName() + " ("
                     + horse.getTrainer().getFullName() + ") được đăng ký ngựa này.");
         }

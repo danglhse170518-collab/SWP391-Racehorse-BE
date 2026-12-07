@@ -226,32 +226,29 @@ public class AdmissionService {
         return AdmissionResponse.from(a);
     }
 
-    @Transactional
-    public AdmissionResponse scheduleArrival(AuthUser me, Long id, LocalDate arrivalDate) {
-        return schedule(withStatus(id, AdmissionStatus.SUBMITTED), me, arrivalDate);
-    }
-
-    /** Hẹn ngày đến và giữ chỗ ô chuồng (stallId null = ô trống đầu tiên hệ thống gợi ý, BR-54). */
-    @Transactional
-    public AdmissionResponse scheduleArrival(AuthUser me, Long id, LocalDate arrivalDate, String skipReason,
-                                             Integer stallId) {
-        AdmissionResponse r = scheduleArrival(me, id, arrivalDate, skipReason);
-        HorseAdmission a = find(id);
-        Stall stall = stallId != null ? stallService.reserve(stallId) : stallService.reserveFirstAvailable()
-                .orElseThrow(() -> ApiException.conflict("Hết ô chuồng trống. Hãy đưa hồ sơ vào hàng chờ."));
-        a.setReservedStall(stall);
-        notifyOwner(a, "Đã giữ chỗ ô chuồng", "Ô chuồng " + stall.getCode() + " được giữ cho ngựa "
-                + a.getHorse().getName() + " tới ngày đến.");
-        return AdmissionResponse.from(a);
-    }
-
     /**
      * Hẹn ngày đến cho hồ sơ đã nộp hoặc đang trong hàng chờ. Còn hồ sơ đứng trước trong hàng chờ thì phải
      * nhập lý do bỏ qua, lý do được lưu vào audit log (BR-56).
      */
     @Transactional
     public AdmissionResponse scheduleArrival(AuthUser me, Long id, LocalDate arrivalDate, String skipReason) {
+        return scheduleArrival(me, id, arrivalDate, skipReason, null);
+    }
+
+    @Transactional
+    public AdmissionResponse scheduleArrival(AuthUser me, Long id, LocalDate arrivalDate, String skipReason,
+                                             Integer stallId) {
         HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED, AdmissionStatus.WAITING_STALL);
+        if (arrivalDate == null || arrivalDate.isBefore(LocalDate.now())) {
+            throw ApiException.badRequest("Vui lòng chọn ngày đến từ hôm nay trở đi.");
+        }
+        Stall stall = stallId != null ? stallService.reserve(stallId) : stallService.reserveFirstAvailable().orElse(null);
+        if (stall == null) {
+            if (a.getStatus() == AdmissionStatus.WAITING_STALL) {
+                return AdmissionResponse.from(a, queuePosition(a), null);
+            }
+            return waitInQueue(me, id, QueueReason.NO_STALL);
+        }
         long ahead = a.getStatus() == AdmissionStatus.WAITING_STALL
                 ? admissionRepository.countWaitingAhead(a.getId(), a.getQueuedAt())
                 : admissionRepository.countByStatus(AdmissionStatus.WAITING_STALL);
@@ -264,13 +261,7 @@ public class AdmissionService {
             auditLogService.log(user(me), "ADMISSION_QUEUE_SKIP", "horse_admissions", a.getId(),
                     "Bỏ qua " + ahead + " hồ sơ đang chờ: " + skipReason.trim());
         }
-        return schedule(a, me, arrivalDate);
-    }
-
-    private AdmissionResponse schedule(HorseAdmission a, AuthUser me, LocalDate arrivalDate) {
-        if (arrivalDate.isBefore(LocalDate.now())) {
-            throw ApiException.badRequest("Ngày ngựa đến không được ở quá khứ.");
-        }
+        a.setReservedStall(stall);
         a.setStatus(AdmissionStatus.SCHEDULED);
         a.setReviewedBy(user(me));
         a.setArrivalDate(arrivalDate);
@@ -280,6 +271,8 @@ public class AdmissionService {
         String date = arrivalDate.format(VN_DATE);
         notifyOwner(a, "Đã hẹn ngày đưa ngựa đến",
                 "Vui lòng đưa ngựa " + a.getHorse().getName() + " cùng giấy tờ gốc đến câu lạc bộ ngày " + date + ".");
+        notifyOwner(a, "Đã giữ chỗ ô chuồng", "Ô chuồng " + stall.getCode() + " được giữ cho ngựa "
+                + a.getHorse().getName() + " tới ngày đến.");
         notificationService.notifyRole(RoleCode.VETERINARIAN, "Lịch khám nhập chuồng",
                 "Ngựa " + a.getHorse().getName() + " sẽ đến ngày " + date + ", cần khám nhập chuồng.",
                 "/vet/admission-exams/" + a.getId());
@@ -536,7 +529,7 @@ public class AdmissionService {
 
     @Transactional
     public AdmissionResponse reject(AuthUser me, Long id, String reason) {
-        HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED, AdmissionStatus.SCHEDULED);
+        HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED, AdmissionStatus.SCHEDULED, AdmissionStatus.WAITING_STALL);
         User manager = user(me);
         a.setStatus(AdmissionStatus.REJECTED);
         a.setDecidedBy(manager);
@@ -567,6 +560,9 @@ public class AdmissionService {
     public AdmissionResponse recordExam(AuthUser me, Long id, AdmissionExamRequest req) {
         HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
         requireArrived(a);
+        if (!a.isPapersChecked()) {
+            throw ApiException.conflict("Cần xác nhận đã đối chiếu giấy tờ gốc khi ngựa đến trước khi khám.");
+        }
         if (a.getExamRecord() != null) {
             throw ApiException.conflict("Đã ghi kết quả khám nhập chuồng cho ngựa này.");
         }

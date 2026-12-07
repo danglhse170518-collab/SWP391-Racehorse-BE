@@ -3,7 +3,9 @@ package com.rtms.controller;
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.AssignStaffRequest;
 import com.rtms.dto.request.SaveHorseRequest;
-import com.rtms.dto.request.PapersCheckRequest;
+import com.rtms.dto.request.AdmitRequest;
+import com.rtms.dto.request.CancelAdmissionRequest;
+import com.rtms.dto.request.ScheduleArrivalRequest;
 import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.dto.response.HorseResponse;
@@ -19,8 +21,6 @@ import com.rtms.repository.UserRepository;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -104,6 +104,13 @@ public class HorseController {
         return service.submit(id, user);
     }
 
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasRole('HORSE_OWNER')")
+    public HorseResponse cancel(@PathVariable Long id, @Valid @RequestBody(required = false) CancelAdmissionRequest request,
+                                @AuthenticationPrincipal AuthUser user) {
+        return service.cancel(id, request == null ? null : request.reason(), user);
+    }
+
     @GetMapping("/{id}/review")
     @PreAuthorize("hasAnyRole('CLUB_MANAGER','HORSE_OWNER')")
     public ResponseEntity<AdmissionResponse> review(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
@@ -113,20 +120,17 @@ public class HorseController {
 
     @PostMapping("/{id}/refer-to-vet")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
-    public HorseResponse referToVet(@PathVariable Long id, @Valid @RequestBody PapersCheckRequest papers,
+    public HorseResponse referToVet(@PathVariable Long id, @Valid @RequestBody ScheduleArrivalRequest request,
                                     @AuthenticationPrincipal AuthUser user) {
-        return service.referToVet(id, papers, user);
+        return service.referToVet(id, request, user);
     }
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public HorseResponse approve(@PathVariable Long id,
-                                 @Valid @RequestBody ApproveHorseRequest request,
+                                 @Valid @RequestBody AdmitRequest request,
                                  @AuthenticationPrincipal AuthUser user) {
-        return service.approve(id, request.stallId(), user);
-    }
-
-    public record ApproveHorseRequest(@NotNull(message = "Vui lòng chọn ô chuồng.") @Positive Integer stallId) {
+        return service.approveWithStaff(id, request, user);
     }
 
     @PostMapping("/{id}/reject")

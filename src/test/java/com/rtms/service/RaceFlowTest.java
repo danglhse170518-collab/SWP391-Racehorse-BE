@@ -78,6 +78,13 @@ class RaceFlowTest {
         return new AuthUser(u.getId(), u.getEmail(), u.getRole().getCode(), Set.of(), false, "t", Instant.now());
     }
 
+    @Test
+    void horseWithoutResponsibleTrainerCannotBeRegistered() {
+        horse.setTrainer(null);
+        assertThatThrownBy(this::register).isInstanceOf(ApiException.class)
+                .hasMessageContaining("chưa được phân công HLV");
+    }
+
     private RaceEntryResponse register() {
         return raceEntryService.register(new RegisterRaceEntryRequest(race.id(), horse.getId()), auth(trainer));
     }
