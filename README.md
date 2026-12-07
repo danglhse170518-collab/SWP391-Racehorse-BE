@@ -203,6 +203,9 @@ sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MA
 | Khách | POST | `/api/auth/register` | Đăng ký chủ ngựa, gửi mã 6 số (không trả token) |
 | Khách | POST | `/api/auth/verify-email` | Xác minh email |
 | Khách | POST | `/api/auth/resend-code` | Gửi lại mã (sau 60 giây, tối đa 5 lần/ngày) |
+| Khách | POST | `/api/auth/forgot-password` | Quên mật khẩu bước 1: gửi mã 6 số (luôn trả cùng một câu) |
+| Khách | POST | `/api/auth/verify-reset-code` | Bước 2: kiểm tra mã (hiệu lực 30 phút, sai tối đa 5 lần) |
+| Khách | POST | `/api/auth/reset-password` | Bước 3: mật khẩu mới; mở khoá đăng nhập, đăng xuất mọi phiên cũ |
 | Chủ ngựa | GET/PUT | `/api/owner/profile` | Địa chỉ, CCCD hoặc mã số thuế (bắt buộc trước khi nộp) |
 | Chủ ngựa | POST | `/api/admissions` | Tạo hồ sơ ngựa (Nháp) |
 | Chủ ngựa | PUT | `/api/admissions/{id}` | Sửa khi Nháp / Bị trả lại |

@@ -83,6 +83,8 @@ CREATE TABLE `password_reset_codes` (
   `user_id` BIGINT NOT NULL,
   `code_hash` VARCHAR(100) NOT NULL,
   `expires_at` DATETIME(3) NOT NULL,
+  `attempts` INT NOT NULL DEFAULT 0,
+  `sent_at` DATETIME(3) NOT NULL,
   `used_at` DATETIME(3) NULL,
   CONSTRAINT `pk_password_reset_codes` PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Password reset codes sent by email, with expiry time and used flag.';

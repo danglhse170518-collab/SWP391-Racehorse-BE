@@ -42,7 +42,9 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register",
-                                "/api/auth/verify-email", "/api/auth/resend-code").permitAll()
+                                "/api/auth/verify-email", "/api/auth/resend-code",
+                                "/api/auth/forgot-password", "/api/auth/verify-reset-code",
+                                "/api/auth/reset-password").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/horse-workflow.html").permitAll()
                         .requestMatchers("/error").permitAll()
