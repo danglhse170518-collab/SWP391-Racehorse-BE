@@ -45,6 +45,32 @@ public class StallService {
         return stall;
     }
 
+    /** Giữ chỗ một ô chuồng trống cho hồ sơ đã hẹn ngày đến (BR-54). */
+    @Transactional
+    public Stall reserve(Integer id) {
+        Stall stall = getFreeStall(id);
+        stall.setStatus(StallStatus.RESERVED);
+        return stall;
+    }
+
+    /** Giữ chỗ ô trống đầu tiên hệ thống gợi ý. */
+    @Transactional
+    public java.util.Optional<Stall> reserveFirstAvailable() {
+        return stallRepository.findAvailableForAdmission().stream().findFirst().map(s -> reserve(s.getId()));
+    }
+
+    /** Ô đã giữ cho hồ sơ: khoá lại và kiểm tra vẫn chưa có ngựa khác. */
+    @Transactional
+    public Stall takeReserved(Integer id) {
+        Stall stall = stallRepository.findForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ô chuồng."));
+        if (stall.getStatus() != StallStatus.RESERVED || horseRepository.existsByStall(stall)
+                || assignmentRepository.existsByStall_IdAndMovedOutAtIsNull(id)) {
+            throw ApiException.conflict("Ô chuồng " + stall.getCode() + " không còn được giữ cho hồ sơ này.");
+        }
+        return stall;
+    }
+
     /** Khu chuồng theo id (Flow 04: kho theo khu). */
     @Transactional(readOnly = true)
     public StableArea getArea(Integer areaId) {

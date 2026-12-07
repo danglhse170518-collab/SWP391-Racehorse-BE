@@ -247,10 +247,10 @@ sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MA
 | Khách | POST | `/api/auth/verify-reset-code` | Bước 2: kiểm tra mã (hiệu lực 30 phút, sai tối đa 5 lần) |
 | Khách | POST | `/api/auth/reset-password` | Bước 3: mật khẩu mới; mở khoá đăng nhập, đăng xuất mọi phiên cũ |
 | Chủ ngựa | GET/PUT | `/api/owner/profile` | Địa chỉ, CCCD hoặc mã số thuế (bắt buộc trước khi nộp) |
-| Chủ ngựa | POST | `/api/admissions` | Tạo hồ sơ ngựa (Nháp) |
+| Chủ ngựa | POST | `/api/admissions` | Tạo hồ sơ ngựa (Nháp): tên, ngày sinh, giới tính, màu, microchip, số đăng ký, bố, mẹ, `breed`, `declaredMedicalHistory`, `previousRaces[]` (giải, ngày, trường đua, cự ly, hạng, tiền thưởng) |
 | Chủ ngựa | PUT | `/api/admissions/{id}` | Sửa khi Nháp / Bị trả lại |
 | Chủ ngựa | POST / DELETE | `/api/admissions/{id}/documents[/{docId}]` | Tải lên / xoá giấy tờ (PDF, JPG, PNG ≤ 10 MB), lưu trên Cloudinary |
-| Chủ ngựa | POST | `/api/admissions/{id}/submit` | Nộp hồ sơ |
+| Chủ ngựa | POST | `/api/admissions/{id}/submit` | Nộp hồ sơ (cần ảnh ngựa qua `PUT /api/horses/{horseId}/photo`, ít nhất một giấy tờ và hồ sơ cá nhân đầy đủ) |
 | Chủ ngựa | GET | `/api/admissions/my` | Hồ sơ của tôi (hồ sơ đang chờ có `queue.position`, lý do chờ) |
 | Chủ ngựa | POST | `/api/admissions/{id}/cancel` | Huỷ hồ sơ trước khi ngựa được nhận (lý do tuỳ chọn) |
 | Chủ ngựa | POST | `/api/admissions/{id}/stay-in-queue` | Xác nhận tiếp tục chờ khi được hỏi sau 60 ngày |
@@ -259,11 +259,11 @@ sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MA
 | Quản lý | POST | `/api/admissions/{id}/return` | Trả lại kèm lý do |
 | Quản lý | POST | `/api/admissions/{id}/wait` | `{ queueReason: NO_STALL | NO_STAFF }` nhận hồ sơ nhưng đưa vào hàng chờ (BR-56) |
 | Quản lý | GET | `/api/admissions/waiting` | Hàng chờ theo thứ tự vào hàng |
-| Quản lý | POST | `/api/admissions/{id}/schedule` | `{ arrivalDate, skipReason? }` hẹn ngày đến; còn hồ sơ chờ trước thì bắt buộc `skipReason` (lưu audit log) |
+| Quản lý | POST | `/api/admissions/{id}/schedule` | `{ arrivalDate, stallId?, skipReason? }` hẹn ngày đến và giữ chỗ ô chuồng (để trống = ô hệ thống gợi ý; hết ô thì 409, đưa vào hàng chờ); còn hồ sơ chờ trước thì bắt buộc `skipReason` |
 | Quản lý | POST | `/api/admissions/{id}/reschedule` | Ngựa không đến đúng hẹn: hẹn ngày khác |
 | Quản lý | POST | `/api/admissions/{id}/cancel` | `{ reason }` huỷ hồ sơ (ngựa không đến), bắt buộc lý do |
 | Quản lý | POST | `/api/admissions/{id}/papers-check` | Đối chiếu giấy tờ gốc. Mã quét microchip là tùy chọn |
-| Quản lý | POST | `/api/admissions/{id}/admit` | `{ stallId, trainerId?, vetId? }` nhận ngựa, xếp ô chuồng, gán HLV và bác sĩ phụ trách (để trống = người đang phụ trách ít ngựa nhất, BR-57) |
+| Quản lý | POST | `/api/admissions/{id}/admit` | `{ stallId?, trainerId?, vetId? }` nhận ngựa vào ô đã giữ (hoặc ô khác), xếp ô chuồng, gán HLV và bác sĩ phụ trách (để trống = người đang phụ trách ít ngựa nhất, BR-57) |
 | Quản lý | PUT | `/api/horses/{id}/responsible-staff` | `{ trainerId?, vetId? }` đổi HLV / bác sĩ phụ trách; giáo án đang chạy đi theo HLV mới |
 | Quản lý | POST | `/api/admissions/{id}/reject` | Từ chối kèm lý do |
 | Quản lý | GET | `/api/stalls/available` | Ô chuồng còn trống |

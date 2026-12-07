@@ -91,6 +91,15 @@ class AdmissionFlowTest {
         return token;
     }
 
+    private void uploadPhoto(String token, long horseId) throws Exception {
+        org.mockito.Mockito.when(cloudinary.upload(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(true)))
+                .thenReturn(new CloudinaryService.Asset("https://res.cloudinary.com/test/image/upload/h.png", "rtms/h", "image"));
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/horses/" + horseId + "/photo")
+                        .file(new MockMultipartFile("file", "horse.png", "image/png", new byte[]{1}))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
     private Map<String, Object> dossier(String name, String chip) {
         return Map.of("name", name, "birthDate", "2021-03-15", "sex", "MALE", "color", "Nâu",
                 "microchipId", chip, "registrationNo", "VN-" + chip.substring(Math.max(0, chip.length() - 5)),
@@ -165,7 +174,23 @@ class AdmissionFlowTest {
                 .andExpect(status().isOk());
         call(post("/api/admissions/" + id + "/submit"), owner, null)
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Vui lòng tải ảnh ngựa trước khi nộp hồ sơ."));
+        uploadPhoto(owner, horseId);
+        call(post("/api/admissions/" + id + "/submit"), owner, null)
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Vui lòng tải lên ít nhất một ảnh giấy tờ của ngựa."));
+
+        // BR-53: giống, bệnh sử chủ khai và các cuộc đua trước
+        var full = new java.util.HashMap<String, Object>(dossier("Gió Bắc", chip));
+        full.put("breed", "THOROUGHBRED");
+        full.put("declaredMedicalHistory", "Từng viêm gân chân trước trái năm 2023");
+        full.put("previousRaces", java.util.List.of(Map.of("raceName", "Cúp Phú Thọ", "raceDate", "2024-05-01",
+                "racecourse", "Phú Thọ", "distanceM", 1600, "finishPosition", 2, "prizeAmount", 5000000)));
+        call(put("/api/admissions/" + id), owner, full).andExpect(status().isOk())
+                .andExpect(jsonPath("$.horse.breed").value("THOROUGHBRED"));
+        call(put("/api/admissions/" + id), owner, Map.of("name", "Gió Bắc", "birthDate", "2021-03-15", "sex", "MALE",
+                "previousRaces", java.util.List.of(Map.of("raceName", "X", "raceDate", "2099-01-01"))))
+                .andExpect(status().isBadRequest());
 
         uploadPng(owner, id);
         String vet = login("vet@rtms.local", "Demo@123");
@@ -178,6 +203,11 @@ class AdmissionFlowTest {
         var vetDocuments = body(call(get(horseDocuments), vet, null).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].source").value("ADMISSION"))
                 .andExpect(jsonPath("$[0].admissionId").value(id)));
+        call(get("/api/admissions/" + id), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.horse.declaredMedicalHistory").value("Từng viêm gân chân trước trái năm 2023"))
+                .andExpect(jsonPath("$.horse.photoUrl").isNotEmpty())
+                .andExpect(jsonPath("$.previousRaces[0].raceName").value("Cúp Phú Thọ"))
+                .andExpect(jsonPath("$.previousRaces[0].finishPosition").value(2));
         call(get(vetDocuments.get(0).get("fileUrl").asText()), vet, null).andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
                         .bytes(new byte[]{1, 2, 3}));
@@ -269,9 +299,11 @@ class AdmissionFlowTest {
         assertThat(unread.get("count").asLong()).isGreaterThanOrEqualTo(3);
 
         // Ngựa chưa gắn chip vẫn qua được bước đối chiếu sau khi quản lý kiểm tra giấy tờ.
-        long unchipped = body(call(post("/api/admissions"), owner,
+        JsonNode unchippedDossier = body(call(post("/api/admissions"), owner,
                 Map.of("name", "Mây", "sex", "FEMALE", "birthDate", "2022-04-01"))
-                .andExpect(status().isCreated())).get("id").asLong();
+                .andExpect(status().isCreated()));
+        long unchipped = unchippedDossier.get("id").asLong();
+        uploadPhoto(owner, unchippedDossier.get("horse").get("id").asLong());
         uploadPng(owner, unchipped);
         String path = "/api/admissions/" + unchipped;
         call(post(path + "/submit"), owner, null).andExpect(status().isOk());

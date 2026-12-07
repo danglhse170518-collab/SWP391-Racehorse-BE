@@ -3,7 +3,7 @@ package com.rtms.dto.request;
 import jakarta.validation.constraints.NotNull;
 
 public record AdmitRequest(
-        @NotNull(message = "Vui lòng chọn ô chuồng.")
+        /** Ô chuồng; để trống = dùng ô đã giữ khi hẹn ngày đến. */
         Integer stallId,
 
         /** HLV phụ trách; để trống thì hệ thống chọn HLV đang phụ trách ít ngựa nhất (BR-57). */

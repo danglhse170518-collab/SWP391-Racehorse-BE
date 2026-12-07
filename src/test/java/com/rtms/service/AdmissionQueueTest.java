@@ -33,6 +33,9 @@ class AdmissionQueueTest {
     @Autowired HorseAdmissionRepository admissions;
     @Autowired NotificationRepository notifications;
     @Autowired AdmissionService service;
+    @Autowired StableAreaRepository areas;
+    @Autowired StallRepository stallRepo;
+    @Autowired MedicalRecordRepository records;
 
     User owner, otherOwner, manager;
 
@@ -71,6 +74,50 @@ class AdmissionQueueTest {
     private List<String> titlesOf(User u) {
         return notifications.findByUser_IdOrderByIdDesc(u.getId(), PageRequest.of(0, 50)).stream()
                 .map(Notification::getTitle).toList();
+    }
+
+    private Stall freeStall(String code) {
+        StableArea area = areas.save(StableArea.builder().name("Khu " + code).build());
+        return stallRepo.save(Stall.builder().area(area).code(code).build());
+    }
+
+    @Test
+    void schedulingReservesAStallAndRejectionReleasesIt() {
+        HorseAdmission a = dossier("HQ010", AdmissionStatus.SUBMITTED);
+        Stall stall = freeStall("Q-010");
+        service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, stall.getId());
+        assertThat(a.getReservedStall()).isEqualTo(stall);
+        assertThat(stall.getStatus()).isEqualTo(StallStatus.RESERVED);
+        assertThat(titlesOf(owner)).contains("Đã giữ chỗ ô chuồng");
+
+        service.reject(auth(manager), a.getId(), "Giấy tờ không khớp");
+        assertThat(stall.getStatus()).isEqualTo(StallStatus.AVAILABLE);
+        assertThat(a.getReservedStall()).isNull();
+    }
+
+    @Test
+    void noFreeStallMeansTheDossierMustWait() {
+        stallRepo.findAvailableForAdmission().forEach(s -> s.setStatus(StallStatus.MAINTENANCE));
+        HorseAdmission a = dossier("HQ011", AdmissionStatus.SUBMITTED);
+        assertThatThrownBy(() -> service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, null))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    void notFitDecisionRejectsDossierAndReleasesStall() {
+        User vet = user("vet@queue.test", RoleCode.VETERINARIAN);
+        HorseAdmission a = dossier("HQ012", AdmissionStatus.SUBMITTED);
+        Stall stall = freeStall("Q-012");
+        service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, stall.getId());
+        a.setExamRecord(records.save(MedicalRecord.builder().horse(a.getHorse()).vet(vet).examDate(LocalDateTime.now())
+                .diagnosis("Viêm gân cấp").build()));
+
+        var r = service.decideExam(auth(vet), a.getId(), false);
+        assertThat(r.status()).isEqualTo(AdmissionStatus.REJECTED);
+        assertThat(a.getDecisionReason()).contains("Viêm gân cấp");
+        assertThat(a.getHorse().getLifeStatus()).isEqualTo(LifeStatus.NOT_ADMITTED);
+        assertThat(stall.getStatus()).isEqualTo(StallStatus.AVAILABLE);
+        assertThat(titlesOf(owner)).contains("Hồ sơ ngựa bị từ chối");
     }
 
     @Test

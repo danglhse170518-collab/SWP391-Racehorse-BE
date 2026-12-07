@@ -12,9 +12,12 @@ public record ScheduleArrivalRequest(
 
         /** BR-56: bắt buộc khi còn hồ sơ đứng trước trong hàng chờ; lưu vào audit log. */
         @jakarta.validation.constraints.Size(max = 500, message = "Lý do tối đa 500 ký tự.")
-        String skipReason
+        String skipReason,
+
+        /** Ô chuồng giữ chỗ; để trống = ô trống đầu tiên hệ thống gợi ý (BR-54). */
+        Integer stallId
 ) {
     public ScheduleArrivalRequest(LocalDate arrivalDate) {
-        this(arrivalDate, null);
+        this(arrivalDate, null, null);
     }
 }

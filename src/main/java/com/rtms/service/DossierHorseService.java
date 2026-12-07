@@ -9,6 +9,9 @@ import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.HorseRepository;
+import com.rtms.repository.PreviousRaceRecordRepository;
+import com.rtms.dto.request.PreviousRaceRequest;
+import com.rtms.entity.PreviousRaceRecord;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -27,6 +30,7 @@ import java.util.Set;
 public class DossierHorseService {
 
     private final HorseRepository horseRepository;
+    private final PreviousRaceRecordRepository previousRaceRepository;
 
     @Transactional(readOnly = true)
     public Horse getById(Long id) {
@@ -51,6 +55,7 @@ public class DossierHorseService {
         // Bố mẹ gán sau khi ngựa có id để kiểm tra vòng lặp phả hệ.
         horse.setSire(resolveParent(req.sire(), HorseSex.MALE, horse));
         horse.setDam(resolveParent(req.dam(), HorseSex.FEMALE, horse));
+        replacePreviousRaces(horse, req.previousRaces());
         return horse;
     }
 
@@ -64,6 +69,18 @@ public class DossierHorseService {
         applyProfile(horse, req);
         horse.setSire(resolveParent(req.sire(), HorseSex.MALE, horse));
         horse.setDam(resolveParent(req.dam(), HorseSex.FEMALE, horse));
+        replacePreviousRaces(horse, req.previousRaces());
+    }
+
+    /** BR-53: các cuộc đua ngựa đã chạy trước khi vào trung tâm; null = giữ nguyên. */
+    private void replacePreviousRaces(Horse horse, java.util.List<PreviousRaceRequest> races) {
+        if (races == null) return;
+        previousRaceRepository.deleteByHorse_Id(horse.getId());
+        for (PreviousRaceRequest r : races) {
+            previousRaceRepository.save(PreviousRaceRecord.builder().horse(horse).raceName(r.raceName().trim())
+                    .raceDate(r.raceDate()).racecourse(trimToNull(r.racecourse())).distanceM(r.distanceM())
+                    .finishPosition(r.finishPosition()).prizeAmount(r.prizeAmount()).build());
+        }
     }
 
     private void applyProfile(Horse horse, DossierRequest req) {
@@ -76,6 +93,8 @@ public class DossierHorseService {
         horse.setColor(trimToNull(req.color()));
         horse.setMicrochipId(req.microchipId());
         horse.setRegistrationNo(req.registrationNo());
+        horse.setBreed(req.breed());
+        horse.setDeclaredMedicalHistory(trimToNull(req.declaredMedicalHistory()));
     }
 
     /**

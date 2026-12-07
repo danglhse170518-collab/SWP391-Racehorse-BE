@@ -7,4 +7,6 @@ import java.util.List;
 
 public interface PreviousRaceRecordRepository extends JpaRepository<PreviousRaceRecord, Long> {
     List<PreviousRaceRecord> findByHorse_IdOrderByRaceDateDesc(Long horseId);
+
+    void deleteByHorse_Id(Long horseId);
 }

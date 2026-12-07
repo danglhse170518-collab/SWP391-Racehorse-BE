@@ -141,7 +141,7 @@ public class AdmissionController {
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public AdmissionResponse schedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                       @Valid @RequestBody ScheduleArrivalRequest request) {
-        return admissionService.scheduleArrival(me, id, request.arrivalDate(), request.skipReason());
+        return admissionService.scheduleArrival(me, id, request.arrivalDate(), request.skipReason(), request.stallId());
     }
 
     @Operation(summary = "[Quản lý] Ngựa không đến đúng hẹn: hẹn ngày khác")

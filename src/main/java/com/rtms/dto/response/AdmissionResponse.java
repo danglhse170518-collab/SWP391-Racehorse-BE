@@ -39,26 +39,37 @@ public record AdmissionResponse(
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         QueueInfo queue,
-        List<String> warnings
+        List<String> warnings,
+        List<PreviousRaceInfo> previousRaces
 ) {
+
+    /** Chi tiết hồ sơ kèm các cuộc đua trước (bác sĩ đọc trước khi khám, BR-53). */
+    public static AdmissionResponse detail(HorseAdmission a, Integer queuePosition, List<String> warnings,
+                                           List<com.rtms.entity.PreviousRaceRecord> races) {
+        return build(a, true, queuePosition, warnings, races);
+    }
 
     /** Thông tin hàng chờ ô chuồng (BR-56); chỉ có khi hồ sơ đang chờ. */
     public record QueueInfo(Integer position, String reason, String reasonLabel, LocalDateTime queuedAt,
                             LocalDateTime confirmRequestedAt) {}
 
     public static AdmissionResponse from(HorseAdmission a, Integer queuePosition, List<String> warnings) {
-        return build(a, true, queuePosition, warnings);
+        return build(a, true, queuePosition, warnings, null);
     }
 
     public static AdmissionResponse summary(HorseAdmission a, Integer queuePosition) {
-        return build(a, false, queuePosition, null);
+        return build(a, false, queuePosition, null, null);
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record HorseInfo(Long id, String code, String name, LocalDate birthDate, HorseSex sex, String color,
                             String microchipId, String registrationNo, ParentInfo sire, ParentInfo dam,
                             HealthStatus healthStatus, LifeStatus lifeStatus, String stallCode,
-                            LocalDate admittedAt, BigDecimal weightKg) {}
+                            LocalDate admittedAt, BigDecimal weightKg, String breed, String breedLabel,
+                            String photoUrl, String declaredMedicalHistory) {}
+
+    public record PreviousRaceInfo(Long id, String raceName, LocalDate raceDate, String racecourse, Integer distanceM,
+                                   Integer finishPosition, BigDecimal prizeAmount) {}
 
     public record ParentInfo(Long id, String code, String name, String registrationNo, boolean external) {}
 
@@ -72,14 +83,15 @@ public record AdmissionResponse(
                                LocalDateTime uploadedAt) {}
 
     public static AdmissionResponse from(HorseAdmission a) {
-        return build(a, true, null, null);
+        return build(a, true, null, null, null);
     }
 
     public static AdmissionResponse summary(HorseAdmission a) {
-        return build(a, false, null, null);
+        return build(a, false, null, null, null);
     }
 
-    private static AdmissionResponse build(HorseAdmission a, boolean detail, Integer queuePosition, List<String> warnings) {
+    private static AdmissionResponse build(HorseAdmission a, boolean detail, Integer queuePosition, List<String> warnings,
+                                           List<com.rtms.entity.PreviousRaceRecord> races) {
         Horse h = a.getHorse();
         User o = h.getOwner();
         MedicalRecord m = detail ? a.getExamRecord() : null;
@@ -88,7 +100,10 @@ public record AdmissionResponse(
                 new HorseInfo(h.getId(), h.getCode(), h.getName(), h.getBirthDate(), h.getSex(), h.getColor(),
                         h.getMicrochipId(), h.getRegistrationNo(), parent(h.getSire()), parent(h.getDam()),
                         h.getHealthStatus(), h.getLifeStatus(), h.getStall() == null ? null : h.getStall().getCode(),
-                        h.getAdmittedAt(), h.getWeightKg()),
+                        h.getAdmittedAt(), h.getWeightKg(),
+                        h.getBreed() == null ? null : h.getBreed().name(),
+                        h.getBreed() == null ? null : h.getBreed().label(),
+                        h.getPhotoUrl(), detail ? h.getDeclaredMedicalHistory() : null),
                 o == null ? null : new OwnerInfo(o.getId(), o.getFullName(), o.getEmail(), o.getPhone()),
                 a.getSubmittedAt(), a.getReturnReason(), a.getArrivalDate(), a.isPapersChecked(),
                 m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),
@@ -101,7 +116,10 @@ public record AdmissionResponse(
                         a.getQueueReason() == null ? null : a.getQueueReason().name(),
                         a.getQueueReason() == null ? null : a.getQueueReason().label(),
                         a.getQueuedAt(), a.getQueueCheckSentAt()),
-                warnings == null || warnings.isEmpty() ? null : warnings);
+                warnings == null || warnings.isEmpty() ? null : warnings,
+                races == null ? null : races.stream().map(r -> new PreviousRaceInfo(r.getId(), r.getRaceName(),
+                        r.getRaceDate(), r.getRacecourse(), r.getDistanceM(), r.getFinishPosition(),
+                        r.getPrizeAmount())).toList());
     }
 
     private static ParentInfo parent(Horse p) {
