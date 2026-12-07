@@ -67,6 +67,13 @@ public class StaffAccountService {
 
     // ---------- Xem ----------
 
+    /** Vai trò Club Manager được cấp khi tạo tài khoản (mọi vai trò trừ chủ ngựa), cho dropdown của FE. */
+    public List<Map<String, String>> creatableRoles() {
+        return Arrays.stream(RoleCode.values()).filter(r -> r != RoleCode.HORSE_OWNER)
+                .map(r -> Map.of("code", r.name(), "name", r.getDisplayName()))
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<StaffAccountResponse> search(RoleCode role, Boolean active, String q, int page, int size) {
         String like = q == null || q.isBlank() ? null : "%" + q.trim().toLowerCase(Locale.ROOT) + "%";

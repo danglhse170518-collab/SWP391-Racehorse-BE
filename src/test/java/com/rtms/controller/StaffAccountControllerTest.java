@@ -68,6 +68,16 @@ class StaffAccountControllerTest {
     }
 
     @Test
+    void rolesListsEveryRoleExceptHorseOwner() throws Exception {
+        User manager = createUser(RoleCode.CLUB_MANAGER);
+        mvc.perform(get("/api/staff-accounts/roles").header(HttpHeaders.AUTHORIZATION, token(manager.getEmail(), PASSWORD)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[?(@.code == 'HORSE_OWNER')]").isEmpty())
+                .andExpect(jsonPath("$[?(@.code == 'VETERINARIAN')].name").value("Bác sĩ thú y"));
+    }
+
+    @Test
     void createdStaffLogsInWithTemporaryPasswordAndMustChangeIt() throws Exception {
         User manager = createUser(RoleCode.CLUB_MANAGER);
         String auth = token(manager.getEmail(), PASSWORD);
