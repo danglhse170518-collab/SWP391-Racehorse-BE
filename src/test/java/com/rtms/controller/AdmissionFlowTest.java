@@ -2,6 +2,7 @@ package com.rtms.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rtms.service.CloudinaryService;
 import com.rtms.service.EmailService;
 import com.rtms.support.EmailCodes;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,17 @@ class AdmissionFlowTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @MockitoBean EmailService emailService;
+    @MockitoBean CloudinaryService cloudinary;
+
+    @org.junit.jupiter.api.BeforeEach
+    void fakeCloudinary() {
+        org.mockito.Mockito.when(cloudinary.upload(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(false)))
+                .thenAnswer(inv -> new CloudinaryService.Asset(
+                        "https://res.cloudinary.com/test/raw/upload/doc-" + SEQ.incrementAndGet() + ".png",
+                        "rtms/horses/documents/doc-" + SEQ.get(), "raw"));
+        org.mockito.Mockito.when(cloudinary.open(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(new org.springframework.core.io.ByteArrayResource(new byte[]{1, 2, 3}));
+    }
 
     // ------------------------------------------------------------------ helpers
 
@@ -166,7 +178,10 @@ class AdmissionFlowTest {
         var vetDocuments = body(call(get(horseDocuments), vet, null).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].source").value("ADMISSION"))
                 .andExpect(jsonPath("$[0].admissionId").value(id)));
-        call(get(vetDocuments.get(0).get("fileUrl").asText()), vet, null).andExpect(status().isOk());
+        call(get(vetDocuments.get(0).get("fileUrl").asText()), vet, null).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .bytes(new byte[]{1, 2, 3}));
+        org.mockito.Mockito.verify(cloudinary).open(org.mockito.ArgumentMatchers.startsWith("https://res.cloudinary.com/test/"));
 
         // Đã nộp thì không sửa được
         call(put("/api/admissions/" + id), owner, dossier("Tên khác", chip)).andExpect(status().isConflict());

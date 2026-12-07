@@ -191,6 +191,25 @@ public class CloudinaryServiceImpl implements CloudinaryService {
     }
 
     @Override
+    public org.springframework.core.io.Resource open(String url) {
+        String prefix = "https://res.cloudinary.com/" + cloud + "/";
+        if (url == null || cloud.isBlank() || !url.startsWith(prefix)) {
+            throw ApiException.notFound("Không tìm thấy file.");
+        }
+        try {
+            byte[] data = client.get().uri(java.net.URI.create(url)).retrieve().body(byte[].class);
+            if (data == null) throw ApiException.notFound("Không tìm thấy file.");
+            return new org.springframework.core.io.ByteArrayResource(data);
+        } catch (RestClientResponseException e) {
+            log.warn("Cloudinary download failed with HTTP {}", e.getStatusCode().value());
+            throw ApiException.notFound("Không tìm thấy file trên kho lưu trữ.");
+        } catch (org.springframework.web.client.RestClientException e) {
+            log.warn("Cloudinary download failed", e);
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Không tải được file từ kho lưu trữ. Vui lòng thử lại.");
+        }
+    }
+
+    @Override
     public void trackReplacement(Asset uploaded, Asset previous) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override

@@ -10,4 +10,7 @@ public interface CloudinaryService {
     void delete(Asset asset);
 
     void trackReplacement(Asset uploaded, Asset previous);
+
+    /** Tải nội dung một file đã upload (chỉ URL Cloudinary của tài khoản này) để trả qua API có kiểm tra quyền. */
+    org.springframework.core.io.Resource open(String url);
 }

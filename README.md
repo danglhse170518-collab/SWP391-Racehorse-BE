@@ -209,7 +209,7 @@ sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MA
 | Chủ ngựa | GET/PUT | `/api/owner/profile` | Địa chỉ, CCCD hoặc mã số thuế (bắt buộc trước khi nộp) |
 | Chủ ngựa | POST | `/api/admissions` | Tạo hồ sơ ngựa (Nháp) |
 | Chủ ngựa | PUT | `/api/admissions/{id}` | Sửa khi Nháp / Bị trả lại |
-| Chủ ngựa | POST / DELETE | `/api/admissions/{id}/documents[/{docId}]` | Tải lên / xoá giấy tờ (PDF, JPG, PNG ≤ 10 MB) |
+| Chủ ngựa | POST / DELETE | `/api/admissions/{id}/documents[/{docId}]` | Tải lên / xoá giấy tờ (PDF, JPG, PNG ≤ 10 MB), lưu trên Cloudinary |
 | Chủ ngựa | POST | `/api/admissions/{id}/submit` | Nộp hồ sơ |
 | Chủ ngựa | GET | `/api/admissions/my` | Hồ sơ của tôi |
 | Chung | GET | `/api/admissions/{id}`, `/api/admissions/{id}/documents/{docId}/file` | Chi tiết, xem file |

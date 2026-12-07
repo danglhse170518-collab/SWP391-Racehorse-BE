@@ -164,6 +164,8 @@ CREATE TABLE `admission_documents` (
   `admission_id` BIGINT NOT NULL,
   `doc_type` VARCHAR(30) NOT NULL,
   `file_url` VARCHAR(500) NOT NULL,
+  `public_id` VARCHAR(255) NULL,
+  `resource_type` VARCHAR(10) NULL,
   `uploaded_at` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
   CONSTRAINT `pk_admission_documents` PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Photos or scans of the papers uploaded with a dossier (registration papers, ownership proof, vaccination book).';

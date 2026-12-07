@@ -33,6 +33,17 @@ class CloudinaryServiceTest {
     }
 
     @Test
+    void openOnlyDownloadsFromOwnCloudinaryAccount() {
+        var service = new CloudinaryServiceImpl("test", "test", "test", new UploadPolicyService(new MultipartProperties()));
+        for (String url : new String[]{null, "http://169.254.169.254/latest/meta-data",
+                "https://res.cloudinary.com/other-account/raw/upload/doc.pdf", "https://evil.example/res.cloudinary.com/test/x"}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.open(url))
+                    .isInstanceOfSatisfying(com.rtms.exception.ApiException.class,
+                            e -> org.assertj.core.api.Assertions.assertThat(e.getStatus().value()).isEqualTo(404));
+        }
+    }
+
+    @Test
     void rollbackRemovesNewAssetAndCommitRemovesOldAsset() {
         for (int status : new int[]{TransactionSynchronization.STATUS_COMMITTED, TransactionSynchronization.STATUS_ROLLED_BACK}) {
             var service = spy(new CloudinaryServiceImpl("test", "test", "test", new UploadPolicyService(new MultipartProperties())));

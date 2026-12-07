@@ -64,6 +64,7 @@ public class AdmissionService {
     private final StallService stallService;
     private final OwnerProfileService ownerProfileService;
     private final FileStorageService fileStorage;
+    private final CloudinaryService cloudinary;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
 
@@ -93,13 +94,18 @@ public class AdmissionService {
         if (a.getDocuments().size() >= MAX_DOCUMENTS) {
             throw ApiException.badRequest("Mỗi hồ sơ tối đa " + MAX_DOCUMENTS + " file giấy tờ.");
         }
-        FileStorageService.StoredFile stored = fileStorage.storeDocument(file, "admissions/" + a.getId());
+        // Lưu lên Cloudinary: ổ đĩa của Render Free bị xoá mỗi lần deploy hoặc ngủ dậy.
+        String contentType = fileStorage.validateDocument(file);
+        CloudinaryService.Asset asset = cloudinary.upload(file, false);
+        cloudinary.trackReplacement(asset, null);
         a.getDocuments().add(AdmissionDocument.builder()
                 .admission(a)
                 .docType(type == null ? DocumentType.OTHER : type)
-                .fileUrl(stored.path())
-                .originalName(stored.originalName())
-                .contentType(stored.contentType())
+                .fileUrl(asset.url())
+                .publicId(asset.publicId())
+                .resourceType(asset.resourceType())
+                .originalName(FileStorageService.originalName(file))
+                .contentType(contentType)
                 .uploadedAt(LocalDateTime.now())
                 .build());
         admissionRepository.flush();
@@ -111,7 +117,12 @@ public class AdmissionService {
         HorseAdmission a = ownedEditable(me, id);
         AdmissionDocument doc = document(a, docId);
         a.getDocuments().remove(doc);
-        fileStorage.delete(doc.getFileUrl());
+        if (doc.getPublicId() != null) {
+            cloudinary.trackReplacement(null,
+                    new CloudinaryService.Asset(doc.getFileUrl(), doc.getPublicId(), doc.getResourceType()));
+        } else {
+            fileStorage.delete(doc.getFileUrl());
+        }
         return AdmissionResponse.from(a);
     }
 
@@ -156,7 +167,17 @@ public class AdmissionService {
     @Transactional(readOnly = true)
     public DocumentFile documentFile(AuthUser me, Long id, Long docId) {
         AdmissionDocument doc = document(readable(me, id), docId);
-        return new DocumentFile(fileStorage.load(doc.getFileUrl()), doc.getContentType(), doc.getOriginalName());
+        Resource resource = doc.getPublicId() != null ? cloudinary.open(doc.getFileUrl()) : legacyFile(doc);
+        return new DocumentFile(resource, doc.getContentType(), doc.getOriginalName());
+    }
+
+    /** Bản ghi cũ lưu trên ổ đĩa server: file có thể đã mất sau khi Render deploy lại. */
+    private Resource legacyFile(AdmissionDocument doc) {
+        try {
+            return fileStorage.load(doc.getFileUrl());
+        } catch (ApiException e) {
+            throw ApiException.notFound("File giấy tờ này đã mất trên máy chủ. Vui lòng nhờ chủ ngựa tải lại.");
+        }
     }
 
     @Transactional(readOnly = true)

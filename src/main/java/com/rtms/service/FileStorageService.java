@@ -40,6 +40,29 @@ public class FileStorageService {
 
     public record StoredFile(String path, String originalName, String contentType) {}
 
+    /** Kiểm tra file giấy tờ (PDF, JPG, PNG, tối đa 10 MB); trả về content type chuẩn theo đuôi file. */
+    public String validateDocument(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw ApiException.badRequest("Vui lòng chọn file cần tải lên.");
+        }
+        if (file.getSize() > maxDocumentBytes) {
+            throw ApiException.badRequest("File vượt quá " + (maxDocumentBytes / 1024 / 1024) + " MB.");
+        }
+        String original = file.getOriginalFilename() == null ? "file" : file.getOriginalFilename();
+        String contentType = DOCUMENT_TYPES.get(extension(original));
+        if (contentType == null) {
+            throw ApiException.badRequest("Chỉ nhận file PDF, JPG hoặc PNG.");
+        }
+        return contentType;
+    }
+
+    /** Tên file gốc đã bỏ đường dẫn, tối đa 255 ký tự. */
+    public static String originalName(MultipartFile file) {
+        String name = file.getOriginalFilename() == null ? "file" : file.getOriginalFilename().replace('\\', '/');
+        name = name.substring(name.lastIndexOf('/') + 1);
+        return name.length() > 255 ? name.substring(name.length() - 255) : name;
+    }
+
     /** Kiểm tra và lưu một file giấy tờ (PDF, JPG, PNG, tối đa 10 MB). */
     public StoredFile storeDocument(MultipartFile file, String folder) {
         if (file == null || file.isEmpty()) {
