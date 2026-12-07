@@ -1,13 +1,15 @@
 package com.rtms.service;
 
 import com.rtms.config.AppProperties;
-import com.rtms.dto.request.RegisterRequest;
+import com.rtms.dto.request.RegisterOwnerRequest;
 import com.rtms.entity.EmailVerification;
+import com.rtms.entity.OwnerProfile;
 import com.rtms.entity.Role;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.EmailVerificationRepository;
+import com.rtms.repository.OwnerProfileRepository;
 import com.rtms.repository.RoleRepository;
 import com.rtms.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -36,13 +38,14 @@ public class RegistrationService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final EmailVerificationRepository verificationRepository;
+    private final OwnerProfileRepository ownerProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final AuditLogService auditLogService;
     private final AppProperties props;
 
     @Transactional
-    public void register(RegisterRequest req) {
+    public void register(RegisterOwnerRequest req) {
         String email = normalize(req.email());
         if (!req.password().equals(req.confirmPassword())) {
             throw ApiException.badRequest("Mật khẩu nhập lại không khớp.");
@@ -66,7 +69,9 @@ public class RegistrationService {
                 .passwordHash(passwordEncoder.encode(req.password()))
                 .active(true)
                 .emailVerified(false)
+                .mustChangePassword(false)
                 .build());
+            ownerProfileRepository.saveAndFlush(OwnerProfile.builder().user(user).build());
         } catch (DataIntegrityViolationException exception) {
             throw ApiException.conflict("Email hoặc số điện thoại đã được sử dụng.");
         }

@@ -5,12 +5,15 @@ import com.rtms.entity.enums.RoleCode;
 import com.rtms.repository.OwnerProfileRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.service.AuthService;
+import com.rtms.service.EmailService;
+import com.rtms.support.EmailCodes;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +38,7 @@ class OwnerRegistrationTest {
     @Autowired OwnerProfileRepository profiles;
     @Autowired PasswordEncoder encoder;
     @Autowired AuthService auth;
+    @MockitoBean EmailService emailService;
 
     private Map<String, Object> request() {
         return new HashMap<>(Map.of("fullName", "Chủ ngựa Test", "email", "OWNER-REGISTER@rtms.local",
@@ -47,29 +51,35 @@ class OwnerRegistrationTest {
     }
 
     @Test
-    void registrationCreatesOwnerProfileAndUsableSessionWithoutRoleEscalation() throws Exception {
+    void registrationCreatesUnverifiedOwnerWithProfileAndVerificationEnablesLogIn() throws Exception {
         var body = request();
         body.put("role", "CLUB_MANAGER");
         String response = register(body)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.user.email").value("owner-register@rtms.local"))
-                .andExpect(jsonPath("$.user.phone").value("0901234567"))
-                .andExpect(jsonPath("$.user.role").value("HORSE_OWNER"))
-                .andExpect(jsonPath("$.mustChangePassword").value(false))
+                .andExpect(jsonPath("$.accessToken").doesNotExist())
+                .andExpect(jsonPath("$.message").isNotEmpty())
                 .andReturn().getResponse().getContentAsString();
         var user = users.findByEmailIgnoreCase("owner-register@rtms.local").orElseThrow();
         assertThat(user.getRole().getCode()).isEqualTo(RoleCode.HORSE_OWNER);
+        assertThat(user.getPhone()).isEqualTo("0901234567");
+        assertThat(user.isEmailVerified()).isFalse();
+        assertThat(user.isMustChangePassword()).isFalse();
         assertThat(encoder.matches(PASSWORD, user.getPasswordHash())).isTrue();
-        assertThat(user.getPasswordHash()).isNotEqualTo(PASSWORD);
         assertThat(profiles.findById(user.getId())).isPresent();
         assertThat(response).doesNotContain("passwordHash", PASSWORD);
-        String token = json.readTree(response).get("accessToken").asText();
+
+        var login = post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("email", "owner-register@rtms.local", "password", PASSWORD)));
+        mvc.perform(login).andExpect(status().isForbidden());
+        mvc.perform(post("/api/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", "OWNER-REGISTER@rtms.local",
+                                "code", EmailCodes.lastCode(emailService, "owner-register@rtms.local")))))
+                .andExpect(status().isOk());
+        String token = json.readTree(mvc.perform(login).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.role").value("HORSE_OWNER"))
+                .andReturn().getResponse().getContentAsString()).get("accessToken").asText();
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("HORSE_OWNER"));
-        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("email", "owner-register@rtms.local", "password", PASSWORD))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("HORSE_OWNER"));
     }
 
     @Test

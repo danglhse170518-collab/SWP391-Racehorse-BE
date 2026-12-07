@@ -8,6 +8,8 @@ import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.StallStatus;
 import com.rtms.repository.*;
 import com.rtms.service.CloudinaryService;
+import com.rtms.service.EmailService;
+import com.rtms.support.EmailCodes;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -38,14 +40,23 @@ class OwnerAdmissionJourneyTest {
     @Autowired StallAssignmentRepository assignments;
     @Autowired JwtService jwt;
     @MockitoBean CloudinaryService cloudinary;
+    @MockitoBean EmailService emailService;
 
     @Test
     void registeredOwnerSubmitsHorseAndManagerAdmitsItIntoChosenStall() throws Exception {
-        var registration = mvc.perform(post("/api/auth/register").contentType("application/json").content("""
+        mvc.perform(post("/api/auth/register").contentType("application/json").content("""
                 {"fullName":"Chủ ngựa thử nghiệm","email":"journey-owner@rtms.local","phone":"0918888777",
                  "password":"JourneyOwner@123","confirmPassword":"JourneyOwner@123"}
                 """))
-                .andExpect(status().isCreated())
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/auth/verify-email").contentType("application/json").content(
+                        "{\"email\":\"journey-owner@rtms.local\",\"code\":\""
+                                + EmailCodes.lastCode(emailService, "journey-owner@rtms.local") + "\"}"))
+                .andExpect(status().isOk());
+        var registration = mvc.perform(post("/api/auth/login").contentType("application/json").content("""
+                {"email":"journey-owner@rtms.local","password":"JourneyOwner@123"}
+                """))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.role").value("HORSE_OWNER"))
                 .andReturn().getResponse().getContentAsString();
         String ownerHeader = "Bearer " + json.readTree(registration).path("accessToken").asText();

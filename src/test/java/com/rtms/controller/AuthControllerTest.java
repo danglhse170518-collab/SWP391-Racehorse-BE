@@ -114,9 +114,9 @@ class AuthControllerTest {
     }
 
     @Test
-    void unverifiedHorseOwnerCanLogIn() throws Exception {
+    void unverifiedHorseOwnerCannotLogIn() throws Exception {
         createUser("owner@rtms.local", RoleCode.HORSE_OWNER, true, false, false);
-        login("owner@rtms.local", PASSWORD).andExpect(status().isOk());
+        login("owner@rtms.local", PASSWORD).andExpect(status().isForbidden());
     }
 
     @Test

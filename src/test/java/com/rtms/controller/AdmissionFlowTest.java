@@ -3,6 +3,7 @@ package com.rtms.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rtms.service.EmailService;
+import com.rtms.support.EmailCodes;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -66,6 +67,8 @@ class AdmissionFlowTest {
         call(post("/api/auth/register"), null, Map.of("fullName", "Chủ ngựa " + SEQ.get(), "email", email,
                 "phone", String.format("086%07d", SEQ.get()), "password", "Owner@123", "confirmPassword", "Owner@123"))
                 .andExpect(status().isCreated());
+        call(post("/api/auth/verify-email"), null, Map.of("email", email,
+                "code", EmailCodes.lastCode(emailService, email))).andExpect(status().isOk());
         String token = login(email, "Owner@123");
         if (withProfile) {
             call(put("/api/owner/profile"), token, Map.of("address", "1 Lê Lợi, Q1, TP.HCM",
@@ -100,13 +103,25 @@ class AdmissionFlowTest {
     // ------------------------------------------------------------------ tests
 
     @Test
-    void ownerSignUpCanLogInWithoutEmailVerification() throws Exception {
+    void ownerMustVerifyEmailBeforeLogIn() throws Exception {
         String email = "signup" + SEQ.incrementAndGet() + "@test.local";
         Map<String, String> reg = Map.of("fullName", "Nguyễn Văn A", "email", email, "phone", "0912345678",
                 "password", "Owner@123", "confirmPassword", "Owner@123");
         call(post("/api/auth/register"), null, reg).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty());
+                .andExpect(jsonPath("$.accessToken").doesNotExist());
         call(post("/api/auth/register"), null, reg).andExpect(status().isConflict());
+        call(post("/api/auth/login"), null, Map.of("email", email, "password", "Owner@123"))
+                .andExpect(status().isForbidden());
+
+        String code = EmailCodes.lastCode(emailService, email);
+        String wrong = code.equals("000000") ? "111111" : "000000";
+        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", wrong))
+                .andExpect(status().isBadRequest());
+        call(post("/api/auth/resend-code"), null, Map.of("email", email))
+                .andExpect(status().isTooManyRequests());
+        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", code)).andExpect(status().isOk());
+        call(post("/api/auth/verify-email"), null, Map.of("email", email, "code", code))
+                .andExpect(status().isConflict());
 
         login(email, "Owner@123");
     }

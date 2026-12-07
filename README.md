@@ -194,9 +194,13 @@ Xóa mềm ngựa giữ lại file và lịch sử, không gọi xóa hàng lo�
 Tài khoản demo (khi `SEED_DEMO_DATA=true`, mặc định bật): `vet@rtms.local`, `trainer@rtms.local`, `groom@rtms.local`,
 mật khẩu `Demo@123`; kèm khu chuồng A, B (mỗi khu 5 ô) và kho thuốc. Chưa cấu hình SMTP thì mã xác minh email in ra log.
 
+Chủ ngựa đăng ký xong chưa đăng nhập được (403) cho tới khi nhập mã 6 số gửi qua email (hết hạn sau 24 giờ,
+sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`
+(ví dụ Gmail SMTP với App Password); không đặt thì mã chỉ nằm trong log của server.
+
 | Ai | Method | Path | Việc |
 |---|---|---|---|
-| Khách | POST | `/api/auth/register` | Đăng ký chủ ngựa, gửi mã 6 số |
+| Khách | POST | `/api/auth/register` | Đăng ký chủ ngựa, gửi mã 6 số (không trả token) |
 | Khách | POST | `/api/auth/verify-email` | Xác minh email |
 | Khách | POST | `/api/auth/resend-code` | Gửi lại mã (sau 60 giây, tối đa 5 lần/ngày) |
 | Chủ ngựa | GET/PUT | `/api/owner/profile` | Địa chỉ, CCCD hoặc mã số thuế (bắt buộc trước khi nộp) |
