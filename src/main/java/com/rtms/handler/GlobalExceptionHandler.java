@@ -2,6 +2,8 @@ package com.rtms.handler;
 
 import com.rtms.exception.ApiException;
 import com.rtms.response.ErrorResponse;
+import com.rtms.service.UploadPolicyService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,7 +20,10 @@ import java.util.Map;
 
 @Slf4j
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler {
+
+    private final UploadPolicyService uploadPolicy;
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApi(ApiException ex) {
@@ -50,7 +55,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleTooLarge(MaxUploadSizeExceededException ex) {
-        return ResponseEntity.badRequest().body(ErrorResponse.of(400, "File vượt quá dung lượng cho phép (10 MB)."));
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(ErrorResponse.of(413,
+                "File hoặc tổng yêu cầu vượt quá dung lượng cho phép. Giới hạn mỗi file: "
+                        + uploadPolicy.fileLimitLabel() + ", giới hạn tổng yêu cầu: " + uploadPolicy.requestLimitLabel() + "."));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

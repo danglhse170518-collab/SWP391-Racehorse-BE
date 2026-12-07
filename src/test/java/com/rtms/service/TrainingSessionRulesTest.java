@@ -34,8 +34,14 @@ class TrainingSessionRulesTest {
             .minDistanceM(800).maxDistanceM(1600).lightPct(70).mediumPct(30).heavyPct(0).build();
     private final TrainingPlan plan = TrainingPlan.builder().id(1L).template(template).phase(TrainingPhase.BASE)
             .startDate(monday.minusWeeks(2)).endDate(monday.plusWeeks(4)).status(PlanStatus.ACTIVE).build();
-    private final Horse horse = Horse.builder().id(1L).birthDate(today.minusYears(4)).healthStatus(HealthStatus.ELIGIBLE)
-            .lifeStatus(LifeStatus.ACTIVE).build();
+    private final Horse horse = withId(1L, Horse.builder().birthDate(today.minusYears(4)).healthStatus(HealthStatus.ELIGIBLE)
+            .lifeStatus(LifeStatus.ACTIVE).build());
+
+    /** Horse.builder() không có id (BaseEntity), nên gán id sau khi build. */
+    private static Horse withId(long id, Horse horse) {
+        horse.setId(id);
+        return horse;
+    }
 
     private long nextId = 100;
 
@@ -219,7 +225,7 @@ class TrainingSessionRulesTest {
 
     @Test
     void horseUnderTwoCannotTrainHeavy() {
-        Horse young = Horse.builder().id(2L).birthDate(monday.minusYears(1)).healthStatus(HealthStatus.ELIGIBLE).build();
+        Horse young = withId(2L, Horse.builder().birthDate(monday.minusYears(1)).healthStatus(HealthStatus.ELIGIBLE).build());
         assertThatThrownBy(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.HEAVY), young, false, List.of(),
                 List.of(), LIMITS, today)).hasMessageContaining("dưới 2 tuổi");
         assertThatCode(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.MEDIUM), young, false, List.of(),
@@ -228,21 +234,21 @@ class TrainingSessionRulesTest {
 
     @Test
     void horseExactlyTwoOnTheSessionDateMayTrainHeavy() {
-        Horse two = Horse.builder().id(3L).birthDate(monday.minusYears(2)).healthStatus(HealthStatus.ELIGIBLE).build();
+        Horse two = withId(3L, Horse.builder().birthDate(monday.minusYears(2)).healthStatus(HealthStatus.ELIGIBLE).build());
         assertThatCode(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.HEAVY), two, false, List.of(),
                 List.of(), LIMITS, today)).doesNotThrowAnyException();
     }
 
     @Test
     void unknownBirthDateSkipsTheAgeRule() {
-        Horse unknown = Horse.builder().id(4L).healthStatus(HealthStatus.ELIGIBLE).build();
+        Horse unknown = withId(4L, Horse.builder().healthStatus(HealthStatus.ELIGIBLE).build());
         assertThatCode(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.HEAVY), unknown, false, List.of(),
                 List.of(), LIMITS, today)).doesNotThrowAnyException();
     }
 
     @Test
     void monitoringHorseGetsOnlyLightSessions() {
-        Horse monitoring = Horse.builder().id(5L).birthDate(today.minusYears(4)).healthStatus(HealthStatus.MONITORING).build();
+        Horse monitoring = withId(5L, Horse.builder().birthDate(today.minusYears(4)).healthStatus(HealthStatus.MONITORING).build());
         assertThatThrownBy(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.MEDIUM), monitoring, false,
                 List.of(), List.of(), LIMITS, today)).hasMessageContaining("chỉ được xếp buổi tập Nhẹ");
         assertThatThrownBy(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.HEAVY), monitoring, false,
@@ -264,7 +270,7 @@ class TrainingSessionRulesTest {
     @Test
     void injuredOrQuarantinedHorseGetsNoSessionAtAll() {
         for (HealthStatus status : new HealthStatus[]{HealthStatus.INJURED, HealthStatus.QUARANTINE}) {
-            Horse sick = Horse.builder().id(6L).birthDate(today.minusYears(4)).healthStatus(status).build();
+            Horse sick = withId(6L, Horse.builder().birthDate(today.minusYears(4)).healthStatus(status).build());
             assertThatThrownBy(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.LIGHT), sick, false, List.of(),
                     List.of(), LIMITS, today)).hasMessageContaining(status.label());
         }

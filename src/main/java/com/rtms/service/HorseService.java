@@ -1,67 +1,68 @@
 package com.rtms.service;
 
+import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.SaveHorseRequest;
+import com.rtms.dto.request.PapersCheckRequest;
+import com.rtms.dto.response.AdmissionResponse;
+import com.rtms.dto.response.HorseDocumentResponse;
+import com.rtms.dto.response.HorseResponse;
+import com.rtms.dto.response.HorseMedicalHistoryResponse;
+import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.Horse;
 import com.rtms.entity.User;
+import com.rtms.entity.enums.DocumentType;
 import com.rtms.entity.enums.LifeStatus;
-import com.rtms.exception.ApiException;
-import com.rtms.repository.HorseRepository;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import com.rtms.entity.enums.HorseRegistrationStatus;
+import com.rtms.response.PageResponse;
+import org.springframework.web.multipart.MultipartFile;
 
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Optional;
 
-@Service
-@RequiredArgsConstructor
-public class HorseService {
+public interface HorseService {
+    PageResponse<HorseResponse> list(AuthUser user, String search, LifeStatus status,
+                                     HorseRegistrationStatus registrationStatus, HealthStatus healthStatus, int page, int size);
 
-    /** Ngựa còn cần người phụ trách: đang ở trung tâm hoặc chờ nhập chuồng. */
-    public static final Set<LifeStatus> IN_CARE = EnumSet.of(LifeStatus.ACTIVE, LifeStatus.PENDING_ADMISSION);
+    PageResponse<HorseMedicalHistoryResponse> medicalHistory(Long id, AuthUser user, boolean weightsOnly, int page, int size);
 
-    private final HorseRepository horseRepository;
+    Horse getById(Long id);
 
-    @Transactional(readOnly = true)
-    public Horse getById(Long id) {
-        return horseRepository.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
-    }
+    HorseResponse get(Long id, AuthUser user);
 
-    @Transactional(readOnly = true)
-    public List<Horse> horsesOfTrainer(Long trainerId) {
-        return horseRepository.findByTrainer_IdAndLifeStatusInOrderByName(trainerId, IN_CARE);
-    }
+    HorseResponse create(SaveHorseRequest request, AuthUser user);
 
-    @Transactional(readOnly = true)
-    public List<Horse> horsesOfVet(Long vetId) {
-        return horseRepository.findByVet_IdAndLifeStatusInOrderByName(vetId, IN_CARE);
-    }
+    HorseResponse update(Long id, SaveHorseRequest request, AuthUser user);
 
-    /** Số ngựa còn ở trung tâm hoặc chờ nhập chuồng của chủ ngựa. */
-    @Transactional(readOnly = true)
-    public long countOwnerHorsesInCare(Long ownerId) {
-        return horseRepository.countByOwner_IdAndLifeStatusIn(ownerId, IN_CARE);
-    }
+    HorseResponse submit(Long id, AuthUser user);
 
-    /** Chuyển ngựa đang phụ trách của HLV cũ sang HLV mới. Trả về số ngựa. */
-    @Transactional
-    public int handOverTrainer(Long fromTrainerId, User to) {
-        List<Horse> horses = horsesOfTrainer(fromTrainerId);
-        horses.forEach(h -> h.setTrainer(to));
-        return horses.size();
-    }
+    HorseResponse approve(Long id, Integer stallId, AuthUser user);
 
-    /** Chuyển ngựa đang phụ trách của bác sĩ thú y cũ sang bác sĩ mới. Trả về số ngựa. */
-    @Transactional
-    public int handOverVet(Long fromVetId, User to) {
-        List<Horse> horses = horsesOfVet(fromVetId);
-        horses.forEach(h -> h.setVet(to));
-        return horses.size();
-    }
+    HorseResponse referToVet(Long id, PapersCheckRequest papers, AuthUser user);
 
-    /** Ngựa đang ở trung tâm và có ô chuồng, kèm khu và Groom phụ trách (Flow 04). */
-    @Transactional(readOnly = true)
-    public List<Horse> activeInStalls() {
-        return horseRepository.findInStallsByLifeStatus(LifeStatus.ACTIVE);
-    }
+    Optional<AdmissionResponse> review(Long id, AuthUser user);
+
+    List<AvailableStall> availableStalls(AuthUser user);
+
+    record AvailableStall(Integer id, String code, String areaName) {}
+
+    HorseResponse reject(Long id, String reason, AuthUser user);
+
+    void delete(Long id, AuthUser user);
+
+    HorseResponse photo(Long id, AuthUser user, MultipartFile file);
+
+    void deletePhoto(Long id, AuthUser user);
+
+    List<HorseDocumentResponse> documents(Long id, AuthUser user);
+
+    HorseDocumentResponse document(Long id, Long documentId, DocumentType type, MultipartFile file, AuthUser user);
+
+    void deleteDocument(Long id, Long documentId, AuthUser user);
+
+    List<Horse> horsesOfTrainer(Long trainerId);
+    List<Horse> horsesOfVet(Long vetId);
+    long countOwnerHorsesInCare(Long ownerId);
+    int handOverTrainer(Long fromTrainerId, User to);
+    int handOverVet(Long fromVetId, User to);
+    List<Horse> activeInStalls();
 }

@@ -5,6 +5,10 @@ spring:
     url: jdbc:h2:mem:rtms;MODE=MySQL;DB_CLOSE_DELAY=-1
     username: sa
     password:
+  servlet:
+    multipart:
+      max-file-size: -1
+      max-request-size: -1
   jpa:
     hibernate:
       ddl-auto: create-drop
@@ -28,3 +32,14 @@ app:
     admin-full-name: Club Manager
     admin-phone: "0900000000"
     demo-data: true
+  verification:
+    code-valid-hours: 24
+    resend-cooldown-seconds: 60
+    max-sends-per-day: 5
+    max-wrong-attempts: 5
+    unverified-retention-days: 7
+  upload:
+    dir: target/test-uploads
+    max-document-bytes: 10485760
+  mail:
+    from: no-reply@rtms.local

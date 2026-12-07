@@ -19,6 +19,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+import java.util.Map;
+
 @Tag(name = "Quản lý tài khoản nhân viên")
 @RestController
 @RequestMapping("/api/staff-accounts")
@@ -36,6 +39,12 @@ public class StaffAccountController {
                                                      @RequestParam(defaultValue = "0") int page,
                                                      @RequestParam(defaultValue = "20") int size) {
         return service.search(role, active, q, page, size);
+    }
+
+    @Operation(summary = "Các vai trò có thể cấp khi tạo tài khoản (trừ chủ ngựa)")
+    @GetMapping("/roles")
+    public List<Map<String, String>> roles() {
+        return service.creatableRoles();
     }
 
     @Operation(summary = "Chi tiết tài khoản")

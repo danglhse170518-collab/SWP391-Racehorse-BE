@@ -653,4 +653,3 @@ CREATE TABLE `system_settings` (
   `description` VARCHAR(255) NULL,
   CONSTRAINT `pk_system_settings` PRIMARY KEY (`setting_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Configurable numbers such as thresholds, care intervals and deadlines.';
-

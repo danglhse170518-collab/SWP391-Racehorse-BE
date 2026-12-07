@@ -218,7 +218,8 @@ class TrainingRepositoryTest extends TrainingTestBase {
 
     @Test
     void notificationLookupSeesOnlyRecentMessagesWithSameTitle() {
-        notifications.save(Notification.builder().user(trainer).title("Ngựa chưa có giáo án").content("x").build());
+        notifications.save(Notification.builder().user(trainer).title("Ngựa chưa có giáo án").content("x")
+                .createdAt(LocalDateTime.now()).build());
         LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
 
         assertThat(notifications.existsByUser_IdAndTitleAndCreatedAtAfter(trainer.getId(), "Ngựa chưa có giáo án", startOfDay)).isTrue();

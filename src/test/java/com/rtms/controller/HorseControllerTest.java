@@ -1,0 +1,363 @@
+package com.rtms.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rtms.config.security.AuthUser;
+import com.rtms.entity.Horse;
+import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.Stall;
+import com.rtms.entity.StableArea;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.LifeStatus;
+import com.rtms.entity.enums.RoleCode;
+import com.rtms.repository.HorseRepository;
+import com.rtms.repository.MedicalRecordRepository;
+import com.rtms.repository.StallRepository;
+import com.rtms.repository.StableAreaRepository;
+import com.rtms.repository.RoleRepository;
+import com.rtms.repository.UserRepository;
+import com.rtms.service.CloudinaryService;
+import com.rtms.service.RoutineExamScheduleService;
+import org.hamcrest.Matchers;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.DayOfWeek;
+import java.util.List;
+import java.util.Set;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class HorseControllerTest {
+
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    UserRepository users;
+    @Autowired
+    RoleRepository roles;
+    @Autowired
+    HorseRepository horses;
+    @Autowired
+    MedicalRecordRepository medicalRecords;
+    @Autowired
+    StallRepository stalls;
+    @Autowired
+    StableAreaRepository stableAreas;
+    @Autowired
+    RoutineExamScheduleService routineSchedule;
+
+    private Long ownerId;
+
+    private Long ownerId() {
+        if (ownerId == null) {
+            ownerId = users.saveAndFlush(User.builder()
+                    .fullName("Test owner")
+                    .email("horse-tests-owner@rtms.local")
+                    .role(roles.findByCode(RoleCode.HORSE_OWNER).orElseThrow())
+                    .passwordHash("unused")
+                    .active(true)
+                    .emailVerified(true)
+                    .mustChangePassword(false)
+                    .build()).getId();
+        }
+        return ownerId;
+    }
+
+    @MockitoBean
+    CloudinaryService cloudinary;
+
+    private RequestPostProcessor as(RoleCode role, Long id) {
+        var u = new AuthUser(id, "test@local", role, Set.of(), false, "test", Instant.now().plusSeconds(600));
+        return authentication(new UsernamePasswordAuthenticationToken(u, null, u.authorities()));
+    }
+
+    @Test
+    void horseApiRequiresAuthentication() throws Exception {
+        mvc.perform(get("/api/horses")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void managerCreatesAndEditsDraftForAnOwnerWithoutChangingOwnership() throws Exception {
+        long managerId = users.findByEmailIgnoreCase("admin@rtms.local").orElseThrow().getId();
+        var manager = as(RoleCode.CLUB_MANAGER, managerId);
+        String body = mvc.perform(post("/api/horses").with(manager)
+                        .contentType("application/json")
+                        .content("{\"name\":\"Managed draft\",\"sex\":\"MALE\",\"ownerId\":" + ownerId() + "}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.ownerId").value(ownerId()))
+                .andReturn().getResponse().getContentAsString();
+        long id = new ObjectMapper().readTree(body).get("id").asLong();
+        String path = "/api/horses/" + id;
+        mvc.perform(put(path).with(manager).contentType("application/json")
+                        .content("{\"name\":\"Updated draft\",\"sex\":\"MALE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ownerId").value(ownerId()));
+        mvc.perform(put(path).with(manager).contentType("application/json")
+                        .content("{\"name\":\"Invalid transfer\",\"sex\":\"MALE\",\"ownerId\":9999}"))
+                .andExpect(status().isConflict());
+        mvc.perform(get(path + "/medical-history").with(as(RoleCode.HORSE_OWNER, 9999L)))
+                .andExpect(status().isForbidden());
+        horses.findById(id).orElseThrow().setRegistrationStatus(com.rtms.entity.enums.HorseRegistrationStatus.SUBMITTED);
+        mvc.perform(put(path).with(manager).contentType("application/json")
+                        .content("{\"name\":\"In review\",\"sex\":\"MALE\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void treatmentRemainsOpenUntilVetRecordsRecovery() throws Exception {
+        long vetId = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow().getId();
+        var vet = as(RoleCode.VETERINARIAN, vetId);
+        Horse horse = horses.saveAndFlush(Horse.builder().name("Treatment horse").sex(HorseSex.MALE)
+                .lifeStatus(LifeStatus.ACTIVE).build());
+        String base = "/api/horses/" + horse.getId();
+        String entry = "$.items[?(@.id == " + horse.getId() + ")]";
+        mvc.perform(post(base + "/routine-exams").with(vet).contentType("application/json")
+                        .content("{\"healthStatus\":\"INJURED\",\"weightKg\":480}"))
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/treatment/queue").with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath(entry).isNotEmpty());
+        mvc.perform(get("/api/horses").param("status", "ACTIVE").param("healthStatus", "INJURED").with(vet))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].id", Matchers.hasItem(horse.getId().intValue())));
+        mvc.perform(get("/api/horses").param("status", "ACTIVE").param("healthStatus", "ELIGIBLE").with(vet))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].id",
+                        Matchers.not(Matchers.hasItem(horse.getId().intValue()))));
+        mvc.perform(post(base + "/routine-exams").with(vet).contentType("application/json")
+                        .content("{\"healthStatus\":\"ELIGIBLE\",\"weightKg\":480}"))
+                .andExpect(status().isConflict());
+        String path = base + "/treatment-exams";
+        String recovery = "{\"diagnosis\":\"Tái khám đã hồi phục\",\"recovered\":true}";
+        mvc.perform(post(path).with(as(RoleCode.HORSE_OWNER, ownerId())).contentType("application/json").content(recovery))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).with(vet).contentType("application/json").content("""
+                {"diagnosis":"Cần theo dõi","prescription":"Đơn do bác sĩ nhập","treatmentPlan":"Tái khám",
+                "recovered":false}
+                """)).andExpect(status().isCreated()).andExpect(jsonPath("$.prescription").value("Đơn do bác sĩ nhập"));
+        mvc.perform(get("/api/treatment/queue").with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath(entry).isNotEmpty());
+        mvc.perform(post(path).with(vet).contentType("application/json").content(recovery))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.healthStatus").value("ELIGIBLE"));
+        mvc.perform(get("/api/treatment/queue").with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath(entry).isEmpty());
+        mvc.perform(get(path).with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(2))
+                .andExpect(jsonPath("$.items[0].healthStatus").value("ELIGIBLE"));
+        mvc.perform(post(path).with(vet).contentType("application/json").content(recovery))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void scheduledExamSendsOneReminderAndCompletesOnlyAfterSaving() throws Exception {
+        long vetId = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow().getId();
+        var vet = as(RoleCode.VETERINARIAN, vetId);
+        var area = stableAreas.save(StableArea.builder().name("Khu kiểm tra lịch").build());
+        if (area.getId() % 2 == 0) {
+            area = stableAreas.save(StableArea.builder().name("Khu kiểm tra thứ Hai").build());
+        }
+        var stall = stalls.save(Stall.builder().code("KS-01").area(area).build());
+        Horse horse = horses.saveAndFlush(Horse.builder().name("Ngựa có lịch").sex(HorseSex.MALE)
+                .lifeStatus(LifeStatus.ACTIVE).stall(stall).build());
+        String schedulePath = "/api/routine-exams/schedule";
+        String entry = "$.items[?(@.horseId == " + horse.getId() + ")]";
+        var schedule = routineSchedule.currentWeek();
+        var slot = schedule.items().stream().filter(item -> item.horseId().equals(horse.getId())).findFirst().orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(slot.scheduledFor().getDayOfWeek()).isEqualTo(DayOfWeek.MONDAY);
+        mvc.perform(get(schedulePath).with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath(entry + ".stallCode").value(Matchers.hasItem("KS-01")));
+        mvc.perform(get(schedulePath).with(as(RoleCode.HORSE_OWNER, ownerId()))).andExpect(status().isForbidden());
+        routineSchedule.sendDueReminders(slot.scheduledFor());
+        routineSchedule.sendDueReminders(slot.scheduledFor());
+        String link = "/horse-workflow.html?routineDate=" + slot.scheduledFor() + "&areaId=" + area.getId();
+        mvc.perform(get("/api/routine-exams/reminders").with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.link == '" + link + "')]").value(Matchers.hasSize(1)));
+
+        String path = "/api/horses/" + horse.getId() + "/routine-exams";
+        String exam = """
+                {"healthStatus":"INJURED","weightKg":481,"note":"Kiểm tra chân","scheduledFor":"%s","stallId":%d}
+                """;
+        mvc.perform(post(path).with(vet).contentType("application/json")
+                        .content(exam.formatted(slot.scheduledFor(), stall.getId() + 10000)))
+                .andExpect(status().isConflict());
+        mvc.perform(post(path).with(vet).contentType("application/json")
+                        .content(exam.formatted(slot.scheduledFor(), stall.getId())))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.healthStatus").value("INJURED"))
+                .andExpect(jsonPath("$.note").value("Kiểm tra chân"));
+        mvc.perform(get(schedulePath).with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath(entry + ".status").value(Matchers.hasItem("COMPLETED")));
+        mvc.perform(post(path).with(vet).contentType("application/json")
+                        .content(exam.formatted(slot.scheduledFor(), stall.getId())))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void vetCanListFarmHorsesAndRecordRoutineChecksSeparatelyFromAdmission() throws Exception {
+        long vetId = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow().getId();
+        var vet = as(RoleCode.VETERINARIAN, vetId);
+        Horse active = horses.saveAndFlush(Horse.builder().name("Farm checklist horse").sex(HorseSex.MALE)
+                .lifeStatus(LifeStatus.ACTIVE).build());
+        long pendingId = create();
+        medicalRecords.saveAndFlush(MedicalRecord.builder().horse(active).vet(users.getReferenceById(vetId))
+                .examDate(LocalDateTime.now()).diagnosis("Admission").build());
+        String path = "/api/horses/" + active.getId() + "/routine-exams";
+        String exam = "{\"healthStatus\":\"MONITORING\",\"weightKg\":480.5,\"note\":\"Follow up\"}";
+        mvc.perform(get("/api/horses").param("status", "ACTIVE").with(vet))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].id", Matchers.hasItem(active.getId().intValue())))
+                .andExpect(jsonPath("$.items[*].id", Matchers.not(Matchers.hasItem((int) pendingId))));
+        mvc.perform(post(path).with(as(RoleCode.HORSE_OWNER, ownerId())).contentType("application/json").content(exam))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/horses/" + pendingId + "/routine-exams").with(vet)
+                        .contentType("application/json").content(exam))
+                .andExpect(status().isConflict());
+        mvc.perform(post(path).with(vet).contentType("application/json").content("{\"healthStatus\":\"MONITORING\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).with(vet).contentType("application/json").content(exam))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.weightKg").value(480.5));
+        mvc.perform(get(path).with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].note").value("Follow up"));
+        mvc.perform(get("/api/horses/" + active.getId()).with(vet)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.healthStatus").value("MONITORING"))
+                .andExpect(jsonPath("$.weightKg").value(480.5));
+    }
+
+    private long create() throws Exception {
+        String body = mvc.perform(post("/api/horses")
+                        .with(as(RoleCode.HORSE_OWNER, ownerId()))
+                        .contentType("application/json")
+                        .content("{\"name\":\"Thunder\",\"sex\":\"MALE\",\"external\":false,\"microchipId\":\"123456789012345\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lifeStatus").value("PENDING_ADMISSION"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return new ObjectMapper().readTree(body).get("id").asLong();
+    }
+
+    @Test
+    void crudAndSoftDelete() throws Exception {
+        long id = create();
+        mvc.perform(get("/api/horses/" + id).with(as(RoleCode.CLUB_MANAGER, 1L))).andExpect(status().isOk());
+        mvc.perform(put("/api/horses/" + id)
+                        .with(as(RoleCode.HORSE_OWNER, ownerId()))
+                        .contentType("application/json")
+                        .content("{\"name\":\"Storm\",\"sex\":\"MALE\",\"external\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Storm"));
+        mvc.perform(get("/api/horses").param("search", "Storm").with(as(RoleCode.CLUB_MANAGER, 1L)))
+                .andExpect(jsonPath("$.totalItems").value(1));
+        mvc.perform(delete("/api/horses/" + id).with(as(RoleCode.HORSE_OWNER, ownerId())))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/horses/" + id).with(as(RoleCode.CLUB_MANAGER, 1L)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void certificateNumbersMayRepeatAndMicrochipsKeepLeadingZeros() throws Exception {
+        for (String chip : List.of("", "   ", "000123456789012")) {
+            mvc.perform(post("/api/horses").with(as(RoleCode.HORSE_OWNER, ownerId()))
+                            .contentType("application/json")
+                            .content("""
+                                    {"name":"Storm","sex":"MALE","microchipId":"%s","registrationNo":"VN-001"}
+                                    """.formatted(chip)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.code").value(Matchers.matchesPattern("HR-[0-9]{4,}")))
+                    .andExpect(jsonPath("$.registrationNo").value("VN-001"))
+                    .andExpect(jsonPath("$.microchipId").value(chip.isBlank() ? Matchers.nullValue() : Matchers.is(chip)));
+        }
+    }
+
+    @Test
+    void duplicateChipAndInvalidInput() throws Exception {
+        create();
+        mvc.perform(post("/api/horses")
+                        .with(as(RoleCode.HORSE_OWNER, ownerId()))
+                        .contentType("application/json")
+                        .content("{\"name\":\"Second\",\"sex\":\"MALE\",\"external\":false,\"microchipId\":\"123456789012345\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/horses")
+                        .with(as(RoleCode.HORSE_OWNER, ownerId()))
+                        .contentType("application/json")
+                        .content("{\"name\":\"\",\"sex\":\"MALE\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void ownerCannotReadOthersHorseAndTrainerCannotWrite() throws Exception {
+        long id = create();
+        mvc.perform(get("/api/horses/" + id).with(as(RoleCode.HORSE_OWNER, 999L)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/horses").with(as(RoleCode.HORSE_OWNER, 999L)))
+                .andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(delete("/api/horses/" + id).with(as(RoleCode.HEAD_TRAINER, 2L)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/horses")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void optionalParentsCanBeOmittedAndMissingParentsHaveSpecificErrors() throws Exception {
+        for (String parent : List.of("sireId", "damId")) {
+            mvc.perform(post("/api/horses")
+                            .with(as(RoleCode.HORSE_OWNER, ownerId()))
+                            .contentType("application/json")
+                            .content("{\"name\":\"Child\",\"sex\":\"MALE\",\"" + parent + "\":99999999}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message")
+                            .value(Matchers.containsString(parent.equals("sireId") ? "ngựa bố" : "ngựa mẹ")));
+        }
+        mvc.perform(post("/api/horses")
+                        .with(as(RoleCode.HORSE_OWNER, ownerId()))
+                        .contentType("application/json")
+                        .content("{\"name\":\"Child\",\"sex\":\"MALE\",\"sireId\":0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.sireId").exists());
+        mvc.perform(post("/api/horses")
+                        .with(as(RoleCode.HORSE_OWNER, ownerId()))
+                        .contentType("application/json")
+                        .content("{\"name\":\"Child without pedigree\",\"sex\":\"MALE\",\"sireId\":null,\"damId\":null}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.registrationStatus").value("DRAFT"));
+    }
+
+    @Test
+    void uploadPhotoAndDocumentBelongToHorse() throws Exception {
+        long id = create();
+        when(cloudinary.upload(any(), eq(true)))
+                .thenReturn(new CloudinaryService.Asset("https://res.cloudinary.com/test/photo.jpg", "photo", "image"));
+        mvc.perform(multipart(HttpMethod.PUT, "/api/horses/" + id + "/photo")
+                        .file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[]{1}))
+                        .with(as(RoleCode.HORSE_OWNER, ownerId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.photoUrl").value("https://res.cloudinary.com/test/photo.jpg"));
+        when(cloudinary.upload(any(), eq(false)))
+                .thenReturn(new CloudinaryService.Asset("https://res.cloudinary.com/test/paper.pdf", "paper.pdf", "raw"));
+        mvc.perform(multipart("/api/horses/" + id + "/documents")
+                        .file(new MockMultipartFile("file", "paper.pdf", "application/pdf", new byte[]{1}))
+                        .param("docType", "OWNERSHIP_PROOF")
+                        .with(as(RoleCode.HORSE_OWNER, ownerId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.docType").value("OWNERSHIP_PROOF"));
+        mvc.perform(get("/api/horses/" + id + "/documents").with(as(RoleCode.CLUB_MANAGER, 1L)))
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(delete("/api/horses/" + id + "/documents/999999").with(as(RoleCode.HORSE_OWNER, ownerId())))
+                .andExpect(status().isNotFound());
+    }
+}

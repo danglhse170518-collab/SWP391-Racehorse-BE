@@ -1,0 +1,107 @@
+package com.rtms.dto.response;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.rtms.entity.AdmissionDocument;
+import com.rtms.entity.Horse;
+import com.rtms.entity.HorseAdmission;
+import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.AdmissionStatus;
+import com.rtms.entity.enums.DocumentType;
+import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.LifeStatus;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Hồ sơ nhập chuồng. statusLabel là chữ tiếng Việt để hiển thị (SRS: không hiện mã trạng thái).
+ * Danh sách (summary) không kèm documents và exam.
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record AdmissionResponse(
+        Long id,
+        AdmissionStatus status,
+        String statusLabel,
+        HorseInfo horse,
+        OwnerInfo owner,
+        LocalDateTime submittedAt,
+        String returnReason,
+        LocalDate arrivalDate,
+        boolean papersChecked,
+        ExamInfo exam,
+        LocalDateTime decidedAt,
+        String decisionReason,
+        List<DocumentInfo> documents,
+        LocalDateTime createdAt,
+        LocalDateTime updatedAt
+) {
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record HorseInfo(Long id, String code, String name, LocalDate birthDate, HorseSex sex, String color,
+                            String microchipId, String registrationNo, ParentInfo sire, ParentInfo dam,
+                            HealthStatus healthStatus, LifeStatus lifeStatus, String stallCode,
+                            LocalDate admittedAt, BigDecimal weightKg) {}
+
+    public record ParentInfo(Long id, String code, String name, String registrationNo, boolean external) {}
+
+    public record OwnerInfo(Long id, String fullName, String email, String phone) {}
+
+    public record ExamInfo(Long id, String vetName, LocalDateTime examDate, String symptoms, String diagnosis,
+                           HealthStatus healthStatus, Boolean fitForTraining, BigDecimal examFee,
+                           Boolean approvedForAdmission) {}
+
+    public record DocumentInfo(Long id, DocumentType docType, String originalName, String contentType,
+                               LocalDateTime uploadedAt) {}
+
+    public static AdmissionResponse from(HorseAdmission a) {
+        return build(a, true);
+    }
+
+    public static AdmissionResponse summary(HorseAdmission a) {
+        return build(a, false);
+    }
+
+    private static AdmissionResponse build(HorseAdmission a, boolean detail) {
+        Horse h = a.getHorse();
+        User o = h.getOwner();
+        MedicalRecord m = detail ? a.getExamRecord() : null;
+        return new AdmissionResponse(
+                a.getId(), a.getStatus(), statusLabel(a.getStatus()),
+                new HorseInfo(h.getId(), h.getCode(), h.getName(), h.getBirthDate(), h.getSex(), h.getColor(),
+                        h.getMicrochipId(), h.getRegistrationNo(), parent(h.getSire()), parent(h.getDam()),
+                        h.getHealthStatus(), h.getLifeStatus(), h.getStall() == null ? null : h.getStall().getCode(),
+                        h.getAdmittedAt(), h.getWeightKg()),
+                o == null ? null : new OwnerInfo(o.getId(), o.getFullName(), o.getEmail(), o.getPhone()),
+                a.getSubmittedAt(), a.getReturnReason(), a.getArrivalDate(), a.isPapersChecked(),
+                m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),
+                        m.getDiagnosis(), m.getHealthStatusAfter(), m.getFitForTraining(), m.getExamFee(),
+                        m.getApprovedForAdmission()),
+                a.getDecidedAt(), a.getDecisionReason(),
+                detail ? a.getDocuments().stream().map(AdmissionResponse::document).toList() : null,
+                a.getCreatedAt(), a.getUpdatedAt());
+    }
+
+    private static ParentInfo parent(Horse p) {
+        return p == null ? null : new ParentInfo(p.getId(), p.getCode(), p.getName(), p.getRegistrationNo(), p.isExternal());
+    }
+
+    private static DocumentInfo document(AdmissionDocument d) {
+        return new DocumentInfo(d.getId(), d.getDocType(), d.getOriginalName(), d.getContentType(), d.getUploadedAt());
+    }
+
+    public static String statusLabel(AdmissionStatus s) {
+        return switch (s) {
+            case WAITING_STALL, CANCELLED -> s.label();
+            case DRAFT -> "Nháp";
+            case SUBMITTED -> "Đã nộp";
+            case RETURNED -> "Bị trả lại";
+            case SCHEDULED -> "Đã hẹn ngày đến";
+            case ADMITTED -> "Đã nhận vào chuồng";
+            case REJECTED -> "Bị từ chối";
+        };
+    }
+}
