@@ -55,6 +55,10 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
 
     long countByOwner_IdAndLifeStatusIn(Long ownerId, Collection<LifeStatus> statuses);
 
+    long countByTrainer_IdAndLifeStatusIn(Long trainerId, Collection<LifeStatus> statuses);
+
+    long countByVet_IdAndLifeStatusIn(Long vetId, Collection<LifeStatus> statuses);
+
     /** Ngựa có ô chuồng theo trạng thái vòng đời (Flow 04: sinh việc chăm sóc hằng ngày). */
     @Query("""
             select h from Horse h join fetch h.stall s join fetch s.area left join fetch s.groom

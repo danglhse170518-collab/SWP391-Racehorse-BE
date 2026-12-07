@@ -152,12 +152,12 @@ public class AdmissionController {
         return admissionService.checkPapers(me, id, request);
     }
 
-    @Operation(summary = "[Quản lý] Nhận ngựa và xếp ô chuồng")
+    @Operation(summary = "[Quản lý] Nhận ngựa, xếp ô chuồng và gán HLV, bác sĩ phụ trách (để trống = người ít ngựa nhất)")
     @PostMapping("/{id}/admit")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public AdmissionResponse admit(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                    @Valid @RequestBody AdmitRequest request) {
-        return admissionService.admit(me, id, request.stallId());
+        return admissionService.admit(me, id, request.stallId(), request.trainerId(), request.vetId());
     }
 
     @Operation(summary = "[Quản lý] Từ chối hồ sơ, kèm lý do")

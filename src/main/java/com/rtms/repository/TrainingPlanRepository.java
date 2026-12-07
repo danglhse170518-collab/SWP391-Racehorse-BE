@@ -53,4 +53,6 @@ public interface TrainingPlanRepository extends JpaRepository<TrainingPlan, Long
                               @Param("phase") TrainingPhase phase, @Param("status") PlanStatus status, Pageable pageable);
 
     long countByTrainer_IdAndStatus(Long trainerId, PlanStatus status);
+
+    List<TrainingPlan> findByTrainer_IdAndStatus(Long trainerId, PlanStatus status);
 }

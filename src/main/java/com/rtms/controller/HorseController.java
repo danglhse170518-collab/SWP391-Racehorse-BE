@@ -1,6 +1,7 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.AssignStaffRequest;
 import com.rtms.dto.request.SaveHorseRequest;
 import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.response.AdmissionResponse;
@@ -13,6 +14,8 @@ import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.response.PageResponse;
 import com.rtms.service.HorseService;
+import com.rtms.service.ResponsibleStaffService;
+import com.rtms.repository.UserRepository;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -37,6 +40,8 @@ import java.util.List;
 public class HorseController {
 
     private final HorseService service;
+    private final ResponsibleStaffService responsibleStaff;
+    private final UserRepository users;
 
     @GetMapping
     public PageResponse<HorseResponse> list(@AuthenticationPrincipal AuthUser user,
@@ -75,6 +80,14 @@ public class HorseController {
     public HorseResponse create(@Valid @RequestBody SaveHorseRequest request,
                                 @AuthenticationPrincipal AuthUser user) {
         return service.create(request, user);
+    }
+
+    @PutMapping("/{id}/responsible-staff")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public HorseResponse assignStaff(@PathVariable Long id, @RequestBody AssignStaffRequest request,
+                                     @AuthenticationPrincipal AuthUser user) {
+        var horse = responsibleStaff.change(id, request.trainerId(), request.vetId(), users.getReferenceById(user.id()));
+        return HorseResponse.from(horse);
     }
 
     @PutMapping("/{id}")

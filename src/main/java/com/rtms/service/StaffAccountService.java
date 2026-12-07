@@ -64,6 +64,7 @@ public class StaffAccountService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final AccountRevocations accountRevocations;
+    private final ResponsibleStaffService responsibleStaff;
 
     // ---------- Xem ----------
 
@@ -202,7 +203,7 @@ public class StaffAccountService {
                 : List.of();
         return new HandoverPreviewResponse(id, user.getRole().getCode().name(),
                 work.stalls.stream().map(Stall::getCode).toList(), work.pendingTasks,
-                work.trainerHorses.stream().map(Horse::getName).toList(),
+                work.trainerHorses.stream().map(Horse::getName).toList(), work.activePlans,
                 work.vetHorses.stream().map(Horse::getName).toList(),
                 work.ownerHorses, work.hasWork(), blockers(user, actor, work), candidates);
     }
@@ -226,8 +227,8 @@ public class StaffAccountService {
             int tasks = careTaskService.handOverPending(user.getId(), target, LocalDate.now());
             int trainerHorses = horseService.handOverTrainer(user.getId(), target);
             int vetHorses = horseService.handOverVet(user.getId(), target);
-            // Flow 02: bàn giao giáo án đang chạy của HLV khi có module TrainingPlan.
-            String moved = summary(stalls, tasks, trainerHorses, vetHorses);
+            int plans = responsibleStaff.handOverPlans(user.getId(), target); // BR-39: giáo án đang chạy
+            String moved = summary(stalls, tasks, trainerHorses, plans, vetHorses);
             handover = "; bàn giao cho " + target.getFullName() + ": " + moved;
             notificationService.notify(target, "Bạn được bàn giao việc",
                     "Bạn nhận lại từ " + user.getFullName() + ": " + moved + ".", LINK);
@@ -262,23 +263,26 @@ public class StaffAccountService {
     // ---------- Hỗ trợ ----------
 
     /** Việc đang phụ trách của một tài khoản. */
-    private record Work(List<Stall> stalls, int pendingTasks, List<Horse> trainerHorses, List<Horse> vetHorses,
-                        long ownerHorses) {
+    private record Work(List<Stall> stalls, int pendingTasks, List<Horse> trainerHorses, int activePlans,
+                        List<Horse> vetHorses, long ownerHorses) {
 
         boolean hasWork() {
-            return !stalls.isEmpty() || pendingTasks > 0 || !trainerHorses.isEmpty() || !vetHorses.isEmpty();
+            return !stalls.isEmpty() || pendingTasks > 0 || !trainerHorses.isEmpty() || activePlans > 0
+                    || !vetHorses.isEmpty();
         }
 
         String summary() {
-            return StaffAccountService.summary(stalls.size(), pendingTasks, trainerHorses.size(), vetHorses.size());
+            return StaffAccountService.summary(stalls.size(), pendingTasks, trainerHorses.size(), activePlans,
+                    vetHorses.size());
         }
     }
 
-    private static String summary(int stalls, int tasks, int trainerHorses, int vetHorses) {
+    private static String summary(int stalls, int tasks, int trainerHorses, int plans, int vetHorses) {
         List<String> parts = new ArrayList<>();
         if (stalls > 0) parts.add(stalls + " ô chuồng");
         if (tasks > 0) parts.add(tasks + " việc chăm sóc chưa làm");
         if (trainerHorses > 0) parts.add(trainerHorses + " ngựa huấn luyện");
+        if (plans > 0) parts.add(plans + " giáo án đang chạy");
         if (vetHorses > 0) parts.add(vetHorses + " ngựa theo dõi sức khoẻ");
         return parts.isEmpty() ? "không có việc" : String.join(", ", parts);
     }
@@ -287,11 +291,12 @@ public class StaffAccountService {
         Long id = user.getId();
         return switch (user.getRole().getCode()) {
             case GROOM -> new Work(stallService.stallsOfGroom(id),
-                    careTaskService.pendingOfGroomFrom(id, LocalDate.now()).size(), List.of(), List.of(), 0);
-            case HEAD_TRAINER -> new Work(List.of(), 0, horseService.horsesOfTrainer(id), List.of(), 0);
-            case VETERINARIAN -> new Work(List.of(), 0, List.of(), horseService.horsesOfVet(id), 0);
-            case HORSE_OWNER -> new Work(List.of(), 0, List.of(), List.of(), horseService.countOwnerHorsesInCare(id));
-            case CLUB_MANAGER -> new Work(List.of(), 0, List.of(), List.of(), 0);
+                    careTaskService.pendingOfGroomFrom(id, LocalDate.now()).size(), List.of(), 0, List.of(), 0);
+            case HEAD_TRAINER -> new Work(List.of(), 0, horseService.horsesOfTrainer(id),
+                    responsibleStaff.activePlansOf(id), List.of(), 0);
+            case VETERINARIAN -> new Work(List.of(), 0, List.of(), 0, horseService.horsesOfVet(id), 0);
+            case HORSE_OWNER -> new Work(List.of(), 0, List.of(), 0, List.of(), horseService.countOwnerHorsesInCare(id));
+            case CLUB_MANAGER -> new Work(List.of(), 0, List.of(), 0, List.of(), 0);
         };
     }
 

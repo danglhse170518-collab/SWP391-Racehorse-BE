@@ -9,6 +9,8 @@ import com.rtms.dto.response.HandoverPreviewResponse;
 import com.rtms.dto.response.StaffAccountResponse;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.response.PageResponse;
+import com.rtms.dto.response.StaffWorkloadResponse;
+import com.rtms.service.ResponsibleStaffService;
 import com.rtms.service.StaffAccountService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,6 +32,7 @@ import java.util.Map;
 public class StaffAccountController {
 
     private final StaffAccountService service;
+    private final ResponsibleStaffService responsibleStaff;
 
     @Operation(summary = "Danh sách tài khoản (lọc theo vai trò, trạng thái, tìm theo tên, email, số điện thoại)")
     @GetMapping
@@ -39,6 +42,12 @@ public class StaffAccountController {
                                                      @RequestParam(defaultValue = "0") int page,
                                                      @RequestParam(defaultValue = "20") int size) {
         return service.search(role, active, q, page, size);
+    }
+
+    @Operation(summary = "Số ngựa đang phụ trách của từng HLV và bác sĩ, ít nhất trước (gợi ý khi nhận ngựa, BR-57)")
+    @GetMapping("/workload")
+    public StaffWorkloadResponse workload() {
+        return responsibleStaff.workload();
     }
 
     @Operation(summary = "Các vai trò có thể cấp khi tạo tài khoản (trừ chủ ngựa)")

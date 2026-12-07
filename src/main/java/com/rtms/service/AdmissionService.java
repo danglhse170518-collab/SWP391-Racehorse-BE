@@ -67,6 +67,7 @@ public class AdmissionService {
     private final CloudinaryService cloudinary;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
+    private final ResponsibleStaffService responsibleStaff;
 
     // ------------------------------------------------------------------ Chủ ngựa
 
@@ -262,6 +263,12 @@ public class AdmissionService {
 
     @Transactional
     public AdmissionResponse admit(AuthUser me, Long id, Integer stallId) {
+        return admit(me, id, stallId, null, null);
+    }
+
+    /** Nhận ngựa vào ô chuồng và gán HLV, bác sĩ phụ trách (null = người đang phụ trách ít ngựa nhất, BR-57). */
+    @Transactional
+    public AdmissionResponse admit(AuthUser me, Long id, Integer stallId, Long trainerId, Long vetId) {
         HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
         requireArrived(a);
         if (!a.isPapersChecked()) {
@@ -288,6 +295,7 @@ public class AdmissionService {
                 .movedInAt(LocalDateTime.now()).movedBy(manager)
                 .reason("Nhận ngựa qua hồ sơ nhập chuồng.").build());
 
+        responsibleStaff.assignOnAdmission(horse, trainerId, vetId, manager);
         a.setStatus(AdmissionStatus.ADMITTED);
         a.setReservedStall(stall);
         a.setDecidedBy(manager);
