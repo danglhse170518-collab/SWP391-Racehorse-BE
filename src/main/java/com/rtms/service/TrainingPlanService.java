@@ -1,0 +1,219 @@
+package com.rtms.service;
+
+import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.CreateTrainingPlanRequest;
+import com.rtms.dto.response.TrainingPlanResponse;
+import com.rtms.dto.response.TrainingSessionResponse;
+import com.rtms.dto.response.TrainingTemplateResponse;
+import com.rtms.dto.response.UncoveredHorseResponse;
+import com.rtms.entity.Horse;
+import com.rtms.entity.TrainingPlan;
+import com.rtms.entity.TrainingPlanTemplate;
+import com.rtms.entity.TrainingSession;
+import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.LifeStatus;
+import com.rtms.entity.enums.PlanStatus;
+import com.rtms.entity.enums.RoleCode;
+import com.rtms.entity.enums.SessionStatus;
+import com.rtms.entity.enums.TrainingPhase;
+import com.rtms.exception.ApiException;
+import com.rtms.repository.TrainingLockRepository;
+import com.rtms.repository.TrainingPlanRepository;
+import com.rtms.repository.TrainingPlanTemplateRepository;
+import com.rtms.repository.TrainingSessionRepository;
+import com.rtms.response.PageResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.Period;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Flow 02: lập, xem và đóng giáo án huấn luyện từ giáo án mẫu của một giai đoạn (BR-12, BR-13, BR-14, BR-61). */
+@Service
+@RequiredArgsConstructor
+public class TrainingPlanService {
+
+    private final HorseService horseService;
+    private final TrainingLockService lockService;
+    private final TrainingPlanTemplateRepository templates;
+    private final TrainingPlanRepository plans;
+    private final TrainingSessionRepository sessions;
+    private final TrainingLockRepository locks;
+
+    /** Ngựa Đủ điều kiện nhưng chưa có giáo án, kèm ngày giáo án gần nhất kết thúc (null nếu chưa từng có). */
+    public record Gap(Horse horse, LocalDate lastCovered) {
+    }
+
+    @Transactional(readOnly = true)
+    public List<TrainingTemplateResponse> listTemplates() {
+        return templates.findByActiveTrueOrderByIdAsc().stream().map(TrainingTemplateResponse::from).toList();
+    }
+
+    // ---- lập giáo án ---------------------------------------------------------------------------------
+
+    @Transactional
+    public TrainingPlanResponse create(CreateTrainingPlanRequest request, AuthUser user) {
+        Horse horse = horseService.getById(request.horseId());
+        TrainingAccess.requireResponsibleTrainer(horse, user);
+
+        TrainingPlanTemplate template = templates.findById(request.templateId()).filter(TrainingPlanTemplate::isActive)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy giáo án mẫu."));
+        if (request.endDate().isBefore(request.startDate())) {
+            throw ApiException.badRequest("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.");
+        }
+        checkHorseCanTrain(horse);
+        checkRecoveryAfterLock(horse, template);
+        checkTemplateAge(horse, template, request.startDate());
+        if (plans.existsActiveOverlapping(horse.getId(), request.startDate(), request.endDate())) {
+            throw ApiException.conflict("Ngựa đã có giáo án đang áp dụng trùng thời gian này.");
+        }
+
+        TrainingPlan plan = plans.save(TrainingPlan.builder().horse(horse).trainer(horse.getTrainer()).template(template)
+                .phase(template.getPhase()).startDate(request.startDate()).endDate(request.endDate())
+                .goal(request.goal() == null || request.goal().isBlank() ? null : request.goal().trim())
+                .status(PlanStatus.ACTIVE).build());
+
+        List<String> notes = new ArrayList<>();
+        if (horse.getHealthStatus() == HealthStatus.MONITORING) {
+            notes.add("Ngựa đang ở trạng thái Theo dõi: chỉ được xếp buổi tập Nhẹ.");
+        }
+        return TrainingPlanResponse.from(plan, notes, List.of());
+    }
+
+    /** BR-13, BR-14: ngựa phải đang ở trung tâm, không Chấn thương/Cách ly và không bị khoá huấn luyện. */
+    private void checkHorseCanTrain(Horse horse) {
+        if (horse.getLifeStatus() != LifeStatus.ACTIVE) {
+            throw ApiException.badRequest("Ngựa không ở trung tâm huấn luyện nên không thể lập giáo án.");
+        }
+        HealthStatus health = horse.getHealthStatus();
+        if (health == HealthStatus.INJURED || health == HealthStatus.QUARANTINE) {
+            throw ApiException.badRequest("Ngựa đang ở trạng thái " + health.label()
+                    + " nên không thể lập giáo án mới.");
+        }
+        if (lockService.isLocked(horse)) {
+            throw ApiException.badRequest("Ngựa đang bị khoá huấn luyện nên không thể lập giáo án mới.");
+        }
+    }
+
+    /** BR-61: giáo án đầu tiên sau khi gỡ khoá phải bắt đầu bằng giai đoạn Hồi phục. */
+    private void checkRecoveryAfterLock(Horse horse, TrainingPlanTemplate template) {
+        if (template.getPhase() == TrainingPhase.RECOVERY) return;
+        LocalDateTime lifted = lockService.lastLiftedAt(horse.getId()).orElse(null);
+        if (lifted == null) return;
+        boolean planSinceLift = plans.findFirstByHorse_IdOrderByCreatedAtDescIdDesc(horse.getId())
+                .map(p -> p.getCreatedAt() != null && !p.getCreatedAt().isBefore(lifted)).orElse(false);
+        if (!planSinceLift) {
+            throw ApiException.badRequest("Ngựa vừa được gỡ khoá huấn luyện nên giáo án kế tiếp phải bắt đầu "
+                    + "bằng giai đoạn Hồi phục.");
+        }
+    }
+
+    private void checkTemplateAge(Horse horse, TrainingPlanTemplate template, LocalDate start) {
+        if (template.getMinAgeYears() == null || horse.getBirthDate() == null) return;
+        if (Period.between(horse.getBirthDate(), start).getYears() < template.getMinAgeYears()) {
+            throw ApiException.badRequest("Ngựa chưa đủ " + template.getMinAgeYears() + " tuổi cho giáo án mẫu "
+                    + template.getName() + ".");
+        }
+    }
+
+    // ---- xem ----------------------------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public PageResponse<TrainingPlanResponse> list(Long horseId, Long trainerId, TrainingPhase phase, PlanStatus status,
+                                                   int page, int size, AuthUser user) {
+        if (user.role() == RoleCode.HORSE_OWNER) {
+            if (horseId == null) throw ApiException.badRequest("Vui lòng chọn ngựa của bạn để xem giáo án.");
+            TrainingAccess.checkCanView(horseService.getById(horseId), user);
+        }
+        var result = plans.search(horseId, trainerId, phase, status, PageRequest.of(Math.max(page, 0),
+                Math.min(Math.max(size, 1), 100), org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "startDate", "id")));
+        return PageResponse.of(result, TrainingPlanResponse::summary);
+    }
+
+    @Transactional(readOnly = true)
+    public TrainingPlanResponse get(Long id, AuthUser user) {
+        TrainingPlan plan = find(id);
+        TrainingAccess.checkCanView(plan.getHorse(), user);
+        List<TrainingSessionResponse> list = sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(id).stream()
+                .map(TrainingSessionResponse::from).toList();
+        return TrainingPlanResponse.from(plan, List.of(), list);
+    }
+
+    /** Ngựa chưa có giáo án đang áp dụng; Head Trainer chỉ thấy ngựa mình phụ trách. */
+    @Transactional(readOnly = true)
+    public List<UncoveredHorseResponse> uncoveredHorses(AuthUser user) {
+        return horsesWithoutPlan(LocalDate.now()).stream()
+                .filter(g -> user.role() != RoleCode.HEAD_TRAINER
+                        || g.horse().getTrainer() != null && g.horse().getTrainer().getId().equals(user.id()))
+                .sorted(Comparator.comparing(Gap::lastCovered, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .map(g -> UncoveredHorseResponse.of(g.horse(), g.lastCovered())).toList();
+    }
+
+    // ---- đóng giáo án --------------------------------------------------------------------------------
+
+    @Transactional
+    public TrainingPlanResponse close(Long id, AuthUser user) {
+        TrainingPlan plan = find(id);
+        TrainingAccess.requireTrainerOrManager(plan.getHorse(), user);
+        if (plan.getStatus() != PlanStatus.ACTIVE) {
+            throw ApiException.badRequest("Giáo án này đã đóng.");
+        }
+        plan.setStatus(PlanStatus.CLOSED);
+        plan.setClosedAt(LocalDateTime.now());
+        for (TrainingSession s : sessions.findPlannedAfter(plan.getId(), LocalDate.now())) {
+            s.setStatus(SessionStatus.CANCELED);
+            s.setCancelReason("Giáo án đã đóng.");
+        }
+        return TrainingPlanResponse.from(plan, List.of(), List.of());
+    }
+
+    // ---- dùng chung với job kiểm tra độ phủ giáo án ---------------------------------------------------
+
+    /**
+     * Ngựa đang ở trung tâm, Đủ điều kiện, không bị khoá và chưa có giáo án phủ ngày {@code day} (BR-60).
+     * Ngựa Chấn thương, Cách ly, Theo dõi hoặc bị khoá không bị tính là thiếu giáo án.
+     */
+    @Transactional(readOnly = true)
+    public List<Gap> horsesWithoutPlan(LocalDate day) {
+        Set<Long> covered = new HashSet<>(plans.horseIdsCoveredOn(day));
+        Set<Long> locked = new HashSet<>(locks.openLockedHorseIds());
+        List<Horse> candidates = horseService.activeInStalls().stream()
+                .filter(h -> h.getHealthStatus() == HealthStatus.ELIGIBLE && !h.isTrainingLocked())
+                .filter(h -> !covered.contains(h.getId()) && !locked.contains(h.getId())).toList();
+        if (candidates.isEmpty()) return List.of();
+
+        Map<Long, LocalDate> lastEnd = new HashMap<>();
+        for (TrainingPlan p : plans.findByHorse_IdIn(candidates.stream().map(Horse::getId).toList())) {
+            LocalDate end = p.getClosedAt() != null && p.getClosedAt().toLocalDate().isBefore(p.getEndDate())
+                    ? p.getClosedAt().toLocalDate() : p.getEndDate();
+            lastEnd.merge(p.getHorse().getId(), end, (a, b) -> a.isAfter(b) ? a : b);
+        }
+        return candidates.stream().map(h -> new Gap(h, lastEnd.get(h.getId()))).toList();
+    }
+
+    /** Giáo án đang áp dụng kết thúc đúng ngày {@code endDate} (nhắc gia hạn). */
+    @Transactional(readOnly = true)
+    public List<TrainingPlan> activePlansEndingOn(LocalDate endDate) {
+        return plans.findByStatusAndEndDate(PlanStatus.ACTIVE, endDate);
+    }
+
+    TrainingPlan find(Long id) {
+        return plans.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy giáo án."));
+    }
+
+    /** Giáo án theo id, khoá dòng để thêm/dời buổi tập an toàn khi nhiều request cùng lúc. */
+    TrainingPlan findForUpdate(Long id) {
+        return plans.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy giáo án."));
+    }
+}

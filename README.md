@@ -90,6 +90,45 @@ mỗi giải một lượt còn hiệu lực. Chủ ngựa duyệt trước `app
 15 phút tự huỷ. Hạng của giải chỉ hiển thị (ngựa chưa có hạng trong ERD). Chặn khi hoá đơn quá hạn 30 ngày (BR-50) đã có
 chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / ngựa rời trung tâm gọi `RaceEntryService.cancelForHorse`.
 
+## Flow 02 API (giáo án và buổi tập huấn luyện)
+
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/api/training-templates` | CM, HT, Vet | 5 giáo án mẫu (Nền tảng, Tăng tốc, Đỉnh cao, Giảm tải, Hồi phục) |
+| POST | `/api/training-plans` | HT phụ trách | `{ horseId, templateId, startDate, endDate, goal }` → giáo án mới (201) |
+| GET | `/api/training-plans?horseId&trainerId&phase&status&page&size` | CM, HT, Vet, Owner | Danh sách giáo án |
+| GET | `/api/training-plans/uncovered-horses` | CM, HT | Ngựa Active + Đủ điều kiện chưa có giáo án |
+| GET | `/api/training-plans/{id}` | CM, HT, Vet, Owner | Chi tiết kèm các buổi tập |
+| PUT | `/api/training-plans/{id}/close` | CM, HT phụ trách | Đóng giáo án, huỷ các buổi chưa tập |
+| POST | `/api/training-plans/{planId}/sessions` | HT phụ trách | Thêm buổi tập; luật BR-13/14/15, `warnings` nếu lệch giáo án mẫu (201) |
+| GET | `/api/training-sessions?date=` | CM, HT, Vet, Groom | Lịch tập trong ngày (Groom chỉ thấy ngựa mình chăm) |
+| GET / PUT | `/api/training-sessions/{id}` | HT phụ trách (PUT) | Xem; dời giờ/ngày hoặc sửa buổi |
+| PUT | `/api/training-sessions/{id}/groom` | HT phụ trách | `{ groomId }` gán Groom chuẩn bị ngựa |
+| POST | `/api/training-sessions/{id}/cancel` | HT phụ trách | `{ reason }` |
+| POST | `/api/training-sessions/{id}/complete` | HT phụ trách, Groom được giao | Đánh dấu Đã tập (không trước ngày tập) |
+| POST | `/api/training-sessions/{id}/evaluate` | HT phụ trách | `{ rating 1-5, comment, videoUrls }` trong 48 giờ sau buổi tập |
+| POST | `/api/training-sessions/{sessionId}/vital-signs` | Vet | Nhập chỉ số sau buổi; Vừa/Nặng trong 24 giờ; vượt ngưỡng tạo cảnh báo |
+| GET | `/api/threshold-alerts?horseId&handled&page&size` | CM, HT, Vet | Cảnh báo (chưa xử lý lên đầu) |
+| PUT | `/api/threshold-alerts/{id}/handle` | HT, Vet | Đánh dấu đã xử lý (một lần) |
+| GET | `/api/training/dashboard` | CM, HT, Vet | Lịch tập hôm nay, cảnh báo chưa xử lý, ngựa bị khoá/chấn thương/cách ly |
+| GET | `/api/horses/{id}/fitness` | CM, HT, Vet, Groom, Owner | 10 buổi đã tập gần nhất kèm chỉ số và điểm (Groom/Owner chỉ ngựa của mình) |
+
+Luật (BR-12 đến BR-18, BR-60 đến BR-62): ngựa Chấn thương/Cách ly không có giáo án; Theo dõi chỉ tập Nhẹ; bị khoá huấn luyện
+không xếp buổi Vừa/Nặng; sau khi gỡ khoá giáo án kế tiếp phải bắt đầu bằng Hồi phục; cự ly 200 đến 5000 m; tối đa 2 buổi và
+1 buổi Nặng mỗi ngày; hai buổi Nặng cách nhau tối thiểu 48 giờ; tải tuần (Thứ Hai đến Chủ Nhật) tăng tối đa 20% so với tuần trước;
+ngựa dưới 2 tuổi không tập Nặng. Ngưỡng cảnh báo mặc định nhịp tim 220 và thân nhiệt 38,5 độ C.
+
+Job tự động (múi giờ Asia/Ho_Chi_Minh, `TrainingJobs`): 23:59 đánh dấu Bỏ lỡ các buổi quá hạn (bù ngày cũ khi khởi động);
+07:00 kiểm tra độ phủ giáo án (ngựa chưa có giáo án 3 ngày, giáo án sắp hết 3 ngày, 2 buổi Bỏ lỡ liên tiếp) và huỷ buổi
+Vừa/Nặng tương lai của ngựa bị khoá. Điểm trung bình 3 buổi gần nhất thấp hoặc từ 2 cảnh báo trong 7 ngày chỉ tạo thông báo
+đề xuất hạ giai đoạn cho Head Trainer, không tự sửa giáo án.
+
+Các ngưỡng đọc từ `system_settings` (có mặc định nếu thiếu): `alert.max_heart_rate_bpm`, `alert.max_temperature_c`,
+`plan.missing_alert_days`, `plan.renew_reminder_days`, `session.missed_alert_count`, `load.max_weekly_increase_pct`,
+`training.min_age_heavy_years`, `plan.low_rating_avg` (mới, mặc định 2,5; thêm bằng `V6__training_flow02.sql`).
+Giáo án mẫu được nạp tự động khi khởi động (`TrainingTemplateSeeder`).
+Flow 03 gọi `TrainingSessionService.cancelDemandingSessions(horseId, reason)` ngay khi đặt khoá huấn luyện.
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,
@@ -105,7 +144,7 @@ chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / 
 Đang chạy: https://swp391-racehorse-be.onrender.com/swagger-ui/index.html
 
 1. **Database (TiDB Cloud Starter, miễn phí, tương thích MySQL):** tạo instance ở AWS Singapore, mở *Connect* để lấy Host / User và bấm *Generate Password*.
-   Nạp V1 → V2 → V3 vào database `rtms` (script hỏi mật khẩu trong terminal, không lưu lại):
+   Nạp V1 → V2 → V3 vào database `rtms` (database đã có từ trước thì chạy thêm các migration mới theo thứ tự (V4, V5, V6): `-Files V4__extend_horse_registration.sql,V5__horse_admission_compatibility.sql,V6__training_flow02.sql`, chạy lại nhiều lần vẫn an toàn) (script hỏi mật khẩu trong terminal, không lưu lại):
    ```powershell
    powershell -ExecutionPolicy Bypass -File databasemysqlload-tidb.ps1 -DbHost <host> -User <prefix>.root
    ```

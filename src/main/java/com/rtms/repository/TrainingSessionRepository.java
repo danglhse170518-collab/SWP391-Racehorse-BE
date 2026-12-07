@@ -1,0 +1,58 @@
+package com.rtms.repository;
+
+import com.rtms.entity.TrainingSession;
+import com.rtms.entity.enums.SessionStatus;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
+
+public interface TrainingSessionRepository extends JpaRepository<TrainingSession, Long> {
+
+    List<TrainingSession> findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(Long planId);
+
+    /** Buổi tập của một ngựa trong khoảng ngày, theo trạng thái (dùng cho giới hạn ngày, nghỉ 48h, tải tuần). */
+    @Query("select s from TrainingSession s join fetch s.plan p where p.horse.id = :horseId "
+            + "and s.sessionDate between :from and :to and s.status in :statuses")
+    List<TrainingSession> findOfHorse(@Param("horseId") Long horseId, @Param("from") LocalDate from,
+                                      @Param("to") LocalDate to, @Param("statuses") Collection<SessionStatus> statuses);
+
+    /** Bảng lịch tập trong ngày (cả ngựa, Groom và giáo án để không phát sinh truy vấn từng dòng). */
+    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h left join fetch s.groom "
+            + "where s.sessionDate = :date order by s.startTime asc, s.id asc")
+    List<TrainingSession> findBoard(@Param("date") LocalDate date);
+
+    /** Buổi còn ở trạng thái đã lên lịch tính đến hết một ngày: job đánh dấu Bỏ lỡ. */
+    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse "
+            + "where s.status = com.rtms.entity.enums.SessionStatus.PLANNED and s.sessionDate <= :date")
+    List<TrainingSession> findPlannedUpTo(@Param("date") LocalDate date);
+
+    /** Buổi Vừa/Nặng còn lên lịch từ một ngày trở đi của một ngựa: khi bị khoá huấn luyện thì huỷ (BR-14). */
+    @Query("select s from TrainingSession s join fetch s.plan p where p.horse.id = :horseId "
+            + "and s.status = com.rtms.entity.enums.SessionStatus.PLANNED and s.sessionDate >= :from "
+            + "and s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY)")
+    List<TrainingSession> findFutureDemanding(@Param("horseId") Long horseId, @Param("from") LocalDate from);
+
+    /** Như {@link #findFutureDemanding} nhưng cho mọi ngựa đang bị khoá (cờ trên ngựa hoặc có id trong danh sách khoá mở). */
+    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h "
+            + "where s.status = com.rtms.entity.enums.SessionStatus.PLANNED and s.sessionDate >= :from "
+            + "and s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY) "
+            + "and (h.trainingLocked = true or h.id in :lockedIds)")
+    List<TrainingSession> findFutureDemandingOfLocked(@Param("from") LocalDate from, @Param("lockedIds") Collection<Long> lockedIds);
+
+    @Query("select s from TrainingSession s where s.plan.id = :planId "
+            + "and s.status = com.rtms.entity.enums.SessionStatus.PLANNED and s.sessionDate > :after")
+    List<TrainingSession> findPlannedAfter(@Param("planId") Long planId, @Param("after") LocalDate after);
+
+    /** Ba buổi gần nhất đã có đánh giá (BR-62). */
+    List<TrainingSession> findTop3ByPlan_Horse_IdAndRatingIsNotNullOrderByEvaluatedAtDescIdDesc(Long horseId);
+
+    /** Các buổi gần nhất đã khép lại (Đã tập hoặc Bỏ lỡ), mới nhất trước: để biết có bỏ lỡ liên tiếp không. */
+    List<TrainingSession> findByPlan_Horse_IdAndStatusInOrderBySessionDateDescIdDesc(Long horseId, Collection<SessionStatus> statuses,
+                                                                                     org.springframework.data.domain.Pageable pageable);
+
+    List<TrainingSession> findTop10ByPlan_Horse_IdAndStatusOrderBySessionDateDescIdDesc(Long horseId, SessionStatus status);
+}

@@ -1,0 +1,413 @@
+package com.rtms.service;
+
+import com.rtms.dto.request.EvaluateSessionRequest;
+import com.rtms.dto.request.SaveTrainingSessionRequest;
+import com.rtms.dto.response.TrainingSessionResponse;
+import com.rtms.entity.Horse;
+import com.rtms.entity.TrainingPlan;
+import com.rtms.entity.TrainingSession;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.temporal.TemporalAdjusters;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Flow 02 – buổi tập: xếp lịch với các giới hạn, dời, huỷ, giao Groom, bảng lịch, hoàn thành, đánh giá. */
+class TrainingSessionFlowTest extends TrainingTestBase {
+
+    @Autowired TrainingSessionService sessionService;
+
+    private final LocalDate today = LocalDate.now();
+    private final LocalDate monday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).plusWeeks(1);
+    private TrainingPlan plan;
+
+    @BeforeEach
+    void plan() {
+        plan = plan(horse, TrainingPhase.BASE, today, today.plusDays(60));
+    }
+
+    private SaveTrainingSessionRequest req(LocalDate date, int distance, SessionIntensity intensity) {
+        return new SaveTrainingSessionRequest(date, null, distance, null, Surface.TURF, intensity, null);
+    }
+
+    private SaveTrainingSessionRequest req(LocalDate date, String time, int distance, SessionIntensity intensity, Long groomId) {
+        return new SaveTrainingSessionRequest(date, time == null ? null : LocalTime.parse(time), distance, "3 vòng", Surface.DIRT,
+                intensity, groomId);
+    }
+
+    private TrainingSessionResponse add(LocalDate date, int distance, SessionIntensity intensity) {
+        return sessionService.create(plan.getId(), req(date, distance, intensity), auth(trainer));
+    }
+
+    private void assertRejected(Runnable call, HttpStatus status, String message) {
+        assertThatThrownBy(call::run).satisfies(e -> assertThat(statusOf(e)).isEqualTo(status)).hasMessageContaining(message);
+    }
+
+    // ---- tạo buổi tập --------------------------------------------------------------------------------
+
+    @Test
+    void validSessionIsSavedAsPlannedWithEveryField() {
+        TrainingSessionResponse r = sessionService.create(plan.getId(), req(monday, "06:30", 1400, SessionIntensity.MEDIUM, groom.getId()),
+                auth(trainer));
+
+        assertThat(r.status()).isEqualTo(SessionStatus.PLANNED);
+        assertThat(r.sessionDate()).isEqualTo(monday);
+        assertThat(r.startTime()).isEqualTo(LocalTime.of(6, 30));
+        assertThat(r.distanceM()).isEqualTo(1400);
+        assertThat(r.volume()).isEqualTo("3 vòng");
+        assertThat(r.surface()).isEqualTo(Surface.DIRT);
+        assertThat(r.intensity()).isEqualTo(SessionIntensity.MEDIUM);
+        assertThat(r.groomId()).isEqualTo(groom.getId());
+        assertThat(r.warnings()).isEmpty();
+        assertThat(sessions.findById(r.id())).isPresent();
+    }
+
+    @Test
+    void assignedGroomIsNotifiedWhenTheSessionIsCreated() {
+        sessionService.create(plan.getId(), req(monday, "06:30", 1400, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
+        assertThat(titlesOf(groom)).contains("Bạn được giao chuẩn bị ngựa cho buổi tập");
+    }
+
+    @Test
+    void dateOutsideThePlanIsRejected() {
+        assertRejected(() -> add(plan.getEndDate().plusDays(1), 1200, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "trong thời gian");
+        assertRejected(() -> add(plan.getStartDate().minusDays(1), 1200, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "trong thời gian");
+    }
+
+    @Test
+    void distanceOutOfRangeIsRejected() {
+        assertRejected(() -> add(monday, 150, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "200 đến 5000");
+        assertRejected(() -> add(monday, 5200, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "200 đến 5000");
+    }
+
+    @Test
+    void closedPlanRejectsNewSessions() {
+        plan.setStatus(PlanStatus.CLOSED);
+        assertRejected(() -> add(monday, 1200, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "đã đóng");
+    }
+
+    @Test
+    void onlyTheResponsibleTrainerAddsSessions() {
+        assertRejected(() -> sessionService.create(plan.getId(), req(monday, 1200, SessionIntensity.LIGHT), auth(otherTrainer)),
+                HttpStatus.FORBIDDEN, "phụ trách");
+        assertRejected(() -> sessionService.create(plan.getId(), req(monday, 1200, SessionIntensity.LIGHT), auth(manager)),
+                HttpStatus.FORBIDDEN, "phụ trách");
+    }
+
+    @Test
+    void unknownPlanIsNotFound() {
+        assertRejected(() -> sessionService.create(99999L, req(monday, 1200, SessionIntensity.LIGHT), auth(trainer)),
+                HttpStatus.NOT_FOUND, "giáo án");
+    }
+
+    @Test
+    void groomMustBeAnActiveGroom() {
+        assertRejected(() -> sessionService.create(plan.getId(), req(monday, "07:00", 1200, SessionIntensity.LIGHT, vet.getId()),
+                auth(trainer)), HttpStatus.BAD_REQUEST, "không phải Groom");
+        otherGroom.setActive(false);
+        assertRejected(() -> sessionService.create(plan.getId(), req(monday, "07:00", 1200, SessionIntensity.LIGHT, otherGroom.getId()),
+                auth(trainer)), HttpStatus.BAD_REQUEST, "không phải Groom");
+        assertRejected(() -> sessionService.create(plan.getId(), req(monday, "07:00", 1200, SessionIntensity.LIGHT, 99999L),
+                auth(trainer)), HttpStatus.NOT_FOUND, "Groom");
+    }
+
+    // ---- giới hạn trong ngày, nghỉ, tải tuần, điều kiện ngựa -------------------------------------------
+
+    @Test
+    void thirdSessionOfTheDayIsRejectedButCanceledOnesDoNotCount() {
+        add(monday, 1000, SessionIntensity.LIGHT);
+        TrainingSessionResponse second = add(monday, 1000, SessionIntensity.LIGHT);
+        assertRejected(() -> add(monday, 1000, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "tối đa 2 buổi");
+
+        sessionService.cancel(second.id(), "Mưa", auth(trainer));
+        assertThat(add(monday, 1000, SessionIntensity.LIGHT).status()).isEqualTo(SessionStatus.PLANNED);
+    }
+
+    @Test
+    void onlyOneHeavySessionPerDay() {
+        add(monday, 1000, SessionIntensity.HEAVY);
+        assertRejected(() -> add(monday, 1000, SessionIntensity.HEAVY), HttpStatus.BAD_REQUEST, "1 buổi Nặng");
+        assertThat(add(monday, 1000, SessionIntensity.MEDIUM).intensity()).isEqualTo(SessionIntensity.MEDIUM);
+    }
+
+    @Test
+    void heavySessionsNeedFortyEightHoursBetweenThem() {
+        sessionService.create(plan.getId(), req(monday, "08:00", 1000, SessionIntensity.HEAVY, null), auth(trainer));
+        assertRejected(() -> sessionService.create(plan.getId(), req(monday.plusDays(1), "08:00", 1000, SessionIntensity.HEAVY, null),
+                auth(trainer)), HttpStatus.BAD_REQUEST, "48 giờ");
+        assertThat(sessionService.create(plan.getId(), req(monday.plusDays(2), "08:00", 1000, SessionIntensity.HEAVY, null),
+                auth(trainer)).status()).isEqualTo(SessionStatus.PLANNED);
+    }
+
+    @Test
+    void weeklyDistanceMayRiseByTwentyPercentOnly() {
+        TrainingPlan earlier = plan(horse, TrainingPhase.BUILD, monday.minusDays(14), monday.minusDays(1));
+        session(earlier, monday.minusDays(7), LocalTime.of(6, 0), 5000, SessionIntensity.LIGHT, SessionStatus.DONE);
+        session(earlier, monday.minusDays(5), LocalTime.of(6, 0), 5000, SessionIntensity.LIGHT, SessionStatus.DONE);
+        plan.setStartDate(monday.minusDays(14));
+        plan.setEndDate(monday.plusDays(20));
+
+        // Tuần trước 10.000 m nên tuần này tối đa 12.000 m.
+        add(monday, 5000, SessionIntensity.LIGHT);
+        add(monday.plusDays(1), 5000, SessionIntensity.LIGHT);
+        assertThat(add(monday.plusDays(2), 2000, SessionIntensity.LIGHT).distanceM()).isEqualTo(2000); // đúng 12.000 m
+        assertRejected(() -> add(monday.plusDays(3), 1200, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "12000 m");
+        assertRejected(() -> add(monday.plusDays(3), 200, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "12000 m");
+    }
+
+    @Test
+    void conditionsOfTheHorseLimitTheIntensity() {
+        horse.setHealthStatus(HealthStatus.MONITORING);
+        assertRejected(() -> add(monday, 1000, SessionIntensity.MEDIUM), HttpStatus.BAD_REQUEST, "chỉ được xếp buổi tập Nhẹ");
+        assertThat(add(monday, 1000, SessionIntensity.LIGHT).status()).isEqualTo(SessionStatus.PLANNED);
+
+        horse.setHealthStatus(HealthStatus.ELIGIBLE);
+        horse.setTrainingLocked(true);
+        assertRejected(() -> add(monday.plusDays(1), 1000, SessionIntensity.HEAVY), HttpStatus.BAD_REQUEST, "khoá huấn luyện");
+
+        horse.setTrainingLocked(false);
+        horse.setBirthDate(today.minusYears(1));
+        assertRejected(() -> add(monday.plusDays(2), 1000, SessionIntensity.HEAVY), HttpStatus.BAD_REQUEST, "dưới 2 tuổi");
+    }
+
+    @Test
+    void horseThatBecameInjuredGetsNoSessions() {
+        horse.setHealthStatus(HealthStatus.INJURED);
+        assertRejected(() -> add(monday, 1000, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "Chấn thương");
+    }
+
+    @Test
+    void distanceAboveTheTemplateIsSavedWithAWarning() {
+        TrainingSessionResponse r = add(monday, 2400, SessionIntensity.LIGHT);
+        assertThat(r.status()).isEqualTo(SessionStatus.PLANNED);
+        assertThat(r.warnings()).singleElement().satisfies(w -> assertThat(w).contains("2400 m").contains("giáo án mẫu"));
+        assertThat(add(monday.plusDays(1), 1200, SessionIntensity.LIGHT).warnings()).isEmpty();
+    }
+
+    // ---- dời, huỷ, giao Groom --------------------------------------------------------------------------
+
+    @Test
+    void movingASessionToAnotherValidDateWorks() {
+        TrainingSessionResponse created = add(monday, 1200, SessionIntensity.LIGHT);
+        TrainingSessionResponse moved = sessionService.update(created.id(),
+                req(monday.plusDays(3), "07:15", 1500, SessionIntensity.MEDIUM, null), auth(trainer));
+
+        assertThat(moved.sessionDate()).isEqualTo(monday.plusDays(3));
+        assertThat(moved.startTime()).isEqualTo(LocalTime.of(7, 15));
+        assertThat(moved.intensity()).isEqualTo(SessionIntensity.MEDIUM);
+        assertThat(sessions.findById(created.id()).orElseThrow().getSessionDate()).isEqualTo(monday.plusDays(3));
+    }
+
+    @Test
+    void movingIsCheckedAgainstTheSameLimitsAndIgnoresTheSessionItself() {
+        TrainingSessionResponse heavy = sessionService.create(plan.getId(), req(monday, "08:00", 1000, SessionIntensity.HEAVY, null),
+                auth(trainer));
+        sessionService.create(plan.getId(), req(monday.plusDays(2), "08:00", 1000, SessionIntensity.HEAVY, null), auth(trainer));
+
+        // Đổi giờ ngay trong ngày không bị coi là trùng chính nó (07:00 thứ Hai cách 08:00 thứ Tư 49 giờ).
+        assertThat(sessionService.update(heavy.id(), req(monday, "07:00", 1000, SessionIntensity.HEAVY, null), auth(trainer)).startTime())
+                .isEqualTo(LocalTime.of(7, 0));
+        // Dời sát buổi Nặng còn lại thì bị chặn.
+        assertRejected(() -> sessionService.update(heavy.id(), req(monday.plusDays(1), "08:00", 1000, SessionIntensity.HEAVY, null),
+                auth(trainer)), HttpStatus.BAD_REQUEST, "48 giờ");
+    }
+
+    @Test
+    void onlyPlannedSessionsCanBeChanged() {
+        TrainingSession done = session(plan, today, LocalTime.of(6, 0), 1000, SessionIntensity.LIGHT, SessionStatus.DONE);
+        assertRejected(() -> sessionService.update(done.getId(), req(monday, 1000, SessionIntensity.LIGHT), auth(trainer)),
+                HttpStatus.BAD_REQUEST, "Đã lên lịch");
+        assertRejected(() -> sessionService.cancel(done.getId(), "x", auth(trainer)), HttpStatus.BAD_REQUEST, "Đã lên lịch");
+        assertRejected(() -> sessionService.assignGroom(done.getId(), groom.getId(), auth(trainer)), HttpStatus.BAD_REQUEST, "Đã lên lịch");
+    }
+
+    @Test
+    void cancelKeepsTheReasonAndNotifiesTheGroom() {
+        TrainingSessionResponse created = sessionService.create(plan.getId(),
+                req(monday, "06:30", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
+        TrainingSessionResponse canceled = sessionService.cancel(created.id(), "  Mưa to ", auth(trainer));
+
+        assertThat(canceled.status()).isEqualTo(SessionStatus.CANCELED);
+        assertThat(canceled.cancelReason()).isEqualTo("Mưa to");
+        assertThat(titlesOf(groom)).contains("Buổi tập đã bị huỷ");
+    }
+
+    @Test
+    void assigningAGroomNotifiesTheNewAndTheOldOne() {
+        TrainingSessionResponse created = sessionService.create(plan.getId(),
+                req(monday, "06:30", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
+        TrainingSessionResponse assigned = sessionService.assignGroom(created.id(), otherGroom.getId(), auth(trainer));
+
+        assertThat(assigned.groomId()).isEqualTo(otherGroom.getId());
+        assertThat(titlesOf(otherGroom)).contains("Bạn được giao chuẩn bị ngựa cho buổi tập");
+        assertThat(titlesOf(groom)).contains("Buổi tập đã giao cho Groom khác");
+    }
+
+    @Test
+    void assigningTheSameGroomAgainSendsNothingNew() {
+        TrainingSessionResponse created = sessionService.create(plan.getId(),
+                req(monday, "06:30", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
+        int before = titlesOf(groom).size();
+        sessionService.assignGroom(created.id(), groom.getId(), auth(trainer));
+        assertThat(titlesOf(groom)).hasSize(before);
+    }
+
+    @Test
+    void assigningANonGroomIsRejected() {
+        TrainingSessionResponse created = add(monday, 1200, SessionIntensity.LIGHT);
+        assertRejected(() -> sessionService.assignGroom(created.id(), vet.getId(), auth(trainer)), HttpStatus.BAD_REQUEST, "không phải Groom");
+    }
+
+    // ---- bảng lịch ngày --------------------------------------------------------------------------------
+
+    @Test
+    void boardListsTheDayOrderedByTimeWithUntimedLast() {
+        sessionService.create(plan.getId(), req(monday, "16:00", 1000, SessionIntensity.LIGHT, null), auth(trainer));
+        sessionService.create(plan.getId(), req(monday, null, 1000, SessionIntensity.LIGHT, null), auth(trainer));
+        Horse second = horse("HF2030", "Cánh Gió", 5, HealthStatus.ELIGIBLE);
+        TrainingPlan p2 = plan(second, TrainingPhase.BASE, today, today.plusDays(60));
+        session(p2, monday, LocalTime.of(6, 0), 1000, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        session(p2, monday.plusDays(1), LocalTime.of(5, 0), 1000, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+
+        List<TrainingSessionResponse> board = sessionService.board(monday, auth(trainer));
+        assertThat(board).extracting(TrainingSessionResponse::startTime).containsExactly(LocalTime.of(6, 0), LocalTime.of(16, 0), null);
+    }
+
+    @Test
+    void groomSeesOnlySessionsOfHorsesInTheirOwnStalls() {
+        Horse foreign = horse("HF2031", "Của Groom Khác", 5, HealthStatus.ELIGIBLE);
+        foreign.getStall().setGroom(otherGroom);
+        TrainingPlan p2 = plan(foreign, TrainingPhase.BASE, today, today.plusDays(60));
+        add(monday, 1000, SessionIntensity.LIGHT);
+        session(p2, monday, LocalTime.of(7, 0), 1000, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+
+        assertThat(sessionService.board(monday, auth(groom))).extracting(TrainingSessionResponse::horseId).containsExactly(horse.getId());
+        assertThat(sessionService.board(monday, auth(otherGroom))).extracting(TrainingSessionResponse::horseId).containsExactly(foreign.getId());
+        assertThat(sessionService.board(monday, auth(manager))).hasSize(2);
+    }
+
+    @Test
+    void boardDefaultsToToday() {
+        add(today, 1000, SessionIntensity.LIGHT);
+        assertThat(sessionService.board(null, auth(trainer))).hasSize(1);
+    }
+
+    // ---- hoàn thành ------------------------------------------------------------------------------------
+
+    @Test
+    void assignedGroomMarksTodaysSessionDone() {
+        TrainingSessionResponse created = sessionService.create(plan.getId(),
+                req(today, "16:00", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
+        TrainingSessionResponse done = sessionService.complete(created.id(), auth(groom));
+
+        assertThat(done.status()).isEqualTo(SessionStatus.DONE);
+        assertThat(done.completedAt()).isNotNull();
+    }
+
+    @Test
+    void anotherGroomCannotCompleteTheSession() {
+        TrainingSessionResponse created = sessionService.create(plan.getId(),
+                req(today, "16:00", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
+        assertRejected(() -> sessionService.complete(created.id(), auth(otherGroom)), HttpStatus.FORBIDDEN, "phụ trách");
+    }
+
+    @Test
+    void responsibleTrainerMayCompleteAndFutureSessionsMayNot() {
+        TrainingSessionResponse todays = add(today, 1200, SessionIntensity.LIGHT);
+        assertThat(sessionService.complete(todays.id(), auth(trainer)).status()).isEqualTo(SessionStatus.DONE);
+
+        TrainingSessionResponse future = add(monday, 1200, SessionIntensity.LIGHT);
+        assertRejected(() -> sessionService.complete(future.id(), auth(trainer)), HttpStatus.BAD_REQUEST, "Chưa đến ngày tập");
+    }
+
+    @Test
+    void aSessionCanBeCompletedOnlyOnce() {
+        TrainingSessionResponse todays = add(today, 1200, SessionIntensity.LIGHT);
+        sessionService.complete(todays.id(), auth(trainer));
+        assertRejected(() -> sessionService.complete(todays.id(), auth(trainer)), HttpStatus.BAD_REQUEST, "Đã lên lịch");
+    }
+
+    // ---- đánh giá --------------------------------------------------------------------------------------
+
+    private TrainingSession doneSession(long hoursAgo) {
+        TrainingSession s = session(plan, today, LocalTime.of(6, 0), 1200, SessionIntensity.MEDIUM, SessionStatus.DONE);
+        s.setCompletedAt(hoursAgo(hoursAgo));
+        return sessions.save(s);
+    }
+
+    @Test
+    void trainerEvaluatesInTimeWithCommentAndVideoLinks() {
+        TrainingSession s = doneSession(10);
+        TrainingSessionResponse r = sessionService.evaluate(s.getId(),
+                new EvaluateSessionRequest(4, "Phi nước đại đều", List.of("https://v.test/1", " https://v.test/2 ", "https://v.test/1")),
+                auth(trainer));
+
+        assertThat(r.rating()).isEqualTo(4);
+        assertThat(r.trainerComment()).isEqualTo("Phi nước đại đều");
+        assertThat(r.evaluatedAt()).isNotNull();
+        assertThat(r.videoUrls()).containsExactly("https://v.test/1", "https://v.test/2");
+    }
+
+    @Test
+    void evaluationWithoutCommentOrVideosIsFine() {
+        TrainingSession s = doneSession(1);
+        TrainingSessionResponse r = sessionService.evaluate(s.getId(), new EvaluateSessionRequest(3, "  ", null), auth(trainer));
+        assertThat(r.trainerComment()).isNull();
+        assertThat(r.videoUrls()).isEmpty();
+    }
+
+    @Test
+    void evaluationAfterFortyEightHoursIsRejected() {
+        TrainingSession late = doneSession(49);
+        assertRejected(() -> sessionService.evaluate(late.getId(), new EvaluateSessionRequest(4, null, null), auth(trainer)),
+                HttpStatus.BAD_REQUEST, "quá 48 giờ");
+        TrainingSession justInTime = doneSession(47);
+        assertThat(sessionService.evaluate(justInTime.getId(), new EvaluateSessionRequest(4, null, null), auth(trainer)).rating()).isEqualTo(4);
+    }
+
+    @Test
+    void aSessionIsEvaluatedOnlyOnce() {
+        TrainingSession s = doneSession(2);
+        sessionService.evaluate(s.getId(), new EvaluateSessionRequest(4, null, null), auth(trainer));
+        assertRejected(() -> sessionService.evaluate(s.getId(), new EvaluateSessionRequest(5, null, null), auth(trainer)),
+                HttpStatus.BAD_REQUEST, "đã được đánh giá");
+    }
+
+    @Test
+    void ratingMustBeBetweenOneAndFive() {
+        TrainingSession s = doneSession(2);
+        assertRejected(() -> sessionService.evaluate(s.getId(), new EvaluateSessionRequest(0, null, null), auth(trainer)),
+                HttpStatus.BAD_REQUEST, "từ 1 đến 5");
+        assertRejected(() -> sessionService.evaluate(s.getId(), new EvaluateSessionRequest(6, null, null), auth(trainer)),
+                HttpStatus.BAD_REQUEST, "từ 1 đến 5");
+    }
+
+    @Test
+    void onlyDoneSessionsAreEvaluatedAndOnlyByTheResponsibleTrainer() {
+        TrainingSession planned = session(plan, monday, null, 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        assertRejected(() -> sessionService.evaluate(planned.getId(), new EvaluateSessionRequest(4, null, null), auth(trainer)),
+                HttpStatus.BAD_REQUEST, "tập xong");
+        TrainingSession done = doneSession(2);
+        assertRejected(() -> sessionService.evaluate(done.getId(), new EvaluateSessionRequest(4, null, null), auth(otherTrainer)),
+                HttpStatus.FORBIDDEN, "phụ trách");
+    }
+
+    @Test
+    void sessionDetailIsVisibleToTheOwnerOfTheHorseOnly() {
+        TrainingSession s = doneSession(2);
+        assertThat(sessionService.get(s.getId(), auth(owner)).id()).isEqualTo(s.getId());
+        User stranger = user("owner2@flow2.test", RoleCode.HORSE_OWNER);
+        assertRejected(() -> sessionService.get(s.getId(), auth(stranger)), HttpStatus.FORBIDDEN, "ngựa của mình");
+        assertRejected(() -> sessionService.get(99999L, auth(owner)), HttpStatus.NOT_FOUND, "buổi tập");
+    }
+}
