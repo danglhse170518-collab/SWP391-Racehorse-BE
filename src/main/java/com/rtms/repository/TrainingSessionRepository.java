@@ -54,5 +54,21 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
     List<TrainingSession> findByPlan_Horse_IdAndStatusInOrderBySessionDateDescIdDesc(Long horseId, Collection<SessionStatus> statuses,
                                                                                      org.springframework.data.domain.Pageable pageable);
 
+    /** Buổi Vừa/Nặng đã tập xong từ một thời điểm, chưa có chỉ số nào: danh sách chờ nhập của bác sĩ (ngựa của mình hoặc chưa có bác sĩ). */
+    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h "
+            + "where s.status = com.rtms.entity.enums.SessionStatus.DONE and s.completedAt >= :since "
+            + "and s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY) "
+            + "and (h.vet is null or h.vet.id = :vetId) "
+            + "and not exists (select 1 from VitalSign v where v.session = s) order by s.completedAt asc, s.id asc")
+    List<TrainingSession> findAwaitingVitals(@Param("since") java.time.LocalDateTime since, @Param("vetId") Long vetId);
+
+    /** Buổi Vừa/Nặng xong trong khoảng thời gian, chưa có chỉ số, ngựa có bác sĩ: job nhắc lần hai khi sắp hết hạn nhập. */
+    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h join fetch h.vet "
+            + "where s.status = com.rtms.entity.enums.SessionStatus.DONE and s.completedAt >= :from and s.completedAt < :to "
+            + "and s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY) "
+            + "and not exists (select 1 from VitalSign v where v.session = s)")
+    List<TrainingSession> findAwaitingVitalsCompletedBetween(@Param("from") java.time.LocalDateTime from,
+                                                             @Param("to") java.time.LocalDateTime to);
+
     List<TrainingSession> findTop10ByPlan_Horse_IdAndStatusOrderBySessionDateDescIdDesc(Long horseId, SessionStatus status);
 }

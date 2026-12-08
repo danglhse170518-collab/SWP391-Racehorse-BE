@@ -108,6 +108,7 @@ chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / 
 | POST | `/api/training-sessions/{id}/cancel` | HT phụ trách | `{ reason }` |
 | POST | `/api/training-sessions/{id}/complete` | HT phụ trách, Groom được giao | Đánh dấu Đã tập (không trước ngày tập) |
 | POST | `/api/training-sessions/{id}/evaluate` | HT phụ trách | `{ rating 1-5, comment, videoUrls }` trong 48 giờ sau buổi tập |
+| GET | `/api/training-sessions/pending-vitals` | Vet | Buổi Vừa/Nặng đang chờ nhập chỉ số (còn trong 24h, ngựa của mình hoặc chưa có bác sĩ), kèm `deadline`. Vet cũng nhận thông báo khi buổi xong |
 | POST | `/api/training-sessions/{sessionId}/vital-signs` | Vet | Nhập chỉ số sau buổi; Vừa/Nặng trong 24 giờ; vượt ngưỡng tạo cảnh báo |
 | GET | `/api/threshold-alerts?horseId&handled&page&size` | CM, HT, Vet | Cảnh báo (chưa xử lý lên đầu) |
 | PUT | `/api/threshold-alerts/{id}/handle` | HT, Vet | Đánh dấu đã xử lý (một lần) |

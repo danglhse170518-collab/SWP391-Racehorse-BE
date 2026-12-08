@@ -196,7 +196,7 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         TrainingSettings custom = mock(TrainingSettings.class);
         when(custom.maxHeartRateBpm()).thenReturn(200);
         when(custom.maxTemperatureC()).thenReturn(new BigDecimal("38.5"));
-        VitalSignService strict = new VitalSignService(sessions, vitalSigns, alerts, custom, notificationService, users, loadAdjustment);
+        VitalSignService strict = new VitalSignService(sessions, vitalSigns, alerts, custom, notificationService, users, loadAdjustment, new TrainingNotifier(notificationService, notifications));
 
         TrainingSession s = done(SessionIntensity.HEAVY, 2);
         VitalSignResponse r = strict.record(s.getId(), vitals(210, "38.0"), auth(vet));

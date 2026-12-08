@@ -2,6 +2,7 @@ package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.RecordVitalSignsRequest;
+import com.rtms.dto.response.PendingVitalSessionResponse;
 import com.rtms.dto.response.ThresholdAlertResponse;
 import com.rtms.dto.response.VitalSignResponse;
 import com.rtms.entity.Horse;
@@ -41,6 +42,8 @@ public class VitalSignService {
     static final BigDecimal MIN_TEMPERATURE = new BigDecimal("35.0"), MAX_TEMPERATURE = new BigDecimal("42.0");
     /** Hạn nhập chỉ số sau buổi Vừa/Nặng (BR-16). */
     static final Duration ENTRY_WINDOW = Duration.ofHours(24);
+    /** Nhắc lần hai khi còn ít hơn khoảng này là hết hạn nhập. */
+    static final Duration REMIND_BEFORE_DEADLINE = Duration.ofHours(4);
     private static final String LINK_ALERTS = "/training/alerts";
 
     private final TrainingSessionRepository sessions;
@@ -50,6 +53,7 @@ public class VitalSignService {
     private final NotificationService notificationService;
     private final UserRepository users;
     private final LoadAdjustmentService loadAdjustment;
+    private final TrainingNotifier notifier;
 
     @Transactional
     public VitalSignResponse record(Long sessionId, RecordVitalSignsRequest request, AuthUser user) {
@@ -74,6 +78,34 @@ public class VitalSignService {
         List<ThresholdAlertResponse> raised = checkThresholds(vital, horse);
         if (!raised.isEmpty()) loadAdjustment.evaluate(horse);
         return VitalSignResponse.from(vital, raised);
+    }
+
+    /** Danh sách buổi Vừa/Nặng đang chờ bác sĩ nhập chỉ số (còn trong 24 giờ), cũ nhất trước để làm gấp trước. */
+    @Transactional(readOnly = true)
+    public List<PendingVitalSessionResponse> pending(AuthUser user) {
+        if (user.role() != RoleCode.VETERINARIAN) {
+            throw ApiException.forbidden("Chỉ bác sĩ thú y mới xem được danh sách chờ nhập chỉ số.");
+        }
+        return sessions.findAwaitingVitals(LocalDateTime.now().minus(ENTRY_WINDOW), user.id()).stream()
+                .map(s -> PendingVitalSessionResponse.from(s, s.getCompletedAt().plus(ENTRY_WINDOW))).toList();
+    }
+
+    /** Nhắc lần hai: buổi Vừa/Nặng còn chưa đến {@link #REMIND_BEFORE_DEADLINE} nữa là hết hạn mà chưa có chỉ số. Mỗi buổi nhắc một lần. */
+    @Transactional
+    public int remindExpiringVitals(LocalDateTime now) {
+        LocalDateTime from = now.minus(ENTRY_WINDOW);
+        LocalDateTime to = now.minus(ENTRY_WINDOW.minus(REMIND_BEFORE_DEADLINE));
+        int sent = 0;
+        for (TrainingSession s : sessions.findAwaitingVitalsCompletedBetween(from, to)) {
+            Horse horse = s.getPlan().getHorse();
+            LocalDateTime deadline = s.getCompletedAt().plus(ENTRY_WINDOW);
+            String title = "Sắp hết hạn nhập chỉ số cho " + horse.getName() + " (buổi " + TrainingAccess.date(s.getSessionDate())
+                    + ", id " + s.getId() + ")";
+            String content = "Buổi tập " + s.getIntensity().label().toLowerCase() + " của " + horse.getName()
+                    + " chưa có chỉ số. Hạn nhập cuối: " + deadline.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")) + ".";
+            if (notifier.notifyOnce(horse.getVet(), title, content, "/training/pending-vitals", s.getCompletedAt())) sent++;
+        }
+        return sent;
     }
 
     /** Buổi Vừa/Nặng: chỉ nhập trong 24 giờ sau khi xong; buổi Nhẹ nhập lúc nào cũng được. */

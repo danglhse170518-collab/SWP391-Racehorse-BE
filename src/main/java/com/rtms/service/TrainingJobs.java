@@ -19,6 +19,7 @@ public class TrainingJobs {
 
     private final TrainingSessionService sessionService;
     private final TrainingCoverageService coverageService;
+    private final VitalSignService vitalSignService;
 
     /** 07:00 mỗi ngày: độ phủ giáo án và nhắc gia hạn (BR-60), quét huỷ buổi Vừa/Nặng của ngựa bị khoá (BR-14). */
     @Scheduled(cron = "0 0 7 * * *", zone = ZONE)
@@ -34,6 +35,13 @@ public class TrainingJobs {
     public void markMissed() {
         int n = sessionService.markMissed(LocalDate.now());
         if (n > 0) log.info("Marked {} training sessions as missed", n);
+    }
+
+    /** Mỗi giờ: nhắc bác sĩ các buổi Vừa/Nặng sắp hết hạn nhập chỉ số (BR-16). */
+    @Scheduled(cron = "0 0 * * * *", zone = ZONE)
+    public void remindVitals() {
+        int n = vitalSignService.remindExpiringVitals(java.time.LocalDateTime.now());
+        if (n > 0) log.info("Reminded vets about {} sessions awaiting vital signs", n);
     }
 
     /** Khi khởi động: chạy bù nếu server tắt đúng lúc job chạy (buổi các ngày cũ còn treo ở Đã lên lịch). */
