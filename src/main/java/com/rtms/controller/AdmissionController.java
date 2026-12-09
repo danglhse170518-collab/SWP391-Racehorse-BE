@@ -1,6 +1,7 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.AssignAdmissionVetRequest;
 import com.rtms.dto.request.AdmissionExamRequest;
 import com.rtms.dto.request.AdmitRequest;
 import com.rtms.dto.request.DossierRequest;
@@ -10,6 +11,7 @@ import com.rtms.dto.request.ScheduleArrivalRequest;
 import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
+import com.rtms.entity.enums.ExamQueueStage;
 import com.rtms.response.PageResponse;
 import com.rtms.service.AdmissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -141,7 +143,8 @@ public class AdmissionController {
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public AdmissionResponse schedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                       @Valid @RequestBody ScheduleArrivalRequest request) {
-        return admissionService.scheduleArrival(me, id, request.arrivalDate(), request.skipReason(), request.stallId());
+        return admissionService.scheduleArrival(me, id, request.arrivalDate(), request.skipReason(), request.stallId(),
+                request.shiftType(), request.vetId());
     }
 
     @Operation(summary = "[Quản lý] Ngựa không đến đúng hẹn: hẹn ngày khác")
@@ -149,7 +152,7 @@ public class AdmissionController {
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public AdmissionResponse reschedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                         @Valid @RequestBody ScheduleArrivalRequest request) {
-        return admissionService.reschedule(me, id, request.arrivalDate());
+        return admissionService.reschedule(me, id, request.arrivalDate(), request.shiftType(), request.vetId());
     }
 
     @Operation(summary = "[Quản lý] Nhận hồ sơ nhưng chưa có ô chuồng / thiếu nhân sự: đưa vào hàng chờ (BR-56)")
@@ -167,7 +170,7 @@ public class AdmissionController {
         return admissionService.waitingQueue();
     }
 
-    @Operation(summary = "[Chủ ngựa / Quản lý] Huỷ hồ sơ trước khi ngựa được nhận (quản lý bắt buộc nhập lý do)")
+    @Operation(summary = "[Chủ ngựa / Quản lý] Chủ ngựa chỉ được hủy hồ sơ nháp hoặc bị trả lại")
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAnyRole('HORSE_OWNER','CLUB_MANAGER')")
     public AdmissionResponse cancel(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
@@ -175,7 +178,7 @@ public class AdmissionController {
         return admissionService.cancel(me, id, request == null ? null : request.reason());
     }
 
-    @Operation(summary = "[Chủ ngựa] Xác nhận tiếp tục chờ ô chuồng khi được hỏi sau 60 ngày")
+    @Operation(summary = "[Chủ ngựa] Đường dẫn cũ, trả 409 vì hồ sơ đang chờ chỉ có quyền xem")
     @PostMapping("/{id}/stay-in-queue")
     @PreAuthorize("hasRole('HORSE_OWNER')")
     public AdmissionResponse stayInQueue(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
@@ -208,12 +211,22 @@ public class AdmissionController {
 
     // ---------------------------------------------------------------- Bác sĩ thú y
 
-    @Operation(summary = "[Bác sĩ thú y] Danh sách ngựa đã hẹn ngày đến, chờ khám nhập chuồng")
+    @Operation(summary = "[Quản lý] Đổi bác sĩ khám nhập chuồng trước khi ghi kết quả")
+    @PutMapping("/{id}/assigned-vet")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse assignVet(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                       @Valid @RequestBody AssignAdmissionVetRequest request) {
+        return admissionService.changeVet(me, id, request.vetId());
+    }
+
+    @Operation(summary = "[Bác sĩ thú y] Hồ sơ được giao đang chờ khám hoặc chờ kết luận")
     @GetMapping("/exam-queue")
     @PreAuthorize("hasRole('VETERINARIAN')")
-    public PageResponse<AdmissionResponse> examQueue(@RequestParam(defaultValue = "0") int page,
+    public PageResponse<AdmissionResponse> examQueue(@AuthenticationPrincipal AuthUser me,
+                                                     @RequestParam(required = false) ExamQueueStage stage,
+                                                     @RequestParam(defaultValue = "0") int page,
                                                      @RequestParam(defaultValue = "20") int size) {
-        return admissionService.examQueue(page, size);
+        return admissionService.examQueue(me, stage, page, size);
     }
 
     @Operation(summary = "[Bác sĩ thú y] Ghi kết quả khám nhập chuồng")

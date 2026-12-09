@@ -12,6 +12,8 @@ public interface TrainingLockRepository extends JpaRepository<TrainingLock, Long
 
     boolean existsByHorse_IdAndLiftedAtIsNull(Long horseId);
 
+    List<TrainingLock> findByHorse_IdAndLiftedAtIsNull(Long horseId);
+
     /** Mọi ngựa đang bị khoá (một truy vấn cho job quét hàng loạt). */
     @Query("select distinct l.horse.id from TrainingLock l where l.liftedAt is null")
     List<Long> openLockedHorseIds();

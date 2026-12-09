@@ -180,7 +180,7 @@ Backend gọi Upload API có chữ ký, không đưa API secret cho frontend.
 | POST | `/api/horses` | Chủ ngựa tạo bản nháp của mình. Quản lý tạo bản nháp cho chủ ngựa qua `ownerId`. Trả 201. |
 | PUT | `/api/horses/{id}` | Chủ ngựa hoặc quản lý sửa bản nháp hoặc hồ sơ bị từ chối. Dữ liệu được cập nhật theo body. |
 | DELETE | `/api/horses/{id}` | Chủ ngựa xóa mềm bản nháp/bị trả lại của mình; admin giữ quyền xóa có kiểm tra vòng đời |
-| POST | `/api/horses/{id}/submit` | Chủ ngựa gửi yêu cầu sau khi đã tải ảnh thành công |
+| POST | `/api/horses/{id}/submit` | Chủ ngựa gửi yêu cầu khi có hồ sơ cá nhân đầy đủ, ảnh và ít nhất một giấy tờ |
 | GET | `/api/horses/available-stalls` | Admin xem ô chuồng trống để nhập chuồng |
 | POST | `/api/horses/{id}/refer-to-vet` | Gửi {arrivalDate, stallId?, skipReason?} để hẹn và giữ ô. Bỏ stallId để tự chọn ô hoặc vào hàng chờ khi hết chỗ. |
 | POST | `/api/horses/{id}/approve` | Gửi {stallId?, trainerId?, vetId?}. Mặc định dùng ô đã giữ và tự phân công. |
@@ -252,8 +252,7 @@ sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MA
 | Chủ ngựa | POST / DELETE | `/api/admissions/{id}/documents[/{docId}]` | Tải lên / xoá giấy tờ (PDF, JPG, PNG ≤ 10 MB), lưu trên Cloudinary |
 | Chủ ngựa | POST | `/api/admissions/{id}/submit` | Nộp hồ sơ (cần ảnh ngựa qua `PUT /api/horses/{horseId}/photo`, ít nhất một giấy tờ và hồ sơ cá nhân đầy đủ) |
 | Chủ ngựa | GET | `/api/admissions/my` | Hồ sơ của tôi (hồ sơ đang chờ có `queue.position`, lý do chờ) |
-| Chủ ngựa | POST | `/api/admissions/{id}/cancel` | Huỷ hồ sơ trước khi ngựa được nhận (lý do tuỳ chọn) |
-| Chủ ngựa | POST | `/api/admissions/{id}/stay-in-queue` | Xác nhận tiếp tục chờ khi được hỏi sau 60 ngày |
+| Chủ ngựa | POST | `/api/admissions/{id}/cancel` | Hủy hồ sơ nháp hoặc bị trả lại (lý do tùy chọn) |
 | Chung | GET | `/api/admissions/{id}`, `/api/admissions/{id}/documents/{docId}/file` | Chi tiết, xem file |
 | Quản lý | GET | `/api/admissions?status=SUBMITTED&status=SCHEDULED` | Hàng chờ duyệt |
 | Quản lý | POST | `/api/admissions/{id}/return` | Trả lại kèm lý do |
@@ -277,8 +276,8 @@ Trạng thái hồ sơ: Nháp → Đã nộp → (Bị trả lại → Đã nộ
 
 1. Quản lý đặt hẹn bằng POST /api/horses/{id}/refer-to-vet. Kiểm tra kết quả qua GET /api/horses/{id}/review. Response có trạng thái SCHEDULED và reservedStall, hoặc WAITING_STALL và queue nếu hết ô tự chọn. Quản lý có thể hẹn lại cho hồ sơ đang chờ khi có ô.
 2. Khi ngựa đến, quản lý gọi POST /api/admissions/{admissionId}/papers-check và gửi papersMatch cùng scannedMicrochipId nếu có quét. Hồ sơ đã đối chiếu mới xuất hiện trong hàng khám của bác sĩ.
-3. Chủ ngựa có thể gọi POST /api/horses/{id}/cancel cho hồ sơ đã nộp hoặc POST /api/admissions/{admissionId}/cancel trước khi được nhận. Nếu đã giữ ô, ô được trả lại.
-4. Sau khi bác sĩ xác nhận đủ điều kiện, quản lý dùng POST /api/horses/{id}/approve để nhận ngựa và phân công. Ngựa chưa được gán HLV cần được phân công trước khi đăng ký giải đua.
+3. Chủ ngựa chỉ xem trong thời gian hồ sơ đang chờ xử lý. Quản lý vẫn có thể hủy hồ sơ đang chờ nếu có lý do.
+4. Sau khi bác sĩ xác nhận đủ điều kiện, quản lý nhận ngựa và phân công. Nếu thiếu người, quản lý đưa hồ sơ vào hàng chờ NO_STAFF, giữ kết quả khám và ô đã đặt để nhận sau.
 
 ## Dữ liệu mẫu
 

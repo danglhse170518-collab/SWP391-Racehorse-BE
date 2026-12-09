@@ -1,6 +1,7 @@
 package com.rtms.service.impl;
 
 import com.rtms.service.AuthService;
+import com.rtms.service.VetShiftService;
 
 import com.rtms.config.AppProperties;
 import com.rtms.config.security.AuthUser;
@@ -33,6 +34,7 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final TokenBlacklist blacklist;
     private final AppProperties props;
+    private final VetShiftService vetShifts;
 
     /** Used to spend the same BCrypt time when the email does not exist. */
     private String dummyHash;
@@ -43,7 +45,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     // Failed-attempt counters must be saved even though the call ends with an error.
-    @Transactional(noRollbackFor = ApiException.class)
+    @Transactional(noRollbackFor = ApiException.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @Override
     public LoginResponse login(LoginRequest req) {
         String email = req.email().trim().toLowerCase(Locale.ROOT);
@@ -132,6 +134,9 @@ public class AuthServiceImpl implements AuthService {
     private void registerFailure(User user, LocalDateTime now) {
         int failures = user.getFailedLoginCount() + 1;
         if (failures >= props.security().maxFailedAttempts()) {
+            if (user.isActive() && user.getRole().getCode() == RoleCode.VETERINARIAN) {
+                vetShifts.notifyVetUnavailable(user);
+            }
             user.setLockedUntil(now.plusMinutes(props.security().lockMinutes()));
             failures = 0;
         }

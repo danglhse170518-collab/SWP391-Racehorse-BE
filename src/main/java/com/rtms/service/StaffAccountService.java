@@ -65,6 +65,7 @@ public class StaffAccountService {
     private final AuditLogService auditLogService;
     private final AccountRevocations accountRevocations;
     private final ResponsibleStaffService responsibleStaff;
+    private final VetShiftService vetShifts;
 
     // ---------- Xem ----------
 
@@ -208,7 +209,7 @@ public class StaffAccountService {
                 work.ownerHorses, work.hasWork(), blockers(user, actor, work), candidates);
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public StaffAccountResponse deactivate(Long id, Long handoverToUserId, AuthUser actor) {
         User user = load(id);
         if (!user.isActive()) throw ApiException.conflict("Tài khoản đã bị vô hiệu hoá.");
@@ -235,6 +236,7 @@ public class StaffAccountService {
         }
 
         LocalDateTime now = nowMillis();
+        if (user.getRole().getCode() == RoleCode.VETERINARIAN) vetShifts.notifyVetUnavailable(user);
         user.setActive(false);
         user.setTokensValidAfter(now);
         accountRevocations.revokeAll(user.getId(), now);

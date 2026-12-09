@@ -18,7 +18,8 @@ public record HorseDocumentResponse(
     public enum Source { HORSE, ADMISSION }
 
     public static HorseDocumentResponse from(HorseDocument d) {
-        return new HorseDocumentResponse(d.getId(), d.getDocType(), d.getFileUrl(), d.getFileName(), d.getUploadedAt(),
+        String url = "/api/horses/" + d.getHorse().getId() + "/documents/" + d.getId() + "/file";
+        return new HorseDocumentResponse(d.getId(), d.getDocType(), url, d.getFileName(), d.getUploadedAt(),
                 Source.HORSE, null);
     }
 

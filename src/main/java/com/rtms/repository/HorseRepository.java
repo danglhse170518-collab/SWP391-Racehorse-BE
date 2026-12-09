@@ -46,6 +46,10 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
     boolean existsByMicrochipId(String microchipId);
     boolean existsByMicrochipIdAndIdNot(String microchipId, Long id);
     boolean existsByStall(Stall stall);
+
+    List<Horse> findByStall_IdInAndDeletedFalse(List<Integer> stallIds);
+
+    Optional<Horse> findFirstByStall_IdAndDeletedFalse(Integer stallId);
     boolean existsBySireIdOrDamId(Long sireId, Long damId);
     boolean existsByStall_IdAndDeletedFalse(Integer stallId);
 

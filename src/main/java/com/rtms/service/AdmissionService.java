@@ -15,9 +15,12 @@ import com.rtms.entity.StallAssignment;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
+import com.rtms.entity.enums.ExamQueueStage;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.QueueReason;
 import com.rtms.entity.enums.RoleCode;
+import com.rtms.entity.enums.ShiftType;
+import org.springframework.transaction.annotation.Isolation;
 import com.rtms.entity.enums.StallStatus;
 import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.exception.ApiException;
@@ -69,7 +72,7 @@ public class AdmissionService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final ResponsibleStaffService responsibleStaff;
-    private final AdmissionSettings settings;
+    private final VetShiftService vetShifts;
     private final com.rtms.repository.PreviousRaceRecordRepository previousRaceRepository;
 
     // ------------------------------------------------------------------ Chủ ngựa
@@ -132,24 +135,56 @@ public class AdmissionService {
 
     @Transactional
     public AdmissionResponse submit(AuthUser me, Long id) {
-        HorseAdmission a = ownedEditable(me, id);
+        return submitDossier(me, ownedEditable(me, id));
+    }
+
+    @Transactional
+    public AdmissionResponse submitForHorse(AuthUser me, Long horseId) {
+        Horse horse = horseRepository.findForUpdate(horseId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        if (me.role() != RoleCode.HORSE_OWNER || horse.getOwner() == null
+                || !horse.getOwner().getId().equals(me.id())) {
+            throw ApiException.forbidden("Bạn không có quyền nộp hồ sơ ngựa này.");
+        }
+        if (horse.getLifeStatus() == LifeStatus.ACTIVE || horse.getStall() != null
+                || (horse.getRegistrationStatus() != HorseRegistrationStatus.DRAFT
+                && horse.getRegistrationStatus() != HorseRegistrationStatus.REJECTED)) {
+            throw ApiException.conflict("Chỉ nộp được hồ sơ nháp hoặc hồ sơ bị từ chối, chưa nhập chuồng.");
+        }
+        HorseAdmission admission = admissionRepository.findTopByHorse_IdOrderByIdDesc(horseId)
+                .filter(a -> a.getStatus() != AdmissionStatus.REJECTED && a.getStatus() != AdmissionStatus.CANCELLED)
+                .orElseGet(() -> HorseAdmission.builder().horse(horse).status(AdmissionStatus.DRAFT).build());
+        if (!admission.isEditableByOwner()) {
+            throw ApiException.conflict("Hồ sơ nhập chuồng đã được gửi và đang chờ xử lý.");
+        }
+        return submitDossier(me, admission);
+    }
+
+    private AdmissionResponse submitDossier(AuthUser me, HorseAdmission a) {
+        Horse horse = a.getHorse();
+        if (horse.isExternal()) {
+            throw ApiException.badRequest("Không thể nộp hồ sơ nhập chuồng cho ngựa bên ngoài.");
+        }
         if (!ownerProfileService.isComplete(me.id())) {
             throw ApiException.badRequest("Vui lòng cập nhật địa chỉ và số CCCD hoặc mã số thuế "
                     + "trong hồ sơ cá nhân trước khi nộp hồ sơ ngựa.");
         }
-        if (a.getHorse().getPhotoUrl() == null || a.getHorse().getPhotoUrl().isBlank()) {
+        if (horse.getPhotoUrl() == null || horse.getPhotoUrl().isBlank()) {
             throw ApiException.badRequest("Vui lòng tải ảnh ngựa trước khi nộp hồ sơ.");
         }
-        if (a.getDocuments().isEmpty() && !horseDocumentRepository.existsByHorseId(a.getHorse().getId())) {
+        if (a.getDocuments().isEmpty() && !horseDocumentRepository.existsByHorseId(horse.getId())) {
             throw ApiException.badRequest("Vui lòng tải lên ít nhất một ảnh giấy tờ của ngựa.");
         }
         a.setStatus(AdmissionStatus.SUBMITTED);
         a.setSubmittedAt(LocalDateTime.now());
-        a.getHorse().setRegistrationStatus(HorseRegistrationStatus.SUBMITTED);
-        a.getHorse().setRegistrationSubmittedAt(a.getSubmittedAt());
-        a.getHorse().setRegistrationReviewReason(null);
-        a.getHorse().setRegistrationReviewedAt(null);
-        a.getHorse().setRegistrationReviewedBy(null);
+        a.setReturnReason(null);
+        horse.setLifeStatus(LifeStatus.PENDING_ADMISSION);
+        horse.setRegistrationStatus(HorseRegistrationStatus.SUBMITTED);
+        horse.setRegistrationSubmittedAt(a.getSubmittedAt());
+        horse.setRegistrationReviewReason(null);
+        horse.setRegistrationReviewedAt(null);
+        horse.setRegistrationReviewedBy(null);
+        if (a.getId() == null) admissionRepository.save(a);
         notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Hồ sơ nhập chuồng mới",
                 "Chủ ngựa " + a.getHorse().getOwner().getFullName() + " đã nộp hồ sơ ngựa "
                         + a.getHorse().getName() + ".", "/manager/admissions/" + a.getId());
@@ -230,18 +265,18 @@ public class AdmissionService {
      * Hẹn ngày đến cho hồ sơ đã nộp hoặc đang trong hàng chờ. Còn hồ sơ đứng trước trong hàng chờ thì phải
      * nhập lý do bỏ qua, lý do được lưu vào audit log (BR-56).
      */
-    @Transactional
-    public AdmissionResponse scheduleArrival(AuthUser me, Long id, LocalDate arrivalDate, String skipReason) {
-        return scheduleArrival(me, id, arrivalDate, skipReason, null);
-    }
-
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdmissionResponse scheduleArrival(AuthUser me, Long id, LocalDate arrivalDate, String skipReason,
-                                             Integer stallId) {
+                                             Integer stallId, ShiftType shiftType, Long vetId) {
         HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED, AdmissionStatus.WAITING_STALL);
+        if (a.isWaitingForStaffAfterExam()) {
+            throw ApiException.conflict("Hồ sơ đã khám đủ điều kiện. Hãy nhận ngựa khi có nhân sự.");
+        }
         if (arrivalDate == null || arrivalDate.isBefore(LocalDate.now())) {
             throw ApiException.badRequest("Vui lòng chọn ngày đến từ hôm nay trở đi.");
         }
+        vetShifts.lockCalendar();
+        vetShifts.requireWorkday(arrivalDate, shiftType);
         Stall stall = stallId != null ? stallService.reserve(stallId) : stallService.reserveFirstAvailable().orElse(null);
         if (stall == null) {
             if (a.getStatus() == AdmissionStatus.WAITING_STALL) {
@@ -249,9 +284,8 @@ public class AdmissionService {
             }
             return waitInQueue(me, id, QueueReason.NO_STALL);
         }
-        long ahead = a.getStatus() == AdmissionStatus.WAITING_STALL
-                ? admissionRepository.countWaitingAhead(a.getId(), a.getQueuedAt())
-                : admissionRepository.countByStatus(AdmissionStatus.WAITING_STALL);
+        LocalDateTime queuedAt = a.getStatus() == AdmissionStatus.WAITING_STALL ? a.getQueuedAt() : null;
+        long ahead = admissionRepository.countWaitingToSchedule(a.getId(), queuedAt);
         if (ahead > 0) {
             if (skipReason == null || skipReason.isBlank()) {
                 throw ApiException.conflict("Còn " + ahead + " hồ sơ đang chờ trước hồ sơ này. "
@@ -265,6 +299,8 @@ public class AdmissionService {
         a.setStatus(AdmissionStatus.SCHEDULED);
         a.setReviewedBy(user(me));
         a.setArrivalDate(arrivalDate);
+        a.setShiftType(shiftType);
+        a.setAssignedVet(vetShifts.chooseForAdmission(arrivalDate, shiftType, vetId, a.getId()));
         a.getHorse().setRegistrationReviewedAt(LocalDateTime.now());
         a.getHorse().setRegistrationReviewedBy(a.getReviewedBy());
         a.setReturnReason(null);
@@ -273,9 +309,7 @@ public class AdmissionService {
                 "Vui lòng đưa ngựa " + a.getHorse().getName() + " cùng giấy tờ gốc đến câu lạc bộ ngày " + date + ".");
         notifyOwner(a, "Đã giữ chỗ ô chuồng", "Ô chuồng " + stall.getCode() + " được giữ cho ngựa "
                 + a.getHorse().getName() + " tới ngày đến.");
-        notificationService.notifyRole(RoleCode.VETERINARIAN, "Lịch khám nhập chuồng",
-                "Ngựa " + a.getHorse().getName() + " sẽ đến ngày " + date + ", cần khám nhập chuồng.",
-                "/vet/admission-exams/" + a.getId());
+        notifyAssignedVet(a, "Lịch khám nhập chuồng");
         return AdmissionResponse.from(a);
     }
 
@@ -309,7 +343,10 @@ public class AdmissionService {
     /** Nhận ngựa vào ô chuồng và gán HLV, bác sĩ phụ trách (null = người đang phụ trách ít ngựa nhất, BR-57). */
     @Transactional
     public AdmissionResponse admit(AuthUser me, Long id, Integer stallId, Long trainerId, Long vetId) {
-        HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
+        HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED, AdmissionStatus.WAITING_STALL);
+        if (a.getStatus() == AdmissionStatus.WAITING_STALL && !a.isWaitingForStaffAfterExam()) {
+            throw ApiException.conflict("Hồ sơ đang chờ hẹn khám, chưa thể nhận ngựa.");
+        }
         requireArrived(a);
         if (!a.isPapersChecked()) {
             throw ApiException.badRequest("Cần đối chiếu giấy tờ gốc trước khi nhận ngựa.");
@@ -357,7 +394,7 @@ public class AdmissionService {
     // ------------------------------------------------------------------ Huỷ, hẹn lại, hàng chờ (BR-53, BR-54, BR-56)
 
     /**
-     * Huỷ hồ sơ trước khi ngựa được nhận. Chủ ngựa huỷ được hồ sơ của mình ở mọi trạng thái trước khi nhận;
+     * Chủ ngựa hủy hồ sơ ở bước còn được chỉnh sửa.
      * Club Manager huỷ hồ sơ đã nộp, đang chờ hoặc đã hẹn (ngựa không đến đúng hẹn) và phải nhập lý do.
      */
     @Transactional
@@ -365,11 +402,7 @@ public class AdmissionService {
         boolean manager = me.role() == RoleCode.CLUB_MANAGER;
         HorseAdmission a = manager
                 ? withStatus(id, AdmissionStatus.SUBMITTED, AdmissionStatus.WAITING_STALL, AdmissionStatus.SCHEDULED)
-                : withStatus(id, AdmissionStatus.DRAFT, AdmissionStatus.SUBMITTED, AdmissionStatus.RETURNED,
-                        AdmissionStatus.WAITING_STALL, AdmissionStatus.SCHEDULED);
-        if (!manager && (a.getHorse().getOwner() == null || !a.getHorse().getOwner().getId().equals(me.id()))) {
-            throw ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng.");
-        }
+                : ownedEditable(me, id);
         String why = reason == null || reason.isBlank() ? null : reason.trim();
         if (manager && why == null) throw ApiException.badRequest("Vui lòng nhập lý do huỷ hồ sơ.");
         AdmissionStatus before = a.getStatus();
@@ -387,31 +420,63 @@ public class AdmissionService {
     }
 
     /** Ngựa không đến đúng hẹn: Club Manager hẹn ngày khác (BR-54). */
-    @Transactional
-    public AdmissionResponse reschedule(AuthUser me, Long id, LocalDate arrivalDate) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AdmissionResponse reschedule(AuthUser me, Long id, LocalDate arrivalDate, ShiftType shiftType, Long vetId) {
         HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
-        if (a.isPapersChecked() || a.getExamRecord() != null) {
+        if ((a.getShiftType() != null && a.isPapersChecked()) || a.getExamRecord() != null) {
             throw ApiException.conflict("Ngựa đã đến và đang được kiểm tra, không hẹn lại được.");
         }
         if (arrivalDate.isBefore(LocalDate.now())) {
             throw ApiException.badRequest("Ngày ngựa đến không được ở quá khứ.");
         }
         LocalDate old = a.getArrivalDate();
+        User assigned = vetShifts.chooseForAdmission(arrivalDate, shiftType, vetId, a.getId());
         a.setArrivalDate(arrivalDate);
+        a.setShiftType(shiftType);
+        a.setAssignedVet(assigned);
+        a.setPapersChecked(false);
         String date = arrivalDate.format(VN_DATE);
         auditLogService.log(user(me), "ADMISSION_RESCHEDULE", "horse_admissions", a.getId(),
                 (old == null ? "" : old.format(VN_DATE)) + " -> " + date);
         notifyOwner(a, "Đã đổi ngày đưa ngựa đến",
                 "Vui lòng đưa ngựa " + a.getHorse().getName() + " cùng giấy tờ gốc đến câu lạc bộ ngày " + date + ".");
-        notificationService.notifyRole(RoleCode.VETERINARIAN, "Đổi lịch khám nhập chuồng",
-                "Ngựa " + a.getHorse().getName() + " đổi ngày đến sang " + date + ".", "/vet/admission-exams/" + a.getId());
+        notifyAssignedVet(a, "Đổi lịch khám nhập chuồng");
         return AdmissionResponse.from(a);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AdmissionResponse changeVet(AuthUser me, Long id, Long vetId) {
+        HorseAdmission admission = withStatus(id, AdmissionStatus.SCHEDULED);
+        if (admission.getExamRecord() != null) {
+            throw ApiException.conflict("Không thể đổi bác sĩ sau khi đã ghi kết quả khám.");
+        }
+        User vet = vetShifts.chooseForAdmission(admission.getArrivalDate(), admission.getShiftType(), vetId, id);
+        if (admission.getAssignedVet() == null || !admission.getAssignedVet().getId().equals(vetId)) {
+            admission.setAssignedVet(vet);
+            auditLogService.log(user(me), "ADMISSION_VET_CHANGE", "horse_admissions", id,
+                    "Phân công bác sĩ " + vet.getFullName());
+            notifyAssignedVet(admission, "Bạn được giao khám nhập chuồng");
+        }
+        return AdmissionResponse.from(admission);
+    }
+
+    private void notifyAssignedVet(HorseAdmission admission, String title) {
+        ShiftType shift = admission.getShiftType();
+        notificationService.notify(admission.getAssignedVet(), title,
+                "Khám ngựa " + admission.getHorse().getName() + " ngày "
+                        + admission.getArrivalDate().format(VN_DATE) + " (" + shift.start() + "–" + shift.end() + ").",
+                "/vet/admission-exams/" + admission.getId());
     }
 
     /** Nhận hồ sơ nhưng chưa có ô chuồng phù hợp hoặc thiếu nhân sự: đưa vào hàng chờ theo thứ tự (BR-56). */
     @Transactional
     public AdmissionResponse waitInQueue(AuthUser me, Long id, QueueReason reason) {
-        HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED);
+        HorseAdmission a = withStatus(id, AdmissionStatus.SUBMITTED, AdmissionStatus.SCHEDULED);
+        if (a.getStatus() == AdmissionStatus.SCHEDULED
+                && (reason != QueueReason.NO_STAFF || !a.isPapersChecked() || a.getExamRecord() == null
+                    || !Boolean.TRUE.equals(a.getExamRecord().getApprovedForAdmission()))) {
+            throw ApiException.conflict("Chỉ đưa hồ sơ đã đối chiếu giấy tờ và khám đủ điều kiện vào chờ nhân sự.");
+        }
         a.setStatus(AdmissionStatus.WAITING_STALL);
         a.setQueuedAt(LocalDateTime.now());
         a.setQueueReason(reason);
@@ -421,22 +486,18 @@ public class AdmissionService {
         admissionRepository.flush();
         int position = queuePosition(a);
         auditLogService.log(a.getReviewedBy(), "ADMISSION_QUEUE", "horse_admissions", a.getId(), reason.label());
-        notifyOwner(a, "Hồ sơ ngựa đang chờ ô chuồng",
+        String title = reason == QueueReason.NO_STAFF ? "Hồ sơ ngựa đang chờ nhân sự" : "Hồ sơ ngựa đang chờ ô chuồng";
+        notifyOwner(a, title,
                 "Hồ sơ ngựa " + a.getHorse().getName() + " đã được tiếp nhận và đang chờ (" + reason.label()
                         + "), vị trí " + position + " trong hàng chờ.");
         return AdmissionResponse.from(a, position, null);
     }
 
-    /** Chủ ngựa xác nhận vẫn muốn chờ khi được hỏi sau 60 ngày (BR-56). */
-    @Transactional
+    /** Giữ mã lỗi nghiệp vụ cho FE cũ còn gọi đường dẫn xác nhận hàng chờ. */
+    @Transactional(readOnly = true)
     public AdmissionResponse stayInQueue(AuthUser me, Long id) {
-        HorseAdmission a = withStatus(id, AdmissionStatus.WAITING_STALL);
-        if (a.getHorse().getOwner() == null || !a.getHorse().getOwner().getId().equals(me.id())) {
-            throw ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng.");
-        }
-        a.setQueueCheckSentAt(null);
-        a.setQueueConfirmedAt(LocalDateTime.now());
-        return AdmissionResponse.from(a, queuePosition(a), null);
+        readable(me, id);
+        throw ApiException.conflict("Hồ sơ đang chờ xử lý. Chủ ngựa chỉ có quyền xem.");
     }
 
     @Transactional(readOnly = true)
@@ -447,48 +508,17 @@ public class AdmissionService {
         return out;
     }
 
-    public record QueueCheckResult(int asked, int cancelled, boolean managerAlerted) {}
-
-    /**
-     * Job hằng ngày (BR-56): báo Club Manager hồ sơ đầu hàng chờ khi còn ô trống; hỏi chủ ngựa sau
-     * queue.confirm_after_days ngày; huỷ hồ sơ nếu không trả lời sau queue.auto_cancel_days ngày.
-     */
+    /** Báo quản lý khi hồ sơ chờ ô đứng đầu có thể được xếp ô. */
     @Transactional
-    public QueueCheckResult runQueueChecks(LocalDateTime now) {
-        List<HorseAdmission> waiting = admissionRepository.findByStatusOrderByQueuedAtAscIdAsc(AdmissionStatus.WAITING_STALL);
-        int asked = 0, cancelled = 0;
-        for (HorseAdmission a : waiting) {
-            if (a.getQueueCheckSentAt() != null) {
-                if (!a.getQueueCheckSentAt().plusDays(settings.queueAutoCancelDays()).isAfter(now)) {
-                    closeCancelled(a, "Chủ ngựa không xác nhận tiếp tục chờ sau " + settings.queueAutoCancelDays() + " ngày.");
-                    notifyOwner(a, "Hồ sơ ngựa đã bị huỷ",
-                            "Hồ sơ ngựa " + a.getHorse().getName() + " đã bị huỷ vì bạn không xác nhận tiếp tục chờ ô chuồng.");
-                    cancelled++;
-                }
-                continue;
-            }
-            LocalDateTime since = a.getQueueConfirmedAt() != null && a.getQueueConfirmedAt().isAfter(a.getQueuedAt())
-                    ? a.getQueueConfirmedAt() : a.getQueuedAt();
-            if (since != null && !since.plusDays(settings.queueConfirmAfterDays()).isAfter(now)) {
-                a.setQueueCheckSentAt(now);
-                notifyOwner(a, "Bạn có muốn tiếp tục chờ ô chuồng?",
-                        "Hồ sơ ngựa " + a.getHorse().getName() + " đã chờ " + settings.queueConfirmAfterDays()
-                                + " ngày. Vui lòng xác nhận tiếp tục chờ trong " + settings.queueAutoCancelDays()
-                                + " ngày, nếu không hồ sơ sẽ bị huỷ.");
-                asked++;
-            }
-        }
-        HorseAdmission first = waiting.stream().filter(a -> a.getStatus() == AdmissionStatus.WAITING_STALL)
+    public boolean notifyManagerOfAvailableStall() {
+        HorseAdmission first = admissionRepository.findByStatusOrderByQueuedAtAscIdAsc(AdmissionStatus.WAITING_STALL)
+                .stream().filter(a -> a.getQueueReason() == QueueReason.NO_STALL && !a.getHorse().isDeleted())
                 .findFirst().orElse(null);
-        boolean alerted = false;
-        if (first != null && !stallService.available().isEmpty()) {
-            notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Có ô chuồng trống cho hàng chờ",
-                    "Hồ sơ đầu hàng chờ: ngựa " + first.getHorse().getName() + ", chờ từ "
-                            + first.getQueuedAt().toLocalDate().format(VN_DATE) + ".",
-                    "/manager/admissions/" + first.getId());
-            alerted = true;
-        }
-        return new QueueCheckResult(asked, cancelled, alerted);
+        if (first == null || stallService.available().isEmpty()) return false;
+        notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Có ô chuồng trống cho hàng chờ",
+                "Có ô trống cho hồ sơ ngựa " + first.getHorse().getName() + ".",
+                "/manager/admissions/" + first.getId());
+        return true;
     }
 
     /** Ô chuồng khi nhận ngựa: ô đã giữ, hoặc ô Club Manager chọn khác (trả ô đã giữ). */
@@ -550,15 +580,21 @@ public class AdmissionService {
     // ------------------------------------------------------------------ Bác sĩ thú y
 
     @Transactional(readOnly = true)
-    public PageResponse<AdmissionResponse> examQueue(int page, int size) {
-        var pageable = PageRequest.of(page, Math.min(size, 100), Sort.by("arrivalDate").ascending());
-        return PageResponse.of(admissionRepository.waitingForVet(AdmissionStatus.SCHEDULED, pageable),
-                AdmissionResponse::summary);
+    public PageResponse<AdmissionResponse> examQueue(AuthUser me, ExamQueueStage stage, int page, int size) {
+        var pageable = PageRequest.of(page, Math.min(size, 100), Sort.by("arrivalDate", "id").ascending());
+        Boolean hasExam = stage == null ? null : stage == ExamQueueStage.WAITING_CONCLUSION;
+        return PageResponse.of(admissionRepository.waitingForVet(AdmissionStatus.SCHEDULED, me.id(), LocalDate.now(),
+                hasExam, pageable), AdmissionResponse::examQueueItem);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdmissionResponse recordExam(AuthUser me, Long id, AdmissionExamRequest req) {
         HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
+        requireAssignedVet(me, a);
+        vetShifts.lockCalendar();
+        if (!vetShifts.isOnDuty(me.id(), a.getArrivalDate(), a.getShiftType())) {
+            throw ApiException.conflict("Bác sĩ không còn trực buổi hẹn. Hãy liên hệ quản lý để phân công lại.");
+        }
         requireArrived(a);
         if (!a.isPapersChecked()) {
             throw ApiException.conflict("Cần xác nhận đã đối chiếu giấy tờ gốc khi ngựa đến trước khi khám.");
@@ -595,6 +631,11 @@ public class AdmissionService {
     @Transactional
     public AdmissionResponse decideExam(AuthUser me, Long id, boolean approved) {
         HorseAdmission a = withStatus(id, AdmissionStatus.SCHEDULED);
+        requireAssignedVet(me, a);
+        requireArrived(a);
+        if (!a.isPapersChecked()) {
+            throw ApiException.conflict("Cần đối chiếu giấy tờ gốc trước khi chốt kết luận.");
+        }
         MedicalRecord exam = a.getExamRecord();
         if (exam == null || exam.getApprovedForAdmission() != null) {
             throw ApiException.conflict("Chỉ xác nhận được lần khám đã có kết quả và đang chờ kết luận.");
@@ -650,9 +691,23 @@ public class AdmissionService {
     private boolean canRead(AuthUser me, HorseAdmission a) {
         if (a.getHorse().isDeleted()) return false;
         boolean owner = a.getHorse().getOwner() != null && a.getHorse().getOwner().getId().equals(me.id());
-        boolean staff = (me.role() == RoleCode.CLUB_MANAGER || me.role() == RoleCode.VETERINARIAN)
-                && a.getStatus() != AdmissionStatus.DRAFT;
-        return owner || staff;
+        boolean manager = me.role() == RoleCode.CLUB_MANAGER && a.getStatus() != AdmissionStatus.DRAFT;
+        return owner || manager || isAssignedVet(me, a);
+    }
+
+    private boolean isAssignedVet(AuthUser me, HorseAdmission admission) {
+        return me.role() == RoleCode.VETERINARIAN && admission.getAssignedVet() != null
+                && admission.getAssignedVet().getId().equals(me.id());
+    }
+
+    private void requireAssignedVet(AuthUser me, HorseAdmission admission) {
+        if (!isAssignedVet(me, admission)) {
+            throw ApiException.forbidden("Chỉ bác sĩ được giao mới được xử lý phiếu khám này.");
+        }
+        User vet = admission.getAssignedVet();
+        if (!vet.isActive() || vet.isLocked(LocalDateTime.now())) {
+            throw ApiException.forbidden("Tài khoản bác sĩ đang bị khóa hoặc đã ngừng hoạt động.");
+        }
     }
 
     private HorseAdmission ownedEditable(AuthUser me, Long id) {

@@ -170,6 +170,22 @@ public class HorseController {
         return service.documents(id, user);
     }
 
+    @GetMapping("/{id}/documents/{documentId}/file")
+    @PreAuthorize("hasAnyRole('HORSE_OWNER','CLUB_MANAGER','VETERINARIAN')")
+    public ResponseEntity<org.springframework.core.io.Resource> documentFile(
+            @PathVariable Long id, @PathVariable Long documentId, @AuthenticationPrincipal AuthUser user) {
+        var file = service.documentFile(id, documentId, user);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .cacheControl(org.springframework.http.CacheControl.noStore().cachePrivate())
+                .header("X-Content-Type-Options", "nosniff")
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment().filename(
+                                file.fileName() == null || file.fileName().isBlank() ? "document" : file.fileName(),
+                                java.nio.charset.StandardCharsets.UTF_8).build().toString())
+                .body(file.resource());
+    }
+
     @PostMapping(value = "/{id}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public HorseDocumentResponse upload(@PathVariable Long id,

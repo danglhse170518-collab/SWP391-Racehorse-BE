@@ -34,6 +34,8 @@ class AdmissionFlowTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired com.rtms.repository.UserRepository users;
+    @Autowired com.rtms.repository.VetShiftRepository shifts;
     @MockitoBean EmailService emailService;
     @MockitoBean CloudinaryService cloudinary;
 
@@ -200,18 +202,8 @@ class AdmissionFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUBMITTED"))
                 .andExpect(jsonPath("$.horse.sire.external").value(true));
-        var vetDocuments = body(call(get(horseDocuments), vet, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].source").value("ADMISSION"))
-                .andExpect(jsonPath("$[0].admissionId").value(id)));
-        call(get("/api/admissions/" + id), vet, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$.horse.declaredMedicalHistory").value("Từng viêm gân chân trước trái năm 2023"))
-                .andExpect(jsonPath("$.horse.photoUrl").isNotEmpty())
-                .andExpect(jsonPath("$.previousRaces[0].raceName").value("Cúp Phú Thọ"))
-                .andExpect(jsonPath("$.previousRaces[0].finishPosition").value(2));
-        call(get(vetDocuments.get(0).get("fileUrl").asText()), vet, null).andExpect(status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
-                        .bytes(new byte[]{1, 2, 3}));
-        org.mockito.Mockito.verify(cloudinary).open(org.mockito.ArgumentMatchers.startsWith("https://res.cloudinary.com/test/"));
+        call(get(horseDocuments), vet, null).andExpect(status().isForbidden());
+        call(get("/api/admissions/" + id), vet, null).andExpect(status().isNotFound());
 
         // Đã nộp thì không sửa được
         call(put("/api/admissions/" + id), owner, dossier("Tên khác", chip)).andExpect(status().isConflict());
@@ -227,13 +219,35 @@ class AdmissionFlowTest {
         call(post("/api/admissions/" + id + "/return"), manager, Map.of("reason", "Ảnh giấy tờ bị mờ"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RETURNED"));
-        call(put("/api/admissions/" + id), owner, dossier("Gió Bắc 2", chip)).andExpect(status().isOk());
+        full.put("name", "Gió Bắc 2");
+        call(put("/api/admissions/" + id), owner, full).andExpect(status().isOk());
         call(post("/api/admissions/" + id + "/submit"), owner, null).andExpect(status().isOk());
 
+        var onDuty = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        shifts.saveAndFlush(new com.rtms.entity.VetShift(onDuty, LocalDate.now(),
+                com.rtms.entity.enums.ShiftType.MORNING));
         // Hẹn ngày đến hôm nay
-        call(post("/api/admissions/" + id + "/schedule"), manager, Map.of("arrivalDate", LocalDate.now().toString()))
+        var schedule = Map.of("arrivalDate", LocalDate.now().toString(), "shiftType", "MORNING", "vetId", onDuty.getId());
+        call(post("/api/admissions/" + id + "/schedule"), manager, schedule)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SCHEDULED"));
+                .andExpect(jsonPath("$.status").value("SCHEDULED"))
+                .andExpect(jsonPath("$.assignedVetId").value(onDuty.getId()));
+        call(post("/api/admissions/" + id + "/reschedule"), manager, schedule)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedVetId").value(onDuty.getId()));
+
+        var vetDocuments = body(call(get(horseDocuments), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].source").value("ADMISSION"))
+                .andExpect(jsonPath("$[0].admissionId").value(id)));
+        call(get("/api/admissions/" + id), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.horse.declaredMedicalHistory").value("Từng viêm gân chân trước trái năm 2023"))
+                .andExpect(jsonPath("$.horse.photoUrl").isNotEmpty())
+                .andExpect(jsonPath("$.previousRaces[0].raceName").value("Cúp Phú Thọ"))
+                .andExpect(jsonPath("$.previousRaces[0].finishPosition").value(2));
+        call(get(vetDocuments.get(0).get("fileUrl").asText()), vet, null).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .bytes(new byte[]{1, 2, 3}));
+        org.mockito.Mockito.verify(cloudinary).open(org.mockito.ArgumentMatchers.startsWith("https://res.cloudinary.com/test/"));
 
         // Microchip quét sai
         call(post("/api/admissions/" + id + "/papers-check"), manager,
@@ -253,11 +267,22 @@ class AdmissionFlowTest {
         call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
                 .andExpect(status().isBadRequest());
 
-        call(get("/api/admissions/exam-queue"), vet, null).andExpect(status().isOk());
+        String examQueue = "/api/admissions/exam-queue";
+        String queueItem = "$.items[?(@.id == " + id + ")]";
+        call(get(examQueue), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath(queueItem + ".examStage").value(org.hamcrest.Matchers.contains("WAITING_EXAM")));
+        call(get(examQueue).param("stage", "WAITING_CONCLUSION"), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath(queueItem).isEmpty());
+        call(post("/api/admissions/" + id + "/wait"), manager, Map.of("queueReason", "NO_STAFF"))
+                .andExpect(status().isConflict());
         call(post("/api/admissions/" + id + "/exam"), vet, Map.of("diagnosis", "Khoẻ mạnh",
                 "healthStatus", "ELIGIBLE", "fitForTraining", true, "weightKg", 480.5, "examFee", 500000))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exam.healthStatus").value("ELIGIBLE"));
+        call(get(examQueue).param("stage", "WAITING_EXAM"), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath(queueItem).isEmpty());
+        call(get(examQueue).param("stage", "WAITING_CONCLUSION"), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath(queueItem + ".examStage").value(org.hamcrest.Matchers.contains("WAITING_CONCLUSION")));
         String history = "/api/horses/" + horseId + "/medical-history";
         call(get(history).param("weightsOnly", "true"), owner, null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].examType").value("ADMISSION"))
@@ -269,7 +294,17 @@ class AdmissionFlowTest {
                 .andExpect(status().isConflict());
         call(post("/api/admissions/" + id + "/exam-decision"), vet, Map.of("approvedForAdmission", true))
                 .andExpect(status().isOk());
-        call(post("/api/admissions/" + id + "/admit"), manager, Map.of("stallId", stallId))
+        call(get(examQueue), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath(queueItem).isEmpty());
+        call(post("/api/admissions/" + id + "/wait"), manager, Map.of("queueReason", "NO_STAFF"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_STALL"))
+                .andExpect(jsonPath("$.queue.reason").value("NO_STAFF"))
+                .andExpect(jsonPath("$.exam.approvedForAdmission").value(true))
+                .andExpect(jsonPath("$.reservedStall.id").isNumber());
+        call(post("/api/horses/" + horseId + "/approve"), manager, Map.of("stallId", stallId))
+                .andExpect(status().isOk());
+        call(get("/api/admissions/" + id), manager, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ADMITTED"))
                 .andExpect(jsonPath("$.horse.lifeStatus").value("ACTIVE"))
@@ -307,7 +342,7 @@ class AdmissionFlowTest {
         uploadPng(owner, unchipped);
         String path = "/api/admissions/" + unchipped;
         call(post(path + "/submit"), owner, null).andExpect(status().isOk());
-        call(post(path + "/schedule"), manager, Map.of("arrivalDate", LocalDate.now().toString()))
+        call(post(path + "/schedule"), manager, Map.of("arrivalDate", LocalDate.now().toString(), "shiftType", "MORNING"))
                 .andExpect(status().isOk());
         call(post(path + "/papers-check"), manager, Map.of("papersMatch", true, "scannedMicrochipId", chip))
                 .andExpect(status().isBadRequest());
@@ -324,7 +359,7 @@ class AdmissionFlowTest {
         call(get("/api/admissions/" + id), ownerB, null).andExpect(status().isNotFound());
         call(put("/api/admissions/" + id), ownerB, dossier("X", uniqueChip())).andExpect(status().isNotFound());
         call(get("/api/admissions"), ownerA, null).andExpect(status().isForbidden());
-        call(post("/api/admissions/" + id + "/schedule"), ownerA, Map.of("arrivalDate", LocalDate.now().toString()))
+        call(post("/api/admissions/" + id + "/schedule"), ownerA, Map.of("arrivalDate", LocalDate.now().toString(), "shiftType", "MORNING"))
                 .andExpect(status().isForbidden());
     }
 
