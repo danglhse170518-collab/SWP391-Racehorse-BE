@@ -40,6 +40,10 @@ Kết quả cuối là `ALL CHECKS PASSED` nếu mọi thứ đúng.
 & "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe" -u root -p -e "CREATE DATABASE rtms CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 ```
 
-Sau đó chạy lần lượt V1, V2, V3, V4 và V5 vào database `rtms` (bằng MySQL Workbench: *File → Open SQL Script* → Execute, hoặc bằng Flyway/Liquibase nếu backend dùng công cụ migration — tên file đã theo quy ước `V<số>__<mô tả>.sql` của Flyway).
+Sau đó chạy lần lượt các migration từ V1 đến V8 vào database `rtms` (bằng MySQL Workbench: *File → Open SQL Script* → Execute, hoặc bằng Flyway/Liquibase nếu backend dùng công cụ migration — tên file đã theo quy ước `V<số>__<mô tả>.sql` của Flyway).
 
 Áp dụng `V5__horse_admission_compatibility.sql` sau V4 để hỗ trợ email dài, số điện thoại tùy chọn và thời điểm cập nhật của tài khoản, ngựa.
+
+Áp dụng V7__vet_shift_assignment.sql sau V6 để thêm lịch trực, ngày lễ và bác sĩ được giao. V7 lấy bác sĩ từ phiếu khám đã ghi để giữ quyền chốt kết luận của bác sĩ đó. Với lịch hẹn cũ chưa có phiếu, quản lý dùng reschedule để bổ sung buổi hẹn và phân công từ lịch trực.
+
+Áp dụng V8__preventive_care.sql sau V7 để lưu lịch tiêm phòng, tẩy giun và kiểm tra móng. Khóa khẩn cấp dùng các bảng medical_records và training_locks đã có.

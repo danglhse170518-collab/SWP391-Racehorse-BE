@@ -1,5 +1,6 @@
 package com.rtms.dto.request;
 
+import com.rtms.entity.enums.ShiftType;
 import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -16,9 +17,15 @@ public record ScheduleArrivalRequest(
         String skipReason,
 
         /** Ô chuồng giữ chỗ; để trống = ô trống đầu tiên hệ thống gợi ý (BR-54). */
-        @Positive Integer stallId
+        @Positive Integer stallId,
+
+        @NotNull(message = "Vui lòng chọn buổi hẹn.")
+        ShiftType shiftType,
+
+        /** Bác sĩ khám nhập chuồng. Bỏ trống để chọn tự động theo ca và khối lượng khám. */
+        @Positive Long vetId
 ) {
-    public ScheduleArrivalRequest(LocalDate arrivalDate) {
-        this(arrivalDate, null, null);
+    public ScheduleArrivalRequest(LocalDate arrivalDate, String skipReason, Integer stallId, ShiftType shiftType) {
+        this(arrivalDate, skipReason, stallId, shiftType, null);
     }
 }

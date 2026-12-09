@@ -8,6 +8,7 @@ import com.rtms.entity.Stall;
 import com.rtms.entity.StableArea;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.repository.HorseRepository;
@@ -42,6 +43,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,6 +68,8 @@ class HorseControllerTest {
     StableAreaRepository stableAreas;
     @Autowired
     RoutineExamScheduleService routineSchedule;
+    @Autowired com.rtms.service.PreventiveCareService preventiveCare;
+    @Autowired com.rtms.repository.NotificationRepository notifications;
 
     private Long ownerId;
 
@@ -255,18 +259,19 @@ class HorseControllerTest {
     @Test
     void crudAndSoftDelete() throws Exception {
         long id = create();
-        mvc.perform(get("/api/horses/" + id).with(as(RoleCode.CLUB_MANAGER, 1L))).andExpect(status().isOk());
+        var owner = as(RoleCode.HORSE_OWNER, ownerId());
+        mvc.perform(get("/api/horses/" + id).with(owner)).andExpect(status().isOk());
         mvc.perform(put("/api/horses/" + id)
-                        .with(as(RoleCode.HORSE_OWNER, ownerId()))
+                        .with(owner)
                         .contentType("application/json")
                         .content("{\"name\":\"Storm\",\"sex\":\"MALE\",\"external\":false}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Storm"));
-        mvc.perform(get("/api/horses").param("search", "Storm").with(as(RoleCode.CLUB_MANAGER, 1L)))
+        mvc.perform(get("/api/horses").param("search", "Storm").with(owner))
                 .andExpect(jsonPath("$.totalItems").value(1));
-        mvc.perform(delete("/api/horses/" + id).with(as(RoleCode.HORSE_OWNER, ownerId())))
+        mvc.perform(delete("/api/horses/" + id).with(owner))
                 .andExpect(status().isNoContent());
-        mvc.perform(get("/api/horses/" + id).with(as(RoleCode.CLUB_MANAGER, 1L)))
+        mvc.perform(get("/api/horses/" + id).with(owner))
                 .andExpect(status().isNotFound());
     }
 
@@ -340,24 +345,137 @@ class HorseControllerTest {
     @Test
     void uploadPhotoAndDocumentBelongToHorse() throws Exception {
         long id = create();
+        String path = "/api/horses/" + id;
+        var owner = as(RoleCode.HORSE_OWNER, ownerId());
+        var manager = as(RoleCode.CLUB_MANAGER, 1L);
         when(cloudinary.upload(any(), eq(true)))
                 .thenReturn(new CloudinaryService.Asset("https://res.cloudinary.com/test/photo.jpg", "photo", "image"));
-        mvc.perform(multipart(HttpMethod.PUT, "/api/horses/" + id + "/photo")
+        mvc.perform(multipart(HttpMethod.PUT, path + "/photo")
                         .file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[]{1}))
-                        .with(as(RoleCode.HORSE_OWNER, ownerId())))
+                        .with(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.photoUrl").value("https://res.cloudinary.com/test/photo.jpg"));
         when(cloudinary.upload(any(), eq(false)))
                 .thenReturn(new CloudinaryService.Asset("https://res.cloudinary.com/test/paper.pdf", "paper.pdf", "raw"));
-        mvc.perform(multipart("/api/horses/" + id + "/documents")
+        mvc.perform(multipart(path + "/documents")
                         .file(new MockMultipartFile("file", "paper.pdf", "application/pdf", new byte[]{1}))
                         .param("docType", "OWNERSHIP_PROOF")
-                        .with(as(RoleCode.HORSE_OWNER, ownerId())))
+                        .with(owner))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.docType").value("OWNERSHIP_PROOF"));
-        mvc.perform(get("/api/horses/" + id + "/documents").with(as(RoleCode.CLUB_MANAGER, 1L)))
-                .andExpect(jsonPath("$.length()").value(1));
-        mvc.perform(delete("/api/horses/" + id + "/documents/999999").with(as(RoleCode.HORSE_OWNER, ownerId())))
+        var listing = mvc.perform(get(path + "/documents").with(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andReturn();
+        var fileUrl = new ObjectMapper()
+                .readTree(listing.getResponse().getContentAsString()).get(0).get("fileUrl").asText();
+        when(cloudinary.open("https://res.cloudinary.com/test/paper.pdf"))
+                .thenReturn(new org.springframework.core.io.ByteArrayResource(new byte[]{1}));
+        mvc.perform(get(fileUrl).with(owner))
+                .andExpect(status().isOk()).andExpect(content().bytes(new byte[]{1}));
+        mvc.perform(get(fileUrl).with(as(RoleCode.VETERINARIAN, 9999L)))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete(path + "/documents/999999").with(owner))
                 .andExpect(status().isNotFound());
+
+        for (String privatePath : List.of(path, path + "/review", path + "/documents", fileUrl,
+                path + "/medical-history")) {
+            mvc.perform(get(privatePath).with(manager)).andExpect(status().isNotFound());
+        }
+        mvc.perform(get("/api/horses").param("search", "Thunder").with(manager))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(get("/api/horses").param("registrationStatus", "DRAFT").with(manager))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
+
+        horses.findById(id).orElseThrow().setRegistrationStatus(HorseRegistrationStatus.SUBMITTED);
+        mvc.perform(get("/api/horses").param("search", "Thunder").with(manager))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(1));
+        mvc.perform(get(path).with(manager)).andExpect(status().isOk());
+        mvc.perform(get(path + "/documents").with(manager))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get(fileUrl).with(manager))
+                .andExpect(status().isOk()).andExpect(content().bytes(new byte[]{1}));
+        mvc.perform(get(path + "/medical-history").with(manager)).andExpect(status().isOk());
     }
+    @Test
+    void managerCanSetUpStallsAndMoveHorseWhilePreservingHistory() throws Exception {
+        long managerId = users.findByEmailIgnoreCase("admin@rtms.local").orElseThrow().getId();
+        var manager = as(RoleCode.CLUB_MANAGER, managerId);
+        var json = new ObjectMapper();
+        var area = mvc.perform(post("/api/stable-areas").with(manager).contentType("application/json")
+                        .content("{\"name\":\"Khu kiểm thử xếp ô\",\"quarantine\":false}"))
+                .andExpect(status().isCreated()).andReturn();
+        int areaId = json.readTree(area.getResponse().getContentAsString()).path("id").asInt();
+        int[] stallIds = new int[2];
+        for (int i = 0; i < stallIds.length; i++) {
+            var result = mvc.perform(post("/api/stalls").with(manager).contentType("application/json")
+                            .content(json.writeValueAsString(java.util.Map.of("code", "MOVE-0" + i, "areaId", areaId))))
+                    .andExpect(status().isCreated()).andReturn();
+            stallIds[i] = json.readTree(result.getResponse().getContentAsString()).path("id").asInt();
+        }
+        var horse = horses.saveAndFlush(Horse.builder().name("Ngựa chuyển ô").code("HR-MOVE")
+                .sex(HorseSex.MALE).lifeStatus(LifeStatus.ACTIVE).owner(users.getReferenceById(ownerId())).build());
+        String placements = "/api/horses/" + horse.getId() + "/stall-assignments";
+        var owner = as(RoleCode.HORSE_OWNER, ownerId());
+        mvc.perform(get("/api/stalls").with(owner)).andExpect(status().isForbidden());
+        mvc.perform(post(placements).with(owner).contentType("application/json")
+                        .content(json.writeValueAsString(java.util.Map.of("stallId", stallIds[0], "reason", "Xếp ô"))))
+                .andExpect(status().isForbidden());
+        for (int id : stallIds) {
+            mvc.perform(post(placements).with(manager).contentType("application/json")
+                            .content(json.writeValueAsString(java.util.Map.of("stallId", id, "reason", "Xếp ô"))))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.stallId").value(id));
+        }
+        mvc.perform(get(placements).with(manager)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].stallId").value(stallIds[1]))
+                .andExpect(jsonPath("$[1].movedOutAt").isNotEmpty());
+        mvc.perform(get("/api/stalls").with(manager).param("areaId", String.valueOf(areaId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("AVAILABLE"))
+                .andExpect(jsonPath("$[1].status").value("OCCUPIED"))
+                .andExpect(jsonPath("$[1].horse.id").value(horse.getId()));
+        mvc.perform(patch("/api/stalls/" + stallIds[1] + "/status").with(manager)
+                        .contentType("application/json").content("{\"status\":\"CLOSED\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(patch("/api/stalls/" + stallIds[0] + "/status").with(manager)
+                        .contentType("application/json").content("{\"status\":\"MAINTENANCE\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post(placements).with(manager).contentType("application/json")
+                        .content(json.writeValueAsString(java.util.Map.of("stallId", stallIds[0], "reason", "Thử chuyển"))))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void preventiveCareRemindsOnceAndCompletionSchedulesNextVisit() throws Exception {
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        var actor = as(RoleCode.VETERINARIAN, vet.getId());
+        var horse = horses.saveAndFlush(Horse.builder().name("Ngựa lịch dự phòng").code("HR-PREV")
+                .sex(HorseSex.MALE).lifeStatus(LifeStatus.ACTIVE).vet(vet).build());
+        var due = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(3);
+        var json = new ObjectMapper();
+        var payload = java.util.Map.of("horseId", horse.getId(), "type", "VACCINATION",
+                "schedule", java.util.Map.of("dueDate", due.toString(), "repeatEveryDays", 90));
+        mvc.perform(post("/api/preventive-care").with(as(RoleCode.HORSE_OWNER, ownerId()))
+                        .contentType("application/json").content(json.writeValueAsString(payload)))
+                .andExpect(status().isForbidden());
+        var created = mvc.perform(post("/api/preventive-care").with(actor).contentType("application/json")
+                        .content(json.writeValueAsString(payload)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("SCHEDULED")).andReturn();
+        long id = json.readTree(created.getResponse().getContentAsString()).path("id").asLong();
+        preventiveCare.sendReminders(due.minusDays(4));
+        String link = "/vet/preventive-care/" + id;
+        org.assertj.core.api.Assertions.assertThat(notifications.existsByUser_IdAndLink(vet.getId(), link)).isFalse();
+        preventiveCare.sendReminders(due.minusDays(3));
+        preventiveCare.sendReminders(due.minusDays(3));
+        org.assertj.core.api.Assertions.assertThat(notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(
+                vet.getId(), link, org.springframework.data.domain.PageRequest.of(0, 10)).getTotalElements()).isEqualTo(1);
+        String complete = "/api/preventive-care/" + id + "/complete";
+        mvc.perform(post(complete).with(actor))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.nextScheduleId").isNumber());
+        mvc.perform(post(complete).with(actor)).andExpect(status().isConflict());
+        mvc.perform(get("/api/preventive-care").with(actor).param("horseId", horse.getId().toString()).param("status", "SCHEDULED"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].type").value("VACCINATION"))
+                .andExpect(jsonPath("$[0].dueDate").value(due.minusDays(3).plusDays(90).toString()));
+    }
+
 }

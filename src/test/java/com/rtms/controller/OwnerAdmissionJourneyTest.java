@@ -3,6 +3,10 @@ package com.rtms.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rtms.config.security.JwtService;
 import com.rtms.entity.HorseAdmission;
+import com.rtms.entity.User;
+import com.rtms.entity.VetShift;
+import com.rtms.entity.enums.ShiftType;
+import java.time.LocalDate;
 import com.rtms.entity.StableArea;
 import com.rtms.entity.Stall;
 import com.rtms.entity.enums.AdmissionStatus;
@@ -36,6 +40,8 @@ class OwnerAdmissionJourneyTest {
     @Autowired UserRepository users;
     @Autowired HorseRepository horses;
     @Autowired StallRepository stalls;
+    @Autowired VetShiftRepository shifts;
+    @Autowired NotificationRepository notifications;
     @Autowired StableAreaRepository areas;
     @Autowired HorseAdmissionRepository admissions;
     @Autowired StallAssignmentRepository assignments;
@@ -83,21 +89,44 @@ class OwnerAdmissionJourneyTest {
                         .file(new MockMultipartFile("file", "horse.png", "image/png", new byte[]{1}))
                         .header("Authorization", ownerHeader))
                 .andExpect(status().isOk());
-        mvc.perform(post("/api/horses/" + horseId + "/submit").header("Authorization", ownerHeader))
+        String submitPath = "/api/horses/" + horseId + "/submit";
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader)).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/owner/profile").header("Authorization", ownerHeader).contentType("application/json")
+                        .content("{\"address\":\"Địa chỉ chủ ngựa\",\"taxCode\":\"1000000042\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader)).andExpect(status().isBadRequest());
+        when(cloudinary.upload(any(), eq(false))).thenReturn(new CloudinaryService.Asset(
+                "https://res.cloudinary.com/test/journey-paper.pdf", "journey-paper", "raw"));
+        mvc.perform(multipart("/api/horses/" + horseId + "/documents")
+                        .file(new MockMultipartFile("file", "ownership.pdf", "application/pdf", new byte[]{1}))
+                        .param("docType", "OWNERSHIP_PROOF").header("Authorization", ownerHeader))
+                .andExpect(status().isCreated());
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.registrationStatus").value("SUBMITTED"));
 
-        long firstAdmissionId = admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId();
-        assertThat(firstAdmissionId).isEqualTo(draft.getId());
+        long firstAdmissionId = draft.getId();
+        assertThat(admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId()).isEqualTo(firstAdmissionId);
         mvc.perform(post("/api/horses/" + horseId + "/cancel").header("Authorization", ownerHeader))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.lifeStatus").value("NOT_ADMITTED"));
-        assertThat(admissions.findById(firstAdmissionId).orElseThrow().getStatus()).isEqualTo(AdmissionStatus.CANCELLED);
-        mvc.perform(post("/api/horses/" + horseId + "/submit").header("Authorization", ownerHeader))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.registrationStatus").value("SUBMITTED"));
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/admissions/" + firstAdmissionId + "/cancel").header("Authorization", ownerHeader))
+                .andExpect(status().isConflict());
+        assertThat(draft.getStatus()).isEqualTo(AdmissionStatus.SUBMITTED);
 
         var manager = users.findByEmailIgnoreCase("admin@rtms.local").orElseThrow();
         manager.setMustChangePassword(false);
         users.saveAndFlush(manager);
         String managerHeader = "Bearer " + jwt.issue(manager).value();
+        String managerLink = "/manager/admissions/" + firstAdmissionId;
+        assertThat(notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(
+                        manager.getId(), managerLink, org.springframework.data.domain.PageRequest.of(0, 20)))
+                .filteredOn(n -> managerLink.equals(n.getLink()) && "Hồ sơ nhập chuồng mới".equals(n.getTitle()))
+                .hasSize(1);
+        mvc.perform(post("/api/admissions/" + firstAdmissionId + "/return").header("Authorization", managerHeader)
+                        .contentType("application/json").content("{\"reason\":\"Bổ sung thông tin\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETURNED"));
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registrationStatus").value("SUBMITTED"));
+        assertThat(admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId()).isEqualTo(firstAdmissionId);
         var area = areas.saveAndFlush(StableArea.builder().name("Journey test area").build());
         var stall = stalls.saveAndFlush(Stall.builder().area(area).code("JOURNEY-01").build());
         mvc.perform(get("/api/horses").param("registrationStatus", "SUBMITTED")
@@ -107,29 +136,79 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(post("/api/horses/" + horseId + "/approve").header("Authorization", managerHeader)
                         .contentType("application/json").content("{\"stallId\":" + stall.getId() + "}"))
                 .andExpect(status().isConflict());
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        var today = LocalDate.now();
+        var nextDay = today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        if (!shifts.existsByVet_IdAndShiftDateAndShiftType(vet.getId(), today, ShiftType.MORNING)) {
+            shifts.save(new VetShift(vet, today, ShiftType.MORNING));
+        }
+        shifts.save(new VetShift(vet, nextDay, ShiftType.MORNING));
         mvc.perform(post("/api/horses/" + horseId + "/refer-to-vet").header("Authorization", managerHeader)
-                        .contentType("application/json").content("{\"arrivalDate\":\"" + java.time.LocalDate.now().plusDays(1) + "\",\"stallId\":" + stall.getId() + "}"))
+                        .contentType("application/json").content("{\"arrivalDate\":\"" + nextDay + "\",\"shiftType\":\"MORNING\",\"stallId\":" + stall.getId() + "}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.lifeStatus").value("PENDING_ADMISSION"));
         long admissionId = admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId();
         mvc.perform(get("/api/horses/" + horseId + "/review").header("Authorization", managerHeader))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.papersChecked").value(false))
                 .andExpect(jsonPath("$.reservedStall.id").value(stall.getId()));
-        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
         String vetHeader = "Bearer " + jwt.issue(vet).value();
+        User otherVet = otherVet(vet);
+        String otherHeader = "Bearer " + jwt.issue(otherVet).value();
+        assertThat(notifications.existsByUser_IdAndLink(vet.getId(), "/vet/admission-exams/" + admissionId)).isTrue();
+        assertThat(notifications.existsByUser_IdAndLink(otherVet.getId(), "/vet/admission-exams/" + admissionId)).isFalse();
+        mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", otherHeader)
+                        .contentType("application/json")
+                        .content("{\"diagnosis\":\"Khỏe mạnh\",\"healthStatus\":\"ELIGIBLE\",\"fitForTraining\":true}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/admissions/" + admissionId + "/exam-decision").header("Authorization", otherHeader)
+                        .contentType("application/json").content("{\"approvedForAdmission\":true}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admissions/" + admissionId).header("Authorization", otherHeader))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/admissions/" + admissionId + "/documents/1/file").header("Authorization", otherHeader))
+                .andExpect(status().isNotFound());
+        for (String subpath : java.util.List.of("/documents", "/medical-history")) {
+            mvc.perform(get("/api/horses/" + horseId + subpath).header("Authorization", otherHeader))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get("/api/horses/" + horseId + subpath).header("Authorization", vetHeader))
+                    .andExpect(status().isOk());
+        }
+        String assignmentPath = "/api/admissions/" + admissionId + "/assigned-vet";
+        mvc.perform(put(assignmentPath).header("Authorization", managerHeader).contentType("application/json")
+                        .content("{\"vetId\":" + otherVet.getId() + "}")).andExpect(status().isConflict());
+        var removed = shifts.findByShiftDateAndShiftTypeAndVet_ActiveTrue(nextDay, ShiftType.MORNING).getFirst();
+        mvc.perform(delete("/api/vet-shifts/" + removed.getId()).header("Authorization", managerHeader))
+                .andExpect(status().isNoContent());
+        assertThat(managerAlerts(manager.getId(), admissionId)).isEqualTo(1);
+        shifts.save(new VetShift(otherVet, nextDay, ShiftType.MORNING));
+        mvc.perform(put(assignmentPath).header("Authorization", managerHeader).contentType("application/json")
+                        .content("{\"vetId\":" + otherVet.getId() + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.assignedVetId").value(otherVet.getId()));
+        mvc.perform(get("/api/admissions/" + admissionId).header("Authorization", vetHeader))
+                .andExpect(status().isNotFound());
+
         String exam = """
                 {"diagnosis":"Khỏe mạnh","healthStatus":"ELIGIBLE","fitForTraining":true,"approvedForAdmission":true}
                 """;
         mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", managerHeader)
                         .contentType("application/json").content(exam)).andExpect(status().isForbidden());
-        mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
+        mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", otherHeader)
                         .contentType("application/json").content(exam)).andExpect(status().isBadRequest());
         mvc.perform(post("/api/admissions/" + admissionId + "/papers-check").header("Authorization", managerHeader)
                         .contentType("application/json").content("{\"papersMatch\":true}"))
                 .andExpect(status().isBadRequest());
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            mvc.perform(post("/api/auth/login").contentType("application/json").content(
+                            json.writeValueAsString(java.util.Map.of("email", otherVet.getEmail(), "password", "WrongPassword@123"))))
+                    .andExpect(status().is(attempt == 5 ? 423 : 401));
+        }
+        assertThat(managerAlerts(manager.getId(), admissionId)).isEqualTo(2);
+        mvc.perform(post("/api/staff-accounts/" + otherVet.getId() + "/deactivate").header("Authorization", managerHeader))
+                .andExpect(status().isOk());
+        assertThat(managerAlerts(manager.getId(), admissionId)).isEqualTo(3);
         mvc.perform(post("/api/admissions/" + admissionId + "/reschedule").header("Authorization", managerHeader)
                         .contentType("application/json")
-                        .content("{\"arrivalDate\":\"" + java.time.LocalDate.now() + "\"}"))
+                        .content("{\"arrivalDate\":\"" + today + "\",\"shiftType\":\"MORNING\"}"))
                 .andExpect(status().isOk());
         mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
                         .contentType("application/json").content(exam)).andExpect(status().isConflict());
@@ -146,6 +225,8 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(post("/api/horses/" + horseId + "/approve").header("Authorization", vetHeader)
                         .contentType("application/json").content("{\"stallId\":" + stall.getId() + "}"))
                 .andExpect(status().isForbidden());
+        mvc.perform(put(assignmentPath).header("Authorization", managerHeader).contentType("application/json")
+                        .content("{\"vetId\":" + vet.getId() + "}")).andExpect(status().isConflict());
         var trainer = users.findByEmailIgnoreCase("trainer@rtms.local").orElseThrow();
         mvc.perform(post("/api/horses/" + horseId + "/approve").header("Authorization", managerHeader)
                         .contentType("application/json")
@@ -172,4 +253,72 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(get("/api/horses/" + horseId).header("Authorization", ownerHeader))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.lifeStatus").value("ACTIVE"));
     }
+    private long managerAlerts(Long managerId, long admissionId) {
+        return notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(managerId,
+                        "/manager/admissions/" + admissionId, org.springframework.data.domain.PageRequest.of(0, 30))
+                .stream().filter(n -> n.getTitle().equals("Cần kiểm tra lịch khám nhập chuồng")).count();
+    }
+
+    @Test
+    void managerCanEditShiftAndCannotCreateDuplicate() throws Exception {
+        var manager = users.findByEmailIgnoreCase("admin@rtms.local").orElseThrow();
+        manager.setMustChangePassword(false);
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        String managerHeader = "Bearer " + jwt.issue(manager).value();
+        LocalDate workday = LocalDate.of(2036, 1, 1).with(
+                java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
+        var request = new com.rtms.dto.request.VetShiftRequest(vet.getId(), workday, ShiftType.MORNING);
+        String payload = json.writeValueAsString(request);
+        var created = mvc.perform(post("/api/vet-shifts").header("Authorization", managerHeader)
+                .contentType("application/json").content(payload)).andExpect(status().isCreated()).andReturn();
+        String path = "/api/vet-shifts/" + json.readTree(created.getResponse().getContentAsString()).path("id").asLong();
+        mvc.perform(post("/api/vet-shifts").header("Authorization", managerHeader)
+                .contentType("application/json").content(payload)).andExpect(status().isConflict());
+        mvc.perform(put(path).header("Authorization", managerHeader).contentType("application/json")
+                        .content(json.writeValueAsString(new com.rtms.dto.request.VetShiftRequest(
+                                vet.getId(), workday, ShiftType.AFTERNOON))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.shiftType").value("AFTERNOON"));
+        mvc.perform(delete(path).header("Authorization", managerHeader)).andExpect(status().isNoContent());
+        assertThat(shifts.calendar(workday, workday, vet.getId())).isEmpty();
+    }
+
+    private User otherVet(User vet) {
+        return users.saveAndFlush(User.builder().role(vet.getRole()).email("second-vet@journey.test")
+                .fullName("Bác sĩ thứ hai").passwordHash("unused").active(true).emailVerified(true).build());
+    }
+
+    @Test
+    void managerGeneratesBalancedWeekExceptHolidaysAndVetSeesOnlyOwnShifts() throws Exception {
+        var manager = users.findByEmailIgnoreCase("admin@rtms.local").orElseThrow();
+        manager.setMustChangePassword(false);
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        var second = otherVet(vet);
+        String managerHeader = "Bearer " + jwt.issue(manager).value();
+        String vetHeader = "Bearer " + jwt.issue(vet).value();
+        LocalDate monday = LocalDate.of(2035, 1, 1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
+        mvc.perform(put("/api/club-holidays/" + monday.plusDays(1)).header("Authorization", managerHeader)
+                        .contentType("application/json").content("{\"name\":\"Nghỉ lễ\"}"))
+                .andExpect(status().isOk());
+        for (LocalDate closed : java.util.List.of(monday.plusDays(1), monday.plusDays(6))) {
+            mvc.perform(post("/api/vet-shifts").header("Authorization", managerHeader)
+                            .contentType("application/json").content(json.writeValueAsString(
+                                    new com.rtms.dto.request.VetShiftRequest(vet.getId(), closed, ShiftType.MORNING))))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post("/api/vet-shifts/generate-week").param("weekOf", monday.toString())
+                        .header("Authorization", vetHeader)).andExpect(status().isForbidden());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/vet-shifts/generate-week").param("weekOf", monday.toString())
+                            .header("Authorization", managerHeader))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(10));
+        }
+        var firstShifts = shifts.calendar(monday, monday.plusDays(6), vet.getId());
+        var secondShifts = shifts.calendar(monday, monday.plusDays(6), second.getId());
+        assertThat(firstShifts).hasSize(5);
+        assertThat(secondShifts).hasSize(5);
+        mvc.perform(get("/api/vet-shifts").param("weekOf", monday.toString()).header("Authorization", vetHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$[?(@.vetId == " + second.getId() + ")]").isEmpty());
+    }
+
 }

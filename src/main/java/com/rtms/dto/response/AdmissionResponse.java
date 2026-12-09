@@ -8,9 +8,11 @@ import com.rtms.entity.MedicalRecord;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
+import com.rtms.entity.enums.ExamQueueStage;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.HorseSex;
 import com.rtms.entity.enums.LifeStatus;
+import com.rtms.entity.enums.QueueReason;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -31,9 +33,13 @@ public record AdmissionResponse(
         LocalDateTime submittedAt,
         String returnReason,
         LocalDate arrivalDate,
+        com.rtms.entity.enums.ShiftType shiftType,
+        Long assignedVetId,
+        String assignedVetName,
         boolean papersChecked,
         ReservedStallInfo reservedStall,
         ExamInfo exam,
+        ExamQueueStage examStage,
         LocalDateTime decidedAt,
         String decisionReason,
         List<DocumentInfo> documents,
@@ -62,6 +68,12 @@ public record AdmissionResponse(
 
     public static AdmissionResponse summary(HorseAdmission a, Integer queuePosition) {
         return build(a, false, queuePosition, null, null);
+    }
+
+    public static AdmissionResponse examQueueItem(HorseAdmission a) {
+        ExamQueueStage stage = a.getExamRecord() == null
+                ? ExamQueueStage.WAITING_EXAM : ExamQueueStage.WAITING_CONCLUSION;
+        return build(a, false, null, null, null, stage);
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -95,11 +107,18 @@ public record AdmissionResponse(
 
     private static AdmissionResponse build(HorseAdmission a, boolean detail, Integer queuePosition, List<String> warnings,
                                            List<com.rtms.entity.PreviousRaceRecord> races) {
+        return build(a, detail, queuePosition, warnings, races, null);
+    }
+
+    private static AdmissionResponse build(HorseAdmission a, boolean detail, Integer queuePosition, List<String> warnings,
+                                           List<com.rtms.entity.PreviousRaceRecord> races, ExamQueueStage examStage) {
         Horse h = a.getHorse();
         User o = h.getOwner();
         MedicalRecord m = detail ? a.getExamRecord() : null;
         return new AdmissionResponse(
-                a.getId(), a.getStatus(), statusLabel(a.getStatus()),
+                a.getId(), a.getStatus(),
+                a.getStatus() == AdmissionStatus.WAITING_STALL && a.getQueueReason() == QueueReason.NO_STAFF
+                        ? "Đang chờ nhân sự" : statusLabel(a.getStatus()),
                 new HorseInfo(h.getId(), h.getCode(), h.getName(), h.getBirthDate(), h.getSex(), h.getColor(),
                         h.getMicrochipId(), h.getRegistrationNo(), parent(h.getSire()), parent(h.getDam()),
                         h.getHealthStatus(), h.getLifeStatus(), h.getStall() == null ? null : h.getStall().getCode(),
@@ -108,18 +127,21 @@ public record AdmissionResponse(
                         h.getBreed() == null ? null : h.getBreed().label(),
                         h.getPhotoUrl(), detail ? h.getDeclaredMedicalHistory() : null),
                 o == null ? null : new OwnerInfo(o.getId(), o.getFullName(), o.getEmail(), o.getPhone()),
-                a.getSubmittedAt(), a.getReturnReason(), a.getArrivalDate(), a.isPapersChecked(),
+                a.getSubmittedAt(), a.getReturnReason(), a.getArrivalDate(), a.getShiftType(),
+                a.getAssignedVet() == null ? null : a.getAssignedVet().getId(),
+                a.getAssignedVet() == null ? null : a.getAssignedVet().getFullName(),
+                a.isPapersChecked(),
                 a.getReservedStall() == null ? null : new ReservedStallInfo(a.getReservedStall().getId(), a.getReservedStall().getCode()),
                 m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),
                         m.getDiagnosis(), m.getHealthStatusAfter(), m.getFitForTraining(), m.getExamFee(),
                         m.getApprovedForAdmission()),
-                a.getDecidedAt(), a.getDecisionReason(),
+                examStage, a.getDecidedAt(), a.getDecisionReason(),
                 detail ? a.getDocuments().stream().map(AdmissionResponse::document).toList() : null,
                 a.getCreatedAt(), a.getUpdatedAt(),
                 a.getStatus() != AdmissionStatus.WAITING_STALL ? null : new QueueInfo(queuePosition,
                         a.getQueueReason() == null ? null : a.getQueueReason().name(),
                         a.getQueueReason() == null ? null : a.getQueueReason().label(),
-                        a.getQueuedAt(), a.getQueueCheckSentAt()),
+                        a.getQueuedAt(), null),
                 warnings == null || warnings.isEmpty() ? null : warnings,
                 races == null ? null : races.stream().map(r -> new PreviousRaceInfo(r.getId(), r.getRaceName(),
                         r.getRaceDate(), r.getRacecourse(), r.getDistanceM(), r.getFinishPosition(),

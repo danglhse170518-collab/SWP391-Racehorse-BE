@@ -56,6 +56,14 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "arrival_date")
     private LocalDate arrivalDate;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_vet_id")
+    private User assignedVet;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "shift_type", length = 16)
+    private com.rtms.entity.enums.ShiftType shiftType;
+
     /** Quản lý đã xác nhận đối chiếu giấy tờ gốc. */
     @Column(name = "papers_checked", nullable = false)
     @Builder.Default
@@ -93,5 +101,10 @@ public class HorseAdmission extends BaseEntity {
 
     public boolean isEditableByOwner() {
         return status == AdmissionStatus.DRAFT || status == AdmissionStatus.RETURNED;
+    }
+
+    public boolean isWaitingForStaffAfterExam() {
+        return status == AdmissionStatus.WAITING_STALL && queueReason == QueueReason.NO_STAFF
+                && papersChecked && examRecord != null && Boolean.TRUE.equals(examRecord.getApprovedForAdmission());
     }
 }

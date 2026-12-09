@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TrainingSessionFlowTest extends TrainingTestBase {
 
     @Autowired TrainingSessionService sessionService;
+    @Autowired EmergencyTrainingLockService emergencyLocks;
 
     private final LocalDate today = LocalDate.now();
     private final LocalDate monday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).plusWeeks(1);
@@ -410,4 +411,20 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         assertRejected(() -> sessionService.get(s.getId(), auth(stranger)), HttpStatus.FORBIDDEN, "ngựa của mình");
         assertRejected(() -> sessionService.get(99999L, auth(owner)), HttpStatus.NOT_FOUND, "buổi tập");
     }
+    @Test
+    void emergencyLockCancelsDemandingSessionsAndBlocksNewDemandingSessions() {
+        var demanding = add(monday, 1000, SessionIntensity.MEDIUM);
+        var light = add(monday.plusDays(1), 1000, SessionIntensity.LIGHT);
+
+        var result = emergencyLocks.place(horse.getId(), vet.getId(), "Nghi chấn thương gân");
+        assertThat(result.medicalRecordId()).isNotNull();
+        assertThat(result.canceledSessions()).isEqualTo(1);
+        assertThat(sessions.findById(demanding.id()).orElseThrow().getStatus()).isEqualTo(SessionStatus.CANCELED);
+        assertThat(sessions.findById(light.id()).orElseThrow().getStatus()).isEqualTo(SessionStatus.PLANNED);
+        assertThatThrownBy(() -> add(monday.plusDays(2), 1000, SessionIntensity.HEAVY))
+                .hasMessageContaining("khoá");
+        assertThat(emergencyLocks.lift(horse.getId(), vet.getId(), "Đã khám lại").trainingLocked()).isFalse();
+        assertThat(add(monday.plusDays(2), 1000, SessionIntensity.MEDIUM).status()).isEqualTo(SessionStatus.PLANNED);
+    }
+
 }

@@ -1,0 +1,140 @@
+package com.rtms.service;
+
+import com.rtms.entity.Horse;
+import com.rtms.entity.PreventiveCare;
+import com.rtms.entity.PreventiveCare.Status;
+import com.rtms.entity.PreventiveCare.Type;
+import com.rtms.entity.enums.LifeStatus;
+import com.rtms.entity.enums.RoleCode;
+import com.rtms.exception.ApiException;
+import com.rtms.repository.HorseRepository;
+import com.rtms.repository.PreventiveCareRepository;
+import com.rtms.repository.UserRepository;
+import jakarta.validation.constraints.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Transactional
+public class PreventiveCareService {
+    private static final String TIME_ZONE = "Asia/Ho_Chi_Minh";
+    private static final int REMIND_BEFORE_DAYS = 3;
+
+    private final PreventiveCareRepository care;
+    private final HorseRepository horses;
+    private final UserRepository users;
+    private final NotificationService notifications;
+
+    public record DatesRequest(@NotNull @FutureOrPresent LocalDate dueDate,
+                               @Positive @Max(3650) Integer repeatEveryDays, @Size(max = 500) String note) {}
+    public record CreateRequest(@NotNull @Positive Long horseId, @NotNull Type type,
+                                @NotNull @jakarta.validation.Valid DatesRequest schedule) {}
+    public record View(Long id, Long horseId, String horseName, Type type, Status status, LocalDate dueDate,
+                       Integer repeatEveryDays, String note, LocalDateTime completedAt, Long completedBy,
+                       Long nextScheduleId) {}
+
+    @Transactional(readOnly = true)
+    public List<View> list(Long horseId, Status status) {
+        return care.calendar(horseId, status).stream().map(item -> view(item, null)).toList();
+    }
+
+    public View create(CreateRequest request) {
+        Horse horse = horses.findById(request.horseId()).filter(h -> !h.isDeleted())
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        requireActive(horse);
+        var item = PreventiveCare.builder().horse(horse).type(request.type()).status(Status.SCHEDULED).build();
+        apply(item, request.schedule());
+        return view(care.save(item), null);
+    }
+
+    public View update(Long id, DatesRequest request) {
+        PreventiveCare item = open(id);
+        requireActive(item.getHorse());
+        if (!item.getDueDate().equals(request.dueDate())) item.setRemindedAt(null);
+        apply(item, request);
+        return view(item, null);
+    }
+
+    public View complete(Long id, Long vetId) {
+        PreventiveCare item = open(id);
+        requireActive(item.getHorse());
+        var completedAt = LocalDateTime.now(ZoneId.of(TIME_ZONE));
+        item.setStatus(Status.COMPLETED);
+        item.setCompletedAt(completedAt);
+        item.setCompletedBy(users.getReferenceById(vetId));
+        Long nextId = null;
+        if (item.getRepeatEveryDays() != null) {
+            var next = PreventiveCare.builder().horse(item.getHorse()).type(item.getType()).status(Status.SCHEDULED)
+                    .dueDate(completedAt.toLocalDate().plusDays(item.getRepeatEveryDays()))
+                    .repeatEveryDays(item.getRepeatEveryDays()).note(item.getNote()).build();
+            nextId = care.save(next).getId();
+        }
+        return view(item, nextId);
+    }
+
+    public View cancel(Long id) {
+        PreventiveCare item = open(id);
+        item.setStatus(Status.CANCELED);
+        return view(item, null);
+    }
+
+    @Scheduled(cron = "0 30 7 * * *", zone = TIME_ZONE)
+    public void sendReminders() {
+        sendReminders(LocalDate.now(ZoneId.of(TIME_ZONE)));
+    }
+
+    public void sendReminders(LocalDate today) {
+        for (PreventiveCare item : care.lockDueReminders(Status.SCHEDULED, today.plusDays(REMIND_BEFORE_DAYS))) {
+            Horse horse = item.getHorse();
+            if (horse.getLifeStatus() != LifeStatus.ACTIVE) continue;
+            var vet = horse.getVet();
+            String task = switch (item.getType()) {
+                case VACCINATION -> "Tiêm phòng";
+                case DEWORMING -> "Tẩy giun";
+                case FARRIER -> "Kiểm tra móng";
+            };
+            String content = task + " cho " + horse.getName() + " có lịch ngày " + item.getDueDate() + ".";
+            String link = "/vet/preventive-care/" + item.getId();
+            if (vet != null && vet.isActive() && vet.getRole().getCode() == RoleCode.VETERINARIAN) {
+                notifications.notify(vet, "Lịch chăm sóc dự phòng", content, link);
+            } else {
+                var recipients = users.findByRole_CodeAndActiveTrue(RoleCode.VETERINARIAN);
+                if (recipients.isEmpty()) continue;
+                recipients.forEach(recipient -> notifications.notify(recipient, "Lịch chăm sóc dự phòng", content, link));
+            }
+            item.setRemindedAt(LocalDateTime.now(ZoneId.of(TIME_ZONE)));
+        }
+    }
+
+    private PreventiveCare open(Long id) {
+        var item = care.lockById(id).filter(c -> !c.getHorse().isDeleted())
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy lịch chăm sóc dự phòng."));
+        if (item.getStatus() != Status.SCHEDULED) throw ApiException.conflict("Lịch đã hoàn tất hoặc đã hủy.");
+        return item;
+    }
+
+    private void requireActive(Horse horse) {
+        if (horse.getLifeStatus() != LifeStatus.ACTIVE) throw ApiException.conflict("Ngựa chưa hoặc không còn ở trang trại.");
+    }
+
+    private void apply(PreventiveCare item, DatesRequest request) {
+        item.setDueDate(request.dueDate());
+        item.setRepeatEveryDays(request.repeatEveryDays());
+        item.setNote(request.note());
+    }
+
+    private View view(PreventiveCare item, Long nextId) {
+        var vet = item.getCompletedBy();
+        return new View(item.getId(), item.getHorse().getId(), item.getHorse().getName(), item.getType(), item.getStatus(),
+                item.getDueDate(), item.getRepeatEveryDays(), item.getNote(), item.getCompletedAt(),
+                vet == null ? null : vet.getId(), nextId);
+    }
+}

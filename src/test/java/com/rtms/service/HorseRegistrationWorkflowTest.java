@@ -38,6 +38,9 @@ class HorseRegistrationWorkflowTest {
     @Autowired RoleRepository roles;
     @Autowired StallRepository stalls;
     @Autowired HorseAdmissionRepository admissions;
+    @Autowired OwnerProfileRepository profiles;
+    @Autowired HorseDocumentRepository documents;
+    @Autowired com.rtms.repository.VetShiftRepository shifts;
     @Autowired StallAssignmentRepository assignments;
     @Autowired EntityManager em;
     @Autowired PlatformTransactionManager transactionManager;
@@ -48,9 +51,17 @@ class HorseRegistrationWorkflowTest {
     }
 
     private User owner() {
-        return users.saveAndFlush(User.builder().role(roles.findByCode(RoleCode.HORSE_OWNER).orElseThrow())
+        User owner = users.saveAndFlush(User.builder().role(roles.findByCode(RoleCode.HORSE_OWNER).orElseThrow())
                 .fullName("Owner workflow").email("workflow-" + UUID.randomUUID() + "@rtms.local")
                 .passwordHash("unused").active(true).emailVerified(true).mustChangePassword(false).build());
+        profiles.save(OwnerProfile.builder().user(owner).address("Địa chỉ test").taxCode("1000000042").build());
+        return owner;
+    }
+
+    private void addDocument(Long horseId) {
+        documents.save(HorseDocument.builder().horse(horses.getReferenceById(horseId))
+                .docType(DocumentType.OWNERSHIP_PROOF).fileUrl("https://res.cloudinary.com/test/paper.pdf")
+                .publicId("paper").resourceType("raw").fileName("paper.pdf").build());
     }
 
     private AuthUser manager() {
@@ -69,6 +80,7 @@ class HorseRegistrationWorkflowTest {
     private long submitted(AuthUser owner) {
         long id = draft(owner);
         horses.findById(id).orElseThrow().setPhotoUrl("https://res.cloudinary.com/test/horse.png");
+        addDocument(id);
         horses.flush();
         service.submit(id, owner);
         return id;
@@ -96,6 +108,7 @@ class HorseRegistrationWorkflowTest {
         assertThatThrownBy(() -> service.submit(id, principal(owner()))).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getStatus().value()).isEqualTo(403));
         horses.findById(id).orElseThrow().setPhotoUrl("https://res.cloudinary.com/test/photo.png");
+        addDocument(id);
         assertThat(service.submit(id, owner).registrationStatus()).isEqualTo(HorseRegistrationStatus.SUBMITTED);
         assertThatThrownBy(() -> service.update(id, request("Changed", null, false), owner)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.deletePhoto(id, owner)).isInstanceOf(ApiException.class);
@@ -132,7 +145,13 @@ class HorseRegistrationWorkflowTest {
     }
 
     private long examine(long id, boolean cleared) {
-        service.referToVet(id, new ScheduleArrivalRequest(java.time.LocalDate.now()), manager());
+        var today = java.time.LocalDate.now();
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        var morning = com.rtms.entity.enums.ShiftType.MORNING;
+        if (!shifts.existsByVet_IdAndShiftDateAndShiftType(vet.getId(), today, morning)) {
+            shifts.save(new com.rtms.entity.VetShift(vet, today, morning));
+        }
+        service.referToVet(id, new ScheduleArrivalRequest(today, null, null, morning), manager());
         var admission = admissions.findFirstByHorse_IdOrderByIdDesc(id).orElseThrow();
         admissionService.checkPapers(manager(), admission.getId(), new PapersCheckRequest(null, true));
         admissionService.recordExam(principal(users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow()),
@@ -173,14 +192,16 @@ class HorseRegistrationWorkflowTest {
     }
 
     @Test
-    void draftVisibilityIsLimitedToItsOwnerAndManager() {
+    void draftVisibilityIsLimitedToItsOwner() {
         AuthUser owner = principal(owner());
         long id = draft(owner);
         AuthUser trainer = principal(users.findByEmailIgnoreCase("trainer@rtms.local").orElseThrow());
         assertThatThrownBy(() -> service.get(id, trainer)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getStatus().value()).isEqualTo(403));
         assertThat(service.list(trainer, null, null, null, null, 0, 20).items()).noneMatch(h -> h.id().equals(id));
-        assertThat(service.list(manager(), null, null, HorseRegistrationStatus.DRAFT, null, 0, 20).items()).anyMatch(h -> h.id().equals(id));
+        assertThat(service.list(manager(), null, null, HorseRegistrationStatus.DRAFT, null, 0, 20).items()).isEmpty();
+        assertThat(service.list(owner, null, null, HorseRegistrationStatus.DRAFT, null, 0, 20).items())
+                .anyMatch(h -> h.id().equals(id));
         assertThat(service.list(principal(owner()), null, null, null, null, 0, 20).items()).noneMatch(h -> h.id().equals(id));
     }
 
@@ -222,10 +243,12 @@ class HorseRegistrationWorkflowTest {
                 em.createQuery("delete from HorseAdmission a where a.horse.id in :ids").setParameter("ids", ids).executeUpdate();
                 em.createQuery("delete from StallAssignment a where a.horse.id in :ids").setParameter("ids", ids).executeUpdate();
                 em.createQuery("delete from MedicalRecord m where m.horse.id in :ids").setParameter("ids", ids).executeUpdate();
+                em.createQuery("delete from HorseDocument d where d.horse.id in :ids").setParameter("ids", ids).executeUpdate();
                 em.createQuery("delete from Notification n where n.user.id = :id").setParameter("id", fixture.owner()).executeUpdate();
                 em.createQuery("delete from Horse h where h.id in :ids").setParameter("ids", ids).executeUpdate();
                 em.createQuery("delete from Stall s where s.id = :id").setParameter("id", fixture.stall()).executeUpdate();
                 em.createQuery("delete from StableArea a where a.id = :id").setParameter("id", fixture.area()).executeUpdate();
+                em.createQuery("delete from OwnerProfile p where p.userId = :id").setParameter("id", fixture.owner()).executeUpdate();
                 em.createQuery("delete from User u where u.id = :id").setParameter("id", fixture.owner()).executeUpdate();
             });
         }

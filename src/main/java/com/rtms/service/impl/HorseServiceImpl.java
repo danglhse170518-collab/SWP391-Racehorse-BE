@@ -83,8 +83,11 @@ public class HorseServiceImpl implements HorseService {
             conditions.add(cb.isFalse(root.get("deleted")));
             if (user.role() == RoleCode.HORSE_OWNER) {
                 conditions.add(cb.equal(root.get("owner").get("id"), user.id()));
-            }
-            if (user.role() != RoleCode.HORSE_OWNER && user.role() != RoleCode.CLUB_MANAGER) {
+            } else if (user.role() == RoleCode.CLUB_MANAGER) {
+                conditions.add(cb.or(
+                        cb.isNull(root.get("registrationStatus")),
+                        cb.notEqual(root.get("registrationStatus"), HorseRegistrationStatus.DRAFT)));
+            } else {
                 conditions.add(cb.or(
                         cb.isNull(root.get("registrationStatus")),
                         cb.equal(root.get("registrationStatus"), HorseRegistrationStatus.APPROVED)));
@@ -141,7 +144,11 @@ public class HorseServiceImpl implements HorseService {
             }
         } else if (write) {
             throw ApiException.forbidden("Chỉ chủ ngựa được sửa hồ sơ; quản lý chỉ duyệt hoặc từ chối yêu cầu.");
-        } else if (user.role() != RoleCode.CLUB_MANAGER && registrationStatus(h) != HorseRegistrationStatus.APPROVED) {
+        } else if (user.role() == RoleCode.CLUB_MANAGER) {
+            if (registrationStatus(h) == HorseRegistrationStatus.DRAFT) {
+                throw ApiException.notFound("Không tìm thấy ngựa.");
+            }
+        } else if (registrationStatus(h) != HorseRegistrationStatus.APPROVED) {
             throw ApiException.forbidden("Bạn không có quyền xem hồ sơ chưa được duyệt.");
         }
         return h;
@@ -181,11 +188,10 @@ public class HorseServiceImpl implements HorseService {
         switch (user.role()) {
             case CLUB_MANAGER, HORSE_OWNER -> accessible(id, user, false);
             case VETERINARIAN -> {
-                Horse horse = getById(id);
-                if (horse.getLifeStatus() != LifeStatus.ACTIVE && horse.getRegistrationSubmittedAt() == null
-                        && horse.getRegistrationStatus() != HorseRegistrationStatus.SUBMITTED
-                        && !admissions.existsByHorse_IdAndStatusNot(id, AdmissionStatus.DRAFT)) {
-                    throw ApiException.forbidden("Bác sĩ thú y chỉ được xem hồ sơ đã nộp.");
+                getById(id);
+                if (!admissions.existsByHorse_IdAndAssignedVet_IdAndStatusIn(id, user.id(),
+                        List.of(AdmissionStatus.SCHEDULED, AdmissionStatus.ADMITTED))) {
+                    throw ApiException.forbidden("Chỉ bác sĩ được giao khám nhập chuồng mới có quyền xem.");
                 }
             }
             default -> throw ApiException.forbidden("Bạn không có quyền xem giấy tờ hoặc bệnh án ngựa.");
@@ -236,23 +242,8 @@ public class HorseServiceImpl implements HorseService {
 
     @Override
     public HorseResponse submit(Long id, AuthUser user) {
-        horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
-        Horse h = accessible(id, user, true);
-        if (h.getPhotoUrl() == null || h.getPhotoUrl().isBlank()) {
-            throw ApiException.badRequest("Vui lòng tải ảnh ngựa trước khi gửi yêu cầu duyệt.");
-        }
-        if (h.isExternal() || h.getOwner() == null) {
-            throw ApiException.badRequest("Yêu cầu phải có chủ ngựa và không phải ngựa bên ngoài.");
-        }
-        h.setRegistrationStatus(HorseRegistrationStatus.SUBMITTED);
-        h.setRegistrationSubmittedAt(LocalDateTime.now());
-        h.setRegistrationReviewReason(null);
-        h.setRegistrationReviewedBy(null);
-        h.setRegistrationReviewedAt(null);
-        h.setLifeStatus(LifeStatus.PENDING_ADMISSION);
-        submittedAdmission(h);
-        horses.flush();
-        return HorseResponse.from(h);
+        admissionService.submitForHorse(user, id);
+        return HorseResponse.from(getById(id));
     }
 
     @Override
@@ -260,12 +251,9 @@ public class HorseServiceImpl implements HorseService {
         if (user.role() != RoleCode.HORSE_OWNER) {
             throw ApiException.forbidden("Chỉ chủ ngựa được hủy hồ sơ qua chức năng này.");
         }
-        horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         Horse horse = accessible(id, user, false);
-        if (registrationStatus(horse) != HorseRegistrationStatus.SUBMITTED) {
-            throw ApiException.conflict("Chỉ được hủy hồ sơ ngựa đang chờ xử lý.");
-        }
-        HorseAdmission admission = submittedAdmission(horse);
+        HorseAdmission admission = admissions.findFirstByHorse_IdOrderByIdDesc(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng."));
         admissionService.cancel(user, admission.getId(), reason);
         return HorseResponse.from(horse);
     }
@@ -307,6 +295,7 @@ public class HorseServiceImpl implements HorseService {
     }
 
     @Override
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public HorseResponse referToVet(Long id, ScheduleArrivalRequest request, AuthUser user) {
         reviewer(user);
         Horse horse = submittedForReview(id);
@@ -319,7 +308,7 @@ public class HorseServiceImpl implements HorseService {
         }
         HorseAdmission admission = submittedAdmission(horse);
         admissionService.scheduleArrival(user, admission.getId(), request.arrivalDate(),
-                request.skipReason(), request.stallId());
+                request.skipReason(), request.stallId(), request.shiftType(), request.vetId());
         return HorseResponse.from(horse);
     }
 
@@ -340,7 +329,7 @@ public class HorseServiceImpl implements HorseService {
         reviewer(user);
         Horse horse = submittedForReview(id);
         HorseAdmission admission = admissions.findTopByHorse_IdOrderByIdDesc(id)
-                .filter(a -> a.getStatus() == AdmissionStatus.SCHEDULED)
+                .filter(a -> a.getStatus() == AdmissionStatus.SCHEDULED || a.isWaitingForStaffAfterExam())
                 .orElseThrow(() -> ApiException.conflict("Cần chuyển hồ sơ cho thú y và có kết quả khám trước khi xếp chuồng."));
         admissionService.admit(user, admission.getId(), request.stallId(), request.trainerId(), request.vetId());
         return HorseResponse.from(horse);
@@ -505,6 +494,14 @@ public class HorseServiceImpl implements HorseService {
                 .sorted(Comparator.comparing(HorseDocumentResponse::uploadedAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AdmissionService.DocumentFile documentFile(Long id, Long documentId, AuthUser user) {
+        requireRecordAccess(id, user);
+        var document = findDocument(id, documentId);
+        return new AdmissionService.DocumentFile(cloudinary.open(document.getFileUrl()), null, document.getFileName());
     }
 
     @Override

@@ -41,6 +41,15 @@ public interface StallRepository extends JpaRepository<Stall, Integer> {
 
     boolean existsByCode(String code);
 
+    Optional<Stall> findByCode(String code);
+
+    @Query("""
+            select s from Stall s join fetch s.area a left join fetch s.groom
+            where :areaId is null or a.id = :areaId
+            order by a.name, s.code
+            """)
+    List<Stall> findForManagement(Integer areaId);
+
     /** Số ô chuồng đang hoạt động do người chăm ngựa này phụ trách. */
     long countByGroom_IdAndActiveTrue(Long groomId);
 

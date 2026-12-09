@@ -62,6 +62,8 @@ public interface HorseService {
 
     List<HorseDocumentResponse> documents(Long id, AuthUser user);
 
+    AdmissionService.DocumentFile documentFile(Long id, Long documentId, AuthUser user);
+
     HorseDocumentResponse document(Long id, Long documentId, DocumentType type, MultipartFile file, AuthUser user);
 
     void deleteDocument(Long id, Long documentId, AuthUser user);

@@ -36,17 +36,27 @@ class AdmissionQueueTest {
     @Autowired StableAreaRepository areas;
     @Autowired StallRepository stallRepo;
     @Autowired MedicalRecordRepository records;
+    @Autowired VetShiftRepository shifts;
 
-    User owner, otherOwner, manager;
+    User owner, otherOwner, manager, vet;
 
     @BeforeEach
     void setUp() {
         owner = user("owner@queue.test", RoleCode.HORSE_OWNER);
         otherOwner = user("owner2@queue.test", RoleCode.HORSE_OWNER);
         manager = user("cm@queue.test", RoleCode.CLUB_MANAGER);
+        vet = user("vet@queue.test", RoleCode.VETERINARIAN);
+        for (LocalDate date : java.util.List.of(LocalDate.now(), futureWorkday(2), futureWorkday(5))) {
+            shifts.save(new VetShift(vet, date, ShiftType.MORNING));
+        }
         // Hàng chờ của test bắt đầu rỗng.
         admissions.findByStatusOrderByQueuedAtAscIdAsc(AdmissionStatus.WAITING_STALL)
                 .forEach(a -> a.setStatus(AdmissionStatus.CANCELLED));
+    }
+
+    private LocalDate futureWorkday(int days) {
+        LocalDate date = LocalDate.now().plusDays(days);
+        return date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY ? date.plusDays(1) : date;
     }
 
     private User user(String email, RoleCode role) {
@@ -85,7 +95,7 @@ class AdmissionQueueTest {
     void schedulingReservesAStallAndRejectionReleasesIt() {
         HorseAdmission a = dossier("HQ010", AdmissionStatus.SUBMITTED);
         Stall stall = freeStall("Q-010");
-        service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, stall.getId());
+        service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, stall.getId(), ShiftType.MORNING, null);
         assertThat(a.getReservedStall()).isEqualTo(stall);
         assertThat(stall.getStatus()).isEqualTo(StallStatus.RESERVED);
         assertThat(titlesOf(owner)).contains("Đã giữ chỗ ô chuồng");
@@ -99,7 +109,7 @@ class AdmissionQueueTest {
     void noFreeStallMeansTheDossierMustWait() {
         stallRepo.findAvailableForAdmission().forEach(s -> s.setStatus(StallStatus.MAINTENANCE));
         HorseAdmission a = dossier("HQ011", AdmissionStatus.SUBMITTED);
-        var result = service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, null);
+        var result = service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, null, ShiftType.MORNING, null);
         assertThat(result.status()).isEqualTo(AdmissionStatus.WAITING_STALL);
         assertThat(result.queue().reason()).isEqualTo("NO_STALL");
         assertThat(result.arrivalDate()).isNull();
@@ -108,14 +118,15 @@ class AdmissionQueueTest {
 
     @Test
     void notFitDecisionRejectsDossierAndReleasesStall() {
-        User vet = user("vet@queue.test", RoleCode.VETERINARIAN);
         HorseAdmission a = dossier("HQ012", AdmissionStatus.SUBMITTED);
         Stall stall = freeStall("Q-012");
-        service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, stall.getId());
-        a.setExamRecord(records.save(MedicalRecord.builder().horse(a.getHorse()).vet(vet).examDate(LocalDateTime.now())
+        service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, stall.getId(), ShiftType.MORNING, null);
+        User examiner = a.getAssignedVet();
+        a.setPapersChecked(true);
+        a.setExamRecord(records.save(MedicalRecord.builder().horse(a.getHorse()).vet(examiner).examDate(LocalDateTime.now())
                 .diagnosis("Viêm gân cấp").build()));
 
-        var r = service.decideExam(auth(vet), a.getId(), false);
+        var r = service.decideExam(auth(examiner), a.getId(), false);
         assertThat(r.status()).isEqualTo(AdmissionStatus.REJECTED);
         assertThat(a.getDecisionReason()).contains("Viêm gân cấp");
         assertThat(a.getHorse().getLifeStatus()).isEqualTo(LifeStatus.NOT_ADMITTED);
@@ -124,10 +135,89 @@ class AdmissionQueueTest {
     }
 
     @Test
-    void ownerCancelsOwnDossierBeforeAdmission() {
-        HorseAdmission a = dossier("HQ001", AdmissionStatus.SUBMITTED);
+    void assignsVetWithFewestUnfinishedExamsAndRejectsClosedDates() {
+        User second = user("second-vet@queue.test", RoleCode.VETERINARIAN);
+        LocalDate day = futureWorkday(2);
+        shifts.save(new VetShift(second, day, ShiftType.MORNING));
+        HorseAdmission loaded = dossier("HQ013", AdmissionStatus.SCHEDULED);
+        loaded.setAssignedVet(vet);
+        loaded.setArrivalDate(day);
+        loaded.setShiftType(ShiftType.MORNING);
+        HorseAdmission next = dossier("HQ014", AdmissionStatus.SUBMITTED);
+        Stall stall = freeStall("Q-014");
+        LocalDate sunday = day.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SUNDAY));
+        assertThatThrownBy(() -> service.scheduleArrival(auth(manager), next.getId(), sunday, null,
+                    stall.getId(), ShiftType.MORNING, null)).hasMessageContaining("Chủ nhật");
+        assertThat(service.scheduleArrival(auth(manager), next.getId(), day, null, stall.getId(), ShiftType.MORNING, null)
+                    .assignedVetId()).isEqualTo(second.getId());
+    }
+
+    @Test
+    void managerCanChooseVetOnScheduleAndRescheduleOnlyWhenAvailableInSelectedShift() {
+        User second = user("second-vet@queue.test", RoleCode.VETERINARIAN);
+        LocalDate day = futureWorkday(2);
+        shifts.save(new VetShift(second, day, ShiftType.AFTERNOON));
+        HorseAdmission a = dossier("HQ015", AdmissionStatus.SUBMITTED);
+        Stall stall = freeStall("Q-015");
+        assertThat(service.scheduleArrival(auth(manager), a.getId(), day, null, stall.getId(), ShiftType.MORNING,
+                vet.getId()).assignedVetId()).isEqualTo(vet.getId());
+        assertThatThrownBy(() -> service.reschedule(auth(manager), a.getId(), day, ShiftType.MORNING, second.getId()))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        second.setLockedUntil(LocalDateTime.now().plusHours(1));
+        assertThatThrownBy(() -> service.reschedule(auth(manager), a.getId(), day, ShiftType.AFTERNOON, second.getId()))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        second.setLockedUntil(null);
+        assertThat(service.reschedule(auth(manager), a.getId(), day, ShiftType.AFTERNOON, second.getId()).assignedVetId())
+                .isEqualTo(second.getId());
+        assertThatThrownBy(() -> service.get(auth(vet), a.getId()))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThat(service.get(auth(second), a.getId()).shiftType()).isEqualTo(ShiftType.AFTERNOON);
+        assertThat(titlesOf(vet)).contains("Lịch khám nhập chuồng").doesNotContain("Đổi lịch khám nhập chuồng");
+        assertThat(titlesOf(second)).contains("Đổi lịch khám nhập chuồng").doesNotContain("Lịch khám nhập chuồng");
+    }
+
+    @Test
+    void examinedDossierCanWaitForStaffThenResumeAdmissionWithOriginalExamAndStall() {
+        HorseAdmission a = dossier("HQ016", AdmissionStatus.SCHEDULED);
+        a.setArrivalDate(LocalDate.now().minusDays(1));
+        Stall reserved = freeStall("Q-016");
+        reserved.setStatus(StallStatus.RESERVED);
+        a.setReservedStall(reserved);
+        a.setPapersChecked(true);
+        a.setAssignedVet(vet);
+        var exam = records.save(MedicalRecord.builder().horse(a.getHorse()).vet(vet).examDate(LocalDateTime.now())
+                .diagnosis("Đủ điều kiện").approvedForAdmission(true).build());
+        a.setExamRecord(exam);
+
+        var waiting = service.waitInQueue(auth(manager), a.getId(), QueueReason.NO_STAFF);
+        assertThat(waiting.status()).isEqualTo(AdmissionStatus.WAITING_STALL);
+        assertThat(waiting.queue().reason()).isEqualTo("NO_STAFF");
+        assertThat(waiting.exam().id()).isEqualTo(exam.getId());
+        assertThat(reserved.getStatus()).isEqualTo(StallStatus.RESERVED);
+        assertThatThrownBy(() -> service.scheduleArrival(auth(manager), a.getId(), futureWorkday(2), null,
+                null, ShiftType.MORNING, null)).satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+
+        HorseAdmission next = dossier("HQ017", AdmissionStatus.SUBMITTED);
+        assertThat(service.scheduleArrival(auth(manager), next.getId(), futureWorkday(2), null,
+                freeStall("Q-017").getId(), ShiftType.MORNING, vet.getId()).status()).isEqualTo(AdmissionStatus.SCHEDULED);
+        User trainer = user("trainer@queue.test", RoleCode.HEAD_TRAINER);
+        var accepted = service.admit(auth(manager), a.getId(), null, trainer.getId(), vet.getId());
+        assertThat(accepted.status()).isEqualTo(AdmissionStatus.ADMITTED);
+        assertThat(accepted.exam().id()).isEqualTo(exam.getId());
+        assertThat(a.getHorse().getStall()).isEqualTo(reserved);
+        assertThat(reserved.getStatus()).isEqualTo(StallStatus.OCCUPIED);
+    }
+
+    @Test
+    void ownerCancelsOwnReturnedDossierButCannotCancelAfterResubmission() {
+        HorseAdmission a = dossier("HQ001", AdmissionStatus.RETURNED);
         assertThatThrownBy(() -> service.cancel(auth(otherOwner), a.getId(), null))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
+        a.setStatus(AdmissionStatus.SUBMITTED);
+        assertThatThrownBy(() -> service.cancel(auth(owner), a.getId(), null))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(a.getStatus()).isEqualTo(AdmissionStatus.SUBMITTED);
+        a.setStatus(AdmissionStatus.RETURNED);
 
         var r = service.cancel(auth(owner), a.getId(), "Đổi ý");
         assertThat(r.status()).isEqualTo(AdmissionStatus.CANCELLED);
@@ -141,14 +231,14 @@ class AdmissionQueueTest {
     @Test
     void managerReschedulesOrCancelsWhenHorseDoesNotArrive() {
         HorseAdmission a = dossier("HQ002", AdmissionStatus.SCHEDULED);
-        LocalDate later = LocalDate.now().plusDays(5);
-        assertThat(service.reschedule(auth(manager), a.getId(), later).arrivalDate()).isEqualTo(later);
+        LocalDate later = futureWorkday(5);
+        assertThat(service.reschedule(auth(manager), a.getId(), later, ShiftType.MORNING, null).arrivalDate()).isEqualTo(later);
         assertThat(titlesOf(owner)).contains("Đã đổi ngày đưa ngựa đến");
 
         assertThatThrownBy(() -> service.cancel(auth(manager), a.getId(), " "))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
         a.setPapersChecked(true);
-        assertThatThrownBy(() -> service.reschedule(auth(manager), a.getId(), later))
+        assertThatThrownBy(() -> service.reschedule(auth(manager), a.getId(), later, ShiftType.MORNING, null))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
         assertThat(service.cancel(auth(manager), a.getId(), "Chủ ngựa không đưa ngựa đến").status())
                 .isEqualTo(AdmissionStatus.CANCELLED);
@@ -168,38 +258,36 @@ class AdmissionQueueTest {
         assertThat(service.get(auth(owner), second.getId()).queue().position()).isEqualTo(2);
         assertThat(service.waitingQueue()).extracting(x -> x.id()).containsExactly(first.getId(), second.getId());
 
-        LocalDate day = LocalDate.now().plusDays(2);
-        assertThatThrownBy(() -> service.scheduleArrival(auth(manager), second.getId(), day, null))
+        LocalDate day = futureWorkday(2);
+        assertThatThrownBy(() -> service.scheduleArrival(auth(manager), second.getId(), day, null, null, ShiftType.MORNING, null))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
-        assertThatThrownBy(() -> service.scheduleArrival(auth(manager), fresh.getId(), day, ""))
+        assertThatThrownBy(() -> service.scheduleArrival(auth(manager), fresh.getId(), day, "", null, ShiftType.MORNING, null))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
 
-        assertThat(service.scheduleArrival(auth(manager), first.getId(), day, null).status())
+        assertThat(service.scheduleArrival(auth(manager), first.getId(), day, null, null, ShiftType.MORNING, null).status())
                 .isEqualTo(AdmissionStatus.SCHEDULED);
-        assertThat(service.scheduleArrival(auth(manager), fresh.getId(), day, "Ngựa thi đấu gấp").status())
+        assertThat(service.scheduleArrival(auth(manager), fresh.getId(), day, "Ngựa thi đấu gấp", null, ShiftType.MORNING, null).status())
                 .isEqualTo(AdmissionStatus.SCHEDULED);
         assertThat(fresh.getSkipReason()).isEqualTo("Ngựa thi đấu gấp");
         assertThat(service.get(auth(owner), second.getId()).queue().position()).isEqualTo(1);
     }
 
     @Test
-    void ownerIsAskedAfterSixtyDaysAndDossierIsCancelledWithoutAnswer() {
+    void ownerCanOnlyViewQueueAndPreviousConfirmationDoesNotExpireDossier() {
         HorseAdmission a = dossier("HQ006", AdmissionStatus.SUBMITTED);
         service.waitInQueue(auth(manager), a.getId(), QueueReason.NO_STALL);
         LocalDateTime now = LocalDateTime.now();
-
-        assertThat(service.runQueueChecks(now).asked()).isZero();
         a.setQueuedAt(now.minusDays(61));
-        assertThat(service.runQueueChecks(now).asked()).isEqualTo(1);
-        assertThat(titlesOf(owner)).contains("Bạn có muốn tiếp tục chờ ô chuồng?");
-        assertThat(service.get(auth(owner), a.getId()).queue().confirmRequestedAt()).isNotNull();
-
-        service.stayInQueue(auth(owner), a.getId());
-        assertThat(a.getQueueCheckSentAt()).isNull();
-        assertThat(service.runQueueChecks(now.plusDays(10)).asked()).isZero();
-
         a.setQueueCheckSentAt(now.minusDays(8));
-        assertThat(service.runQueueChecks(now).cancelled()).isEqualTo(1);
-        assertThat(a.getStatus()).isEqualTo(AdmissionStatus.CANCELLED);
+        assertThatThrownBy(() -> service.stayInQueue(auth(owner), a.getId()))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        assertThatThrownBy(() -> service.cancel(auth(owner), a.getId(), null))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(service.notifyManagerOfAvailableStall()).isTrue();
+        assertThat(service.get(auth(owner), a.getId()).status()).isEqualTo(AdmissionStatus.WAITING_STALL);
+        assertThat(a.getCancelledAt()).isNull();
+        assertThat(a.getQueueConfirmedAt()).isNull();
+        assertThat(titlesOf(owner)).doesNotContain("Bạn có muốn tiếp tục chờ ô chuồng?");
+        assertThat(titlesOf(manager)).contains("Có ô chuồng trống cho hàng chờ");
     }
 }

@@ -45,6 +45,7 @@ public class TrainingSessionService {
     private final NotificationService notificationService;
     private final TrainingNotifier notifier;
     private final LoadAdjustmentService loadAdjustment;
+    private final jakarta.persistence.EntityManager entityManager;
 
     // ---- xếp lịch ------------------------------------------------------------------------------------
 
@@ -52,6 +53,8 @@ public class TrainingSessionService {
     public TrainingSessionResponse create(Long planId, SaveTrainingSessionRequest request, AuthUser user) {
         TrainingPlan plan = planService.findForUpdate(planId);
         Horse horse = plan.getHorse();
+        entityManager.flush();
+        entityManager.refresh(horse, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         TrainingAccess.requireResponsibleTrainer(horse, user);
         if (plan.getStatus() != PlanStatus.ACTIVE) {
             throw ApiException.badRequest("Giáo án đã đóng, không thể thêm buổi tập.");
@@ -72,7 +75,10 @@ public class TrainingSessionService {
         TrainingSession session = find(id);
         TrainingPlan plan = planService.findForUpdate(session.getPlan().getId());
         Horse horse = plan.getHorse();
+        entityManager.flush();
+        entityManager.refresh(horse, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         TrainingAccess.requireResponsibleTrainer(horse, user);
+        entityManager.refresh(session);
         requirePlanned(session, "Chỉ sửa được buổi tập đang ở trạng thái Đã lên lịch.");
         if (plan.getStatus() != PlanStatus.ACTIVE) {
             throw ApiException.badRequest("Giáo án đã đóng, không thể sửa buổi tập.");
