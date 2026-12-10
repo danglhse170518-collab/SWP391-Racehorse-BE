@@ -24,6 +24,10 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
+      # Không có timeout thì request treo mãi khi máy chủ chặn cổng SMTP (Render Free).
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
   jpa:
     hibernate:
       ddl-auto: ${DDL_AUTO:update}

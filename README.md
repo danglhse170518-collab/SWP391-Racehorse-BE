@@ -173,6 +173,9 @@ Groom chỉ báo được cho ngựa đang ở trung tâm trong ô mình chăm; 
 | `JWT_SECRET` | chuỗi Base64 ≥ 32 byte, khác bản dev |
 | `ADMIN_PASSWORD` | mật khẩu tài khoản quản lý đầu tiên |
 | `CORS_ORIGINS` | domain frontend, ví dụ `https://rtms-fe.vercel.app` |
+| `BREVO_API_KEY` | API key Brevo để gửi email qua HTTP (Render Free chặn cổng SMTP); có key thì không dùng SMTP |
+| `MAIL_FROM` | email người gửi, phải là sender đã xác minh trong Brevo |
+| `MAIL_FROM_NAME` | tên người gửi, mặc định `RTMS` |
 | `DDL_AUTO` | `update` (giống EXE101: Hibernate tự thêm bảng/cột mới; xem CONTRIBUTING 6a) |
 | `SEED_DEMO_DATA` | `false` khi chạy thật |
 
@@ -249,8 +252,8 @@ Tài khoản demo (khi `SEED_DEMO_DATA=true`, mặc định bật): `vet@rtms.lo
 mật khẩu `Demo@123`; kèm khu chuồng A, B (mỗi khu 5 ô) và kho thuốc. Chưa cấu hình SMTP thì mã xác minh email in ra log.
 
 Chủ ngựa đăng ký xong chưa đăng nhập được (403) cho tới khi nhập mã 6 số gửi qua email (hết hạn sau 24 giờ,
-sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`
-(ví dụ Gmail SMTP với App Password); không đặt thì mã chỉ nằm trong log của server.
+sai tối đa 5 lần). Trên Render đặt `BREVO_API_KEY` và `MAIL_FROM` (Render Free chặn cổng SMTP nên Gmail SMTP không gửi được);
+máy cá nhân có thể dùng `MAIL_HOST`... (SMTP, timeout 10 giây). Không đặt gì thì mã chỉ nằm trong log của server.
 
 | Ai | Method | Path | Việc |
 |---|---|---|---|
