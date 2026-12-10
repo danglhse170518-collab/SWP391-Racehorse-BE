@@ -131,6 +131,19 @@ Các ngưỡng đọc từ `system_settings` (có mặc định nếu thiếu): 
 Giáo án mẫu được nạp tự động khi khởi động (`TrainingTemplateSeeder`).
 Flow 03 gọi `TrainingSessionService.cancelDemandingSessions(horseId, reason)` ngay khi đặt khoá huấn luyện.
 
+## Flow 04 – Sự cố chuồng trại (BR-24)
+
+| Ai | Method | Path | Việc |
+|---|---|---|---|
+| Groom | POST (multipart) | `/api/incidents` | `horseId`, `incidentType` (OFF_FEED, COLIC_SIGNS, FEVER, HOOF_SCRATCH, LAMENESS, OTHER), `description`, `photos` (1-5 ảnh JPG/PNG, mỗi ảnh ≤ 5 MB) |
+| Thú y, Quản lý, HLV, Groom | GET | `/api/incidents?status=&horseId=&urgent=` | Hộp thư sự cố: chưa xong và khẩn trước; Groom chỉ thấy ngựa mình chăm hoặc mình báo |
+| Thú y, Quản lý, HLV, Groom | GET | `/api/incidents/{id}` | Chi tiết kèm ảnh |
+| Thú y | POST | `/api/incidents/{id}/acknowledge` | Nhận xử lý (báo Groom) |
+| Thú y | POST | `/api/incidents/{id}/close` | `{ note }` đóng sự cố (báo Groom) |
+
+Groom chỉ báo được cho ngựa đang ở trung tâm trong ô mình chăm; loại Khác bắt buộc mô tả. Bác sĩ phụ trách ngựa
+được báo ngay (chưa có bác sĩ phụ trách thì báo mọi bác sĩ); đau bụng và sốt có tiêu đề KHẨN. Ảnh lưu trên Cloudinary.
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,

@@ -75,7 +75,8 @@ ALTER TABLE `threshold_alerts`
 
 ALTER TABLE `incidents`
   DROP FOREIGN KEY `fk_incidents_horse_id`,
-  DROP FOREIGN KEY `fk_incidents_reported_by`;
+  DROP FOREIGN KEY `fk_incidents_reported_by`,
+  DROP FOREIGN KEY `fk_incidents_handled_by`;
 
 ALTER TABLE `incident_photos`
   DROP FOREIGN KEY `fk_incident_photos_incident_id`;

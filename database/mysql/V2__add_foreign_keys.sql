@@ -75,7 +75,8 @@ ALTER TABLE `threshold_alerts`
 
 ALTER TABLE `incidents`
   ADD CONSTRAINT `fk_incidents_horse_id` FOREIGN KEY (`horse_id`) REFERENCES `horses` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  ADD CONSTRAINT `fk_incidents_reported_by` FOREIGN KEY (`reported_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
+  ADD CONSTRAINT `fk_incidents_reported_by` FOREIGN KEY (`reported_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  ADD CONSTRAINT `fk_incidents_handled_by` FOREIGN KEY (`handled_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 ALTER TABLE `incident_photos`
   ADD CONSTRAINT `fk_incident_photos_incident_id` FOREIGN KEY (`incident_id`) REFERENCES `incidents` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT;

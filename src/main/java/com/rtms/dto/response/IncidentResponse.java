@@ -1,0 +1,26 @@
+package com.rtms.dto.response;
+
+import com.rtms.entity.Incident;
+import com.rtms.entity.IncidentPhoto;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/** Sự cố trong hộp thư của bác sĩ và danh sách của Groom. */
+public record IncidentResponse(Long id, Long horseId, String horseCode, String horseName, String stallCode,
+                               Long reportedById, String reportedByName, String type, String typeLabel,
+                               String description, boolean urgent, String status, String statusLabel,
+                               LocalDateTime reportedAt, List<String> photos, String handledByName,
+                               LocalDateTime handledAt, String handlingNote) {
+
+    public static IncidentResponse from(Incident i) {
+        var h = i.getHorse();
+        return new IncidentResponse(i.getId(), h.getId(), h.getCode(), h.getName(),
+                h.getStall() == null ? null : h.getStall().getCode(),
+                i.getReportedBy().getId(), i.getReportedBy().getFullName(),
+                i.getIncidentType().name(), i.getIncidentType().label(), i.getDescription(), i.isUrgent(),
+                i.getStatus().name(), i.getStatus().label(), i.getReportedAt(),
+                i.getPhotos().stream().map(IncidentPhoto::getPhotoUrl).toList(),
+                i.getHandledBy() == null ? null : i.getHandledBy().getFullName(), i.getHandledAt(), i.getHandlingNote());
+    }
+}

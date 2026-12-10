@@ -317,7 +317,11 @@ CREATE TABLE `incidents` (
   `is_urgent` TINYINT(1) NOT NULL DEFAULT 0,
   `status` VARCHAR(20) NOT NULL,
   `reported_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `handled_by` BIGINT NULL,
+  `handled_at` DATETIME(3) NULL,
+  `handling_note` VARCHAR(1000) NULL,
   CONSTRAINT `pk_incidents` PRIMARY KEY (`id`),
+  INDEX `ix_incidents_status_reported` (`status`, `reported_at`),
   CONSTRAINT `ck_incidents_1` CHECK (incident_type IN ('OFF_FEED','COLIC_SIGNS','FEVER','HOOF_SCRATCH','LAMENESS','OTHER'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Incidents reported by Grooms: horse, type, description, urgency and status.';
 
@@ -325,6 +329,7 @@ CREATE TABLE `incident_photos` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `incident_id` BIGINT NULL,
   `photo_url` VARCHAR(500) NOT NULL,
+  `public_id` VARCHAR(255) NULL,
   CONSTRAINT `pk_incident_photos` PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Photos attached to an incident (1-5 per incident).';
 
