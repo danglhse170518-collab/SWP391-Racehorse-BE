@@ -60,6 +60,7 @@ public class TrainingSession {
     private User groom;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 20)
     private SessionStatus status;
 

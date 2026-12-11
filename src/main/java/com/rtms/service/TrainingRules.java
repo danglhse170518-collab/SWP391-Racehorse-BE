@@ -28,7 +28,8 @@ import java.util.Set;
 final class TrainingRules {
 
     /** Chỉ buổi còn hiệu lực mới tính vào giới hạn: Đã lên lịch và Đã tập (Huỷ/Bỏ lỡ không tính). */
-    static final Set<SessionStatus> COUNTED = EnumSet.of(SessionStatus.PLANNED, SessionStatus.DONE);
+    static final Set<SessionStatus> COUNTED = EnumSet.of(SessionStatus.PLANNED, SessionStatus.BLOCKED,
+            SessionStatus.IN_PROGRESS, SessionStatus.DONE);
 
     static final int MIN_DISTANCE_M = 200;
     static final int MAX_DISTANCE_M = 5000;

@@ -30,7 +30,7 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
             + "where s.status = com.rtms.entity.enums.SessionStatus.PLANNED and s.sessionDate <= :date")
     List<TrainingSession> findPlannedUpTo(@Param("date") LocalDate date);
 
-    /** Buổi Vừa/Nặng còn lên lịch từ một ngày trở đi của một ngựa: khi bị khoá huấn luyện thì huỷ (BR-14). */
+    /** Buổi Vừa/Nặng còn lên lịch từ một ngày trở đi của một ngựa: khi bị khoá huấn luyện thì tạm chặn (BR-14). */
     @Query("select s from TrainingSession s join fetch s.plan p where p.horse.id = :horseId "
             + "and s.status = com.rtms.entity.enums.SessionStatus.PLANNED and s.sessionDate >= :from "
             + "and s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY)")
@@ -43,8 +43,10 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
             + "and (h.trainingLocked = true or h.id in :lockedIds)")
     List<TrainingSession> findFutureDemandingOfLocked(@Param("from") LocalDate from, @Param("lockedIds") Collection<Long> lockedIds);
 
+    List<TrainingSession> findByPlan_Horse_IdAndStatus(Long horseId, SessionStatus status);
+
     @Query("select s from TrainingSession s where s.plan.id = :planId "
-            + "and s.status = com.rtms.entity.enums.SessionStatus.PLANNED and s.sessionDate > :after")
+            + "and s.status in (com.rtms.entity.enums.SessionStatus.PLANNED, com.rtms.entity.enums.SessionStatus.BLOCKED) and s.sessionDate > :after")
     List<TrainingSession> findPlannedAfter(@Param("planId") Long planId, @Param("after") LocalDate after);
 
     /** Ba buổi gần nhất đã có đánh giá (BR-62). */

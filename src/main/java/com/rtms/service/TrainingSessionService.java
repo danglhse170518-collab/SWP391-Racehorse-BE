@@ -12,6 +12,9 @@ import com.rtms.entity.User;
 import com.rtms.entity.enums.PlanStatus;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.SessionStatus;
+import com.rtms.entity.enums.SessionIntensity;
+
+import jakarta.persistence.LockModeType;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.TrainingSessionRepository;
 import com.rtms.repository.UserRepository;
@@ -79,7 +82,9 @@ public class TrainingSessionService {
         entityManager.refresh(horse, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         TrainingAccess.requireResponsibleTrainer(horse, user);
         entityManager.refresh(session);
-        requirePlanned(session, "Chỉ sửa được buổi tập đang ở trạng thái Đã lên lịch.");
+        if (session.getStatus() != SessionStatus.BLOCKED || lockService.isLocked(horse)) {
+            requirePlanned(session, "Chỉ sửa được buổi Đã lên lịch hoặc buổi Tạm chặn sau khi gỡ khoá.");
+        }
         if (plan.getStatus() != PlanStatus.ACTIVE) {
             throw ApiException.badRequest("Giáo án đã đóng, không thể sửa buổi tập.");
         }
@@ -87,6 +92,10 @@ public class TrainingSessionService {
 
         List<String> warnings = checkRules(plan, horse, request, session.getId());
         User oldGroom = session.getGroom();
+        if (session.getStatus() == SessionStatus.BLOCKED) {
+            session.setStatus(SessionStatus.PLANNED);
+            session.setCancelReason(null);
+        }
         session.setSessionDate(request.sessionDate());
         session.setStartTime(request.startTime());
         session.setDistanceM(request.distanceM());
@@ -100,9 +109,11 @@ public class TrainingSessionService {
 
     @Transactional
     public TrainingSessionResponse cancel(Long id, String reason, AuthUser user) {
-        TrainingSession session = find(id);
+        TrainingSession session = findAndLockHorse(id);
         TrainingAccess.requireResponsibleTrainer(session.getPlan().getHorse(), user);
-        requirePlanned(session, "Chỉ huỷ được buổi tập đang ở trạng thái Đã lên lịch.");
+        if (session.getStatus() != SessionStatus.BLOCKED) {
+            requirePlanned(session, "Chỉ huỷ được buổi Đã lên lịch hoặc Tạm chặn.");
+        }
         session.setStatus(SessionStatus.CANCELED);
         session.setCancelReason(reason.trim());
         if (session.getGroom() != null) {
@@ -113,7 +124,7 @@ public class TrainingSessionService {
 
     @Transactional
     public TrainingSessionResponse assignGroom(Long id, Long groomId, AuthUser user) {
-        TrainingSession session = find(id);
+        TrainingSession session = findAndLockHorse(id);
         TrainingAccess.requireResponsibleTrainer(session.getPlan().getHorse(), user);
         requirePlanned(session, "Chỉ giao Groom cho buổi tập đang ở trạng thái Đã lên lịch.");
         User groom = activeGroom(groomId);
@@ -145,14 +156,24 @@ public class TrainingSessionService {
 
     // ---- hoàn thành và đánh giá ---------------------------------------------------------------------
 
+    @Transactional
+    public TrainingSessionResponse start(Long id, AuthUser user) {
+        TrainingSession session = findForExecution(id, user);
+        requirePlanned(session, "Chỉ bắt đầu được buổi tập đang ở trạng thái Đã lên lịch.");
+        if (!session.getSessionDate().equals(LocalDate.now())) {
+            throw ApiException.badRequest("Chỉ bắt đầu buổi tập vào ngày đã lên lịch.");
+        }
+        session.setStatus(SessionStatus.IN_PROGRESS);
+        return TrainingSessionResponse.from(session);
+    }
+
     /** Head Trainer phụ trách hoặc Groom được giao đánh dấu Đã tập; không đánh dấu trước ngày tập. */
     @Transactional
     public TrainingSessionResponse complete(Long id, AuthUser user) {
-        TrainingSession session = find(id);
-        boolean assignedGroom = user.role() == RoleCode.GROOM && session.getGroom() != null
-                && session.getGroom().getId().equals(user.id());
-        if (!assignedGroom) TrainingAccess.requireResponsibleTrainer(session.getPlan().getHorse(), user);
-        requirePlanned(session, "Chỉ đánh dấu Đã tập cho buổi đang ở trạng thái Đã lên lịch.");
+        TrainingSession session = findForExecution(id, user);
+        if (session.getStatus() != SessionStatus.IN_PROGRESS) {
+            requirePlanned(session, "Chỉ hoàn thành được buổi tập ở trạng thái Đã lên lịch hoặc Đang thực hiện.");
+        }
         if (session.getSessionDate().isAfter(LocalDate.now())) {
             throw ApiException.badRequest("Chưa đến ngày tập (" + TrainingAccess.date(session.getSessionDate())
                     + "), chưa thể đánh dấu Đã tập.");
@@ -161,6 +182,18 @@ public class TrainingSessionService {
         session.setCompletedAt(LocalDateTime.now());
         notifyVetToRecordVitals(session);
         return TrainingSessionResponse.from(session);
+    }
+
+    private TrainingSession findForExecution(Long id, AuthUser user) {
+        TrainingSession session = findAndLockHorse(id);
+        Horse horse = session.getPlan().getHorse();
+        boolean assignedGroom = user.role() == RoleCode.GROOM && session.getGroom() != null
+                && session.getGroom().getId().equals(user.id());
+        if (!assignedGroom) TrainingAccess.requireResponsibleTrainer(horse, user);
+        if (session.getIntensity() != SessionIntensity.LIGHT && lockService.isLocked(horse)) {
+            throw ApiException.conflict("Ngựa đang bị khoá huấn luyện.");
+        }
+        return session;
     }
 
     /** Buổi Vừa/Nặng xong: báo bác sĩ phụ trách ngựa nhập chỉ số trong 24 giờ (BR-16). Ngựa chưa có bác sĩ thì không có ai để báo. */
@@ -221,8 +254,15 @@ public class TrainingSessionService {
     public int markMissed(LocalDate upTo) {
         List<TrainingSession> open = sessions.findPlannedUpTo(upTo);
         java.util.Map<Long, Horse> affected = new java.util.LinkedHashMap<>();
-        for (TrainingSession s : open) {
+        entityManager.flush();
+        int marked = 0;
+        for (TrainingSession s : open.stream()
+                .sorted(Comparator.comparing(session -> session.getPlan().getHorse().getId())).toList()) {
+            entityManager.refresh(s.getPlan().getHorse(), LockModeType.PESSIMISTIC_WRITE);
+            entityManager.refresh(s);
+            if (s.getStatus() != SessionStatus.PLANNED || s.getSessionDate().isAfter(upTo)) continue;
             s.setStatus(SessionStatus.MISSED);
+            marked++;
             affected.put(s.getPlan().getHorse().getId(), s.getPlan().getHorse());
         }
 
@@ -237,52 +277,69 @@ public class TrainingSessionService {
                         LINK_SCHEDULE, LocalDate.now().atStartOfDay());
             }
         }
-        return open.size();
+        return marked;
     }
 
-    // ---- khoá huấn luyện: huỷ buổi Vừa/Nặng (BR-14) --------------------------------------------------
+    // ---- khoá huấn luyện (BR-14) ---------------------------------------------------------------------
 
-    /**
-     * Khi một khoá huấn luyện được đặt: huỷ mọi buổi Vừa/Nặng còn Đã lên lịch từ hôm nay trở đi của ngựa, giữ buổi Nhẹ,
-     * và báo Head Trainer số buổi đã huỷ. Flow 03 gọi hàm này lúc đặt khoá.
-     *
-     * @return số buổi đã huỷ
-     */
     @Transactional
-    public int cancelDemandingSessions(Long horseId, String reason) {
-        List<TrainingSession> affected = sessions.findFutureDemanding(horseId, LocalDate.now());
-        cancelForLock(affected, reason);
-        return affected.size();
+    public int blockDemandingSessions(Long horseId, String reason) {
+        return blockForLock(sessions.findFutureDemanding(horseId, LocalDate.now()), reason);
     }
 
-    /** Quét ngựa đang bị khoá (cờ hoặc bản ghi khoá chưa gỡ): đảm bảo đúng ngay cả khi lúc đặt khoá chưa ai gọi hàm trên. */
     @Transactional
-    public int cancelDemandingSessionsOfLockedHorses() {
+    public int blockDemandingSessionsOfLockedHorses() {
         List<Long> lockedIds = lockService.openLockedHorseIds();
         List<TrainingSession> affected = sessions.findFutureDemandingOfLocked(LocalDate.now(),
                 lockedIds.isEmpty() ? List.of(-1L) : lockedIds);
-        cancelForLock(affected, "Ngựa bị khoá huấn luyện.");
-        return affected.size();
+        return blockForLock(affected, "Ngựa bị khoá huấn luyện.");
     }
 
-    private void cancelForLock(List<TrainingSession> affected, String reason) {
+    @Transactional(readOnly = true)
+    public List<Long> inProgressSessionIds(Long horseId) {
+        return sessions.findByPlan_Horse_IdAndStatus(horseId, SessionStatus.IN_PROGRESS).stream()
+                .map(TrainingSession::getId).sorted().toList();
+    }
+
+    @Transactional
+    public void resumeBlockedSessions(Long horseId) {
+        LocalDate today = LocalDate.now();
+        for (TrainingSession session : sessions.findByPlan_Horse_IdAndStatus(horseId, SessionStatus.BLOCKED)) {
+            if (session.getPlan().getStatus() == PlanStatus.ACTIVE && !session.getSessionDate().isBefore(today)) {
+                session.setStatus(SessionStatus.PLANNED);
+                session.setCancelReason(null);
+            }
+        }
+    }
+
+    private int blockForLock(List<TrainingSession> affected, String reason) {
+        entityManager.flush();
         java.util.Map<Long, List<TrainingSession>> byHorse = new java.util.LinkedHashMap<>();
-        for (TrainingSession s : affected) {
-            s.setStatus(SessionStatus.CANCELED);
+        for (TrainingSession s : affected.stream()
+                .sorted(Comparator.comparing(session -> session.getPlan().getHorse().getId())).toList()) {
+            Horse horse = s.getPlan().getHorse();
+            entityManager.refresh(horse, LockModeType.PESSIMISTIC_WRITE);
+            entityManager.refresh(s);
+            if (s.getStatus() != SessionStatus.PLANNED || s.getIntensity() == SessionIntensity.LIGHT
+                    || s.getSessionDate().isBefore(LocalDate.now()) || !lockService.isLocked(horse)) {
+                continue;
+            }
+            s.setStatus(SessionStatus.BLOCKED);
             s.setCancelReason(reason);
-            byHorse.computeIfAbsent(s.getPlan().getHorse().getId(), k -> new java.util.ArrayList<>()).add(s);
+            byHorse.computeIfAbsent(horse.getId(), k -> new java.util.ArrayList<>()).add(s);
         }
         byHorse.values().forEach(list -> {
             Horse horse = list.get(0).getPlan().getHorse();
             if (horse.getTrainer() != null) {
-                notificationService.notify(horse.getTrainer(), "Khoá huấn luyện: đã huỷ buổi tập của " + horse.getName(),
+                notificationService.notify(horse.getTrainer(), "Khoá huấn luyện: tạm chặn buổi tập của " + horse.getName(),
                         "Ngựa " + horse.getName() + " bị khoá huấn luyện nên " + list.size()
-                                + " buổi tập Vừa/Nặng sắp tới đã bị huỷ. Các buổi Nhẹ được giữ nguyên.", LINK_SCHEDULE);
+                                + " buổi tập Vừa/Nặng sắp tới bị tạm chặn.", LINK_SCHEDULE);
             }
             list.forEach(s -> {
-                if (s.getGroom() != null) notifyGroom(s.getGroom(), s, "Buổi tập đã bị huỷ");
+                if (s.getGroom() != null) notifyGroom(s.getGroom(), s, "Buổi tập bị tạm chặn");
             });
         });
+        return byHorse.values().stream().mapToInt(List::size).sum();
     }
 
     // ---- hỗ trợ --------------------------------------------------------------------------------------
@@ -329,6 +386,14 @@ public class TrainingSessionService {
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    private TrainingSession findAndLockHorse(Long id) {
+        TrainingSession session = find(id);
+        entityManager.flush();
+        entityManager.refresh(session.getPlan().getHorse(), LockModeType.PESSIMISTIC_WRITE);
+        entityManager.refresh(session);
+        return session;
     }
 
     TrainingSession find(Long id) {

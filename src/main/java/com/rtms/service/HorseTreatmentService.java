@@ -62,6 +62,8 @@ public class HorseTreatmentService {
                 .examType(ExamType.FOLLOW_UP).horse(horse).vet(vet).examDate(LocalDateTime.now())
                 .diagnosis(request.diagnosis().strip()).prescription(request.prescription())
                 .treatmentPlan(request.treatmentPlan()).weightKg(request.weightKg())
+                .symptoms(request.symptoms()).injuryLocation(request.injuryLocation())
+                .severity(request.severity()).followUpDate(request.followUpDate())
                 .healthStatusAfter(status).build());
         horse.setTreatmentFollowUp(!recovered);
         horse.setHealthStatus(status);
@@ -71,7 +73,7 @@ public class HorseTreatmentService {
         return TreatmentExamResponse.from(exam);
     }
 
-    static boolean needsFollowUp(Horse horse) {
+    public static boolean needsFollowUp(Horse horse) {
         return horse.getTreatmentFollowUp() != null
                 ? horse.getTreatmentFollowUp()
                 : horse.getHealthStatus() != null && FOLLOW_UP_STATUSES.contains(horse.getHealthStatus());

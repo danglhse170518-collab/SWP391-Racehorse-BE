@@ -40,7 +40,7 @@ Kết quả cuối là `ALL CHECKS PASSED` nếu mọi thứ đúng.
 & "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe" -u root -p -e "CREATE DATABASE rtms CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 ```
 
-Sau đó chạy lần lượt các migration từ V1 đến V8 vào database `rtms` (bằng MySQL Workbench: *File → Open SQL Script* → Execute, hoặc bằng Flyway/Liquibase nếu backend dùng công cụ migration — tên file đã theo quy ước `V<số>__<mô tả>.sql` của Flyway).
+Sau đó chạy lần lượt các migration từ V1 đến V9 vào database `rtms` (bằng MySQL Workbench: *File → Open SQL Script* → Execute, hoặc bằng Flyway/Liquibase nếu backend dùng công cụ migration — tên file đã theo quy ước `V<số>__<mô tả>.sql` của Flyway).
 
 Áp dụng `V5__horse_admission_compatibility.sql` sau V4 để hỗ trợ email dài, số điện thoại tùy chọn và thời điểm cập nhật của tài khoản, ngựa.
 

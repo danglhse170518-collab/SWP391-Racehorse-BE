@@ -14,6 +14,7 @@ import com.rtms.entity.HorseDocument;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
+import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.HorseSex;
@@ -30,6 +31,7 @@ import com.rtms.response.PageResponse;
 import com.rtms.service.AdmissionService;
 import com.rtms.service.CloudinaryService;
 import com.rtms.service.HorseService;
+import com.rtms.service.HorseTreatmentService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -173,7 +175,16 @@ public class HorseServiceImpl implements HorseService {
     @Transactional(readOnly = true)
     public PageResponse<HorseMedicalHistoryResponse> medicalHistory(Long id, AuthUser user, boolean weightsOnly,
                                                                      int page, int size) {
-        requireRecordAccess(id, user);
+        if (user.role() == RoleCode.VETERINARIAN) {
+            Horse horse = getById(id);
+            boolean treatsHorse = horse.getLifeStatus() == LifeStatus.ACTIVE
+                    && ((horse.getVet() != null && horse.getVet().getId().equals(user.id()))
+                    || HorseTreatmentService.needsFollowUp(horse)
+                    || medicalRecords.existsByHorse_IdAndVet_IdAndExamType(id, user.id(), ExamType.FOLLOW_UP));
+            if (!treatsHorse) requireRecordAccess(id, user);
+        } else {
+            requireRecordAccess(id, user);
+        }
         if (page < 0 || size < 1 || size > 100) {
             throw ApiException.badRequest("Trang phải từ 0, kích thước trang từ 1 đến 100.");
         }
