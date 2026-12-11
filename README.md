@@ -14,6 +14,18 @@ Cấu trúc thư mục, phân công module và quy ước làm việc: xem [CONT
 Tài khoản seed (phải đổi mật khẩu ở lần đăng nhập đầu): `admin@rtms.local` / `Admin@123`
 (đổi bằng `ADMIN_EMAIL` / `ADMIN_PASSWORD`).
 
+Tài khoản demo tự tạo khi `SEED_DEMO_DATA=true` (mặc định), mật khẩu `Demo@123`, không phải đổi mật khẩu:
+
+| Email | Vai trò |
+|---|---|
+| `manager@rtms.local` | Quản lý câu lạc bộ |
+| `trainer@rtms.local`, `trainer2@rtms.local` | Huấn luyện viên trưởng |
+| `vet@rtms.local` | Bác sĩ thú y (số chứng chỉ `VET-DEMO-001`) |
+| `groom@rtms.local`, `groom2@rtms.local` | Người chăm ngựa (`groom` phụ trách khu A, B) |
+| `owner.demo@rtms.local` | Chủ ngựa (đã xác minh email, hồ sơ cá nhân đầy đủ) |
+
+Trên môi trường thật nên đặt `SEED_DEMO_DATA=false` để không có tài khoản mật khẩu chung.
+
 ## Database
 
 Script MySQL theo ERD nằm ở [`database/mysql`](database/mysql/README.md): `V1__create_tables.sql` (48 bảng),
@@ -109,6 +121,7 @@ chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / 
 | POST | `/api/training-sessions/{id}/start` | HT phụ trách, Groom được giao | Chuyển sang Đang thực hiện vào ngày tập |
 | POST | `/api/training-sessions/{id}/complete` | HT phụ trách, Groom được giao | Đánh dấu Đã tập (không trước ngày tập) |
 | POST | `/api/training-sessions/{id}/evaluate` | HT phụ trách | `{ rating 1-5, comment, videoUrls }` trong 48 giờ sau buổi tập |
+| GET | `/api/training-sessions/pending-vitals` | Vet | Buổi Vừa/Nặng đang chờ nhập chỉ số (còn trong 24h, ngựa của mình hoặc chưa có bác sĩ), kèm `deadline`. Vet cũng nhận thông báo khi buổi xong |
 | POST | `/api/training-sessions/{sessionId}/vital-signs` | Vet | Nhập chỉ số sau buổi; Vừa/Nặng trong 24 giờ; vượt ngưỡng tạo cảnh báo |
 | GET | `/api/threshold-alerts?horseId&handled&page&size` | CM, HT, Vet | Cảnh báo (chưa xử lý lên đầu) |
 | PUT | `/api/threshold-alerts/{id}/handle` | HT, Vet | Đánh dấu đã xử lý (một lần) |
@@ -130,6 +143,19 @@ Các ngưỡng đọc từ `system_settings` (có mặc định nếu thiếu): 
 `training.min_age_heavy_years`, `plan.low_rating_avg` (mới, mặc định 2,5; thêm bằng `V6__training_flow02.sql`).
 Giáo án mẫu được nạp tự động khi khởi động (`TrainingTemplateSeeder`).
 Khi đặt khoá huấn luyện, Flow 03 giữ lịch buổi Vừa/Nặng và chuyển sang Tạm chặn. Khi gỡ khoá, các buổi của giáo án đang hoạt động từ hôm nay trở đi trở về Đã lên lịch.
+
+## Flow 04 – Sự cố chuồng trại (BR-24)
+
+| Ai | Method | Path | Việc |
+|---|---|---|---|
+| Groom | POST (multipart) | `/api/incidents` | `horseId`, `incidentType` (OFF_FEED, COLIC_SIGNS, FEVER, HOOF_SCRATCH, LAMENESS, OTHER), `description`, `photos` (1-5 ảnh JPG/PNG, mỗi ảnh ≤ 5 MB) |
+| Thú y, Quản lý, HLV, Groom | GET | `/api/incidents?status=&horseId=&urgent=` | Hộp thư sự cố: chưa xong và khẩn trước; Groom chỉ thấy ngựa mình chăm hoặc mình báo |
+| Thú y, Quản lý, HLV, Groom | GET | `/api/incidents/{id}` | Chi tiết kèm ảnh |
+| Thú y | POST | `/api/incidents/{id}/acknowledge` | Nhận xử lý (báo Groom) |
+| Thú y | POST | `/api/incidents/{id}/close` | `{ note }` đóng sự cố (báo Groom) |
+
+Groom chỉ báo được cho ngựa đang ở trung tâm trong ô mình chăm; loại Khác bắt buộc mô tả. Bác sĩ phụ trách ngựa
+được báo ngay (chưa có bác sĩ phụ trách thì báo mọi bác sĩ); đau bụng và sốt có tiêu đề KHẨN. Ảnh lưu trên Cloudinary.
 
 ## Biến môi trường
 
@@ -160,6 +186,9 @@ Khi đặt khoá huấn luyện, Flow 03 giữ lịch buổi Vừa/Nặng và ch
 | `JWT_SECRET` | chuỗi Base64 ≥ 32 byte, khác bản dev |
 | `ADMIN_PASSWORD` | mật khẩu tài khoản quản lý đầu tiên |
 | `CORS_ORIGINS` | domain frontend, ví dụ `https://rtms-fe.vercel.app` |
+| `BREVO_API_KEY` | API key Brevo để gửi email qua HTTP (Render Free chặn cổng SMTP); có key thì không dùng SMTP |
+| `MAIL_FROM` | email người gửi, phải là sender đã xác minh trong Brevo |
+| `MAIL_FROM_NAME` | tên người gửi, mặc định `RTMS` |
 | `DDL_AUTO` | `update` (giống EXE101: Hibernate tự thêm bảng/cột mới; xem CONTRIBUTING 6a) |
 | `SEED_DEMO_DATA` | `false` khi chạy thật |
 
@@ -236,8 +265,8 @@ Tài khoản demo (khi `SEED_DEMO_DATA=true`, mặc định bật): `vet@rtms.lo
 mật khẩu `Demo@123`; kèm khu chuồng A, B (mỗi khu 5 ô) và kho thuốc. Chưa cấu hình SMTP thì mã xác minh email in ra log.
 
 Chủ ngựa đăng ký xong chưa đăng nhập được (403) cho tới khi nhập mã 6 số gửi qua email (hết hạn sau 24 giờ,
-sai tối đa 5 lần). Trên Render phải đặt `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`
-(ví dụ Gmail SMTP với App Password); không đặt thì mã chỉ nằm trong log của server.
+sai tối đa 5 lần). Trên Render đặt `BREVO_API_KEY` và `MAIL_FROM` (Render Free chặn cổng SMTP nên Gmail SMTP không gửi được);
+máy cá nhân có thể dùng `MAIL_HOST`... (SMTP, timeout 10 giây). Không đặt gì thì mã chỉ nằm trong log của server.
 
 | Ai | Method | Path | Việc |
 |---|---|---|---|

@@ -37,6 +37,8 @@ public class TrainingSessionService {
     /** Hạn Head Trainer ghi đánh giá kể từ lúc buổi tập xong (BR-18). */
     static final Duration EVALUATION_WINDOW = Duration.ofHours(48);
     private static final String LINK_SCHEDULE = "/training/schedule";
+    private static final String LINK_PENDING_VITALS = "/training/pending-vitals";
+    private static final java.util.regex.Pattern VIDEO_URL = java.util.regex.Pattern.compile("^https?://\\S+$", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     private final TrainingPlanService planService;
     private final TrainingLockService lockService;
@@ -178,6 +180,7 @@ public class TrainingSessionService {
         }
         session.setStatus(SessionStatus.DONE);
         session.setCompletedAt(LocalDateTime.now());
+        notifyVetToRecordVitals(session);
         return TrainingSessionResponse.from(session);
     }
 
@@ -193,6 +196,18 @@ public class TrainingSessionService {
         return session;
     }
 
+    /** Buổi Vừa/Nặng xong: báo bác sĩ phụ trách ngựa nhập chỉ số trong 24 giờ (BR-16). Ngựa chưa có bác sĩ thì không có ai để báo. */
+    private void notifyVetToRecordVitals(TrainingSession session) {
+        if (!session.getIntensity().isDemanding()) return;
+        Horse horse = session.getPlan().getHorse();
+        if (horse.getVet() == null) return;
+        notificationService.notify(horse.getVet(), "Cần nhập chỉ số sinh tồn cho " + horse.getName(),
+                "Buổi tập " + session.getIntensity().label().toLowerCase() + " ngày "
+                        + TrainingAccess.date(session.getSessionDate()) + " của " + horse.getName()
+                        + " đã xong. Vui lòng nhập chỉ số trong 24 giờ, sau hạn này sẽ không nhập được nữa.",
+                LINK_PENDING_VITALS);
+    }
+
     @Transactional
     public TrainingSessionResponse evaluate(Long id, EvaluateSessionRequest request, AuthUser user) {
         TrainingSession session = find(id);
@@ -205,6 +220,10 @@ public class TrainingSessionService {
         }
         if (request.rating() == null || request.rating() < 1 || request.rating() > 5) {
             throw ApiException.badRequest("Điểm đánh giá từ 1 đến 5.");
+        }
+        if (request.videoUrls() != null && request.videoUrls().stream().filter(java.util.Objects::nonNull).map(String::trim)
+                .filter(u -> !u.isEmpty()).anyMatch(u -> !VIDEO_URL.matcher(u).matches())) {
+            throw ApiException.badRequest("Link video phải bắt đầu bằng http:// hoặc https://.");
         }
         LocalDateTime doneAt = session.getCompletedAt() != null ? session.getCompletedAt()
                 : session.getSessionDate().plusDays(1).atStartOfDay();
