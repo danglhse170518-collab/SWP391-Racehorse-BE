@@ -83,6 +83,9 @@ public class MedicalRecord {
     @Column(name = "weight_kg", precision = 5, scale = 1)
     private BigDecimal weightKg;
 
+    @Column(name = "follow_up_date")
+    private LocalDate followUpDate;
+
     @Column(name = "routine_scheduled_for")
     private LocalDate routineScheduledFor;
 

@@ -87,10 +87,10 @@ class TrainingEndToEndTest extends TrainingTestBase {
         // 8. ngựa bị khoá: lock enforcer huỷ buổi Nặng tương lai
         horse.setTrainingLocked(true);
         horses.save(horse);
-        assertThat(sessionService.cancelDemandingSessionsOfLockedHorses()).isEqualTo(1);
-        TrainingSessionResponse canceled = sessionService.get(later.id(), auth(trainer));
-        assertThat(canceled.status()).isEqualTo(SessionStatus.CANCELED);
-        assertThat(canceled.cancelReason()).isNotBlank();
+        assertThat(sessionService.blockDemandingSessionsOfLockedHorses()).isEqualTo(1);
+        TrainingSessionResponse blocked = sessionService.get(later.id(), auth(trainer));
+        assertThat(blocked.status()).isEqualTo(SessionStatus.BLOCKED);
+        assertThat(blocked.cancelReason()).isNotBlank();
         assertThat(dashboardService.fitness(horse.getId(), auth(trainer)).trainingLocked()).isTrue();
     }
 }

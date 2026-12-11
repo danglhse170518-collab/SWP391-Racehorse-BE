@@ -22,6 +22,8 @@ import com.rtms.repository.TrainingPlanRepository;
 import com.rtms.repository.TrainingPlanTemplateRepository;
 import com.rtms.repository.TrainingSessionRepository;
 import com.rtms.response.PageResponse;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -49,6 +51,7 @@ public class TrainingPlanService {
     private final TrainingPlanRepository plans;
     private final TrainingSessionRepository sessions;
     private final TrainingLockRepository locks;
+    private final EntityManager entityManager;
 
     /** Ngựa Đủ điều kiện nhưng chưa có giáo án, kèm ngày giáo án gần nhất kết thúc (null nếu chưa từng có). */
     public record Gap(Horse horse, LocalDate lastCovered) {
@@ -164,7 +167,9 @@ public class TrainingPlanService {
 
     @Transactional
     public TrainingPlanResponse close(Long id, AuthUser user) {
-        TrainingPlan plan = find(id);
+        TrainingPlan plan = findForUpdate(id);
+        entityManager.flush();
+        entityManager.refresh(plan.getHorse(), LockModeType.PESSIMISTIC_WRITE);
         TrainingAccess.requireTrainerOrManager(plan.getHorse(), user);
         if (plan.getStatus() != PlanStatus.ACTIVE) {
             throw ApiException.badRequest("Giáo án này đã đóng.");

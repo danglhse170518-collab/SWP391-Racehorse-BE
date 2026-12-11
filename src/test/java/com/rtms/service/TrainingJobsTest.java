@@ -244,24 +244,25 @@ class TrainingJobsTest extends TrainingTestBase {
         jobs.checkCoverage();
 
         assertThat(titlesLike(trainer, "HF2090")).isEqualTo(1);
-        assertThat(statusOf(heavy)).isEqualTo(SessionStatus.CANCELED);
+        assertThat(statusOf(heavy)).isEqualTo(SessionStatus.BLOCKED);
     }
 
-    // ---- khoá huấn luyện: huỷ buổi Vừa/Nặng ----------------------------------------------------------
+    // ---- khoá huấn luyện: tạm chặn buổi Vừa/Nặng ----------------------------------------------------------
 
     @Test
-    void lockCancelsFutureMediumAndHeavyButKeepsLightOnes() {
+    void lockBlocksFutureMediumAndHeavyButKeepsLightOnes() {
         TrainingSession h1 = session(plan, today.plusDays(1), null, 1500, SessionIntensity.HEAVY, SessionStatus.PLANNED);
         TrainingSession h2 = session(plan, today.plusDays(3), null, 1500, SessionIntensity.HEAVY, SessionStatus.PLANNED);
         TrainingSession m1 = session(plan, today.plusDays(5), null, 1500, SessionIntensity.MEDIUM, SessionStatus.PLANNED);
         TrainingSession l1 = session(plan, today.plusDays(2), null, 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
         TrainingSession l2 = session(plan, today.plusDays(4), null, 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
 
-        int canceled = sessionService.cancelDemandingSessions(horse.getId(), "Đau gân chân trước");
+        horse.setTrainingLocked(true);
+        int blocked = sessionService.blockDemandingSessions(horse.getId(), "Đau gân chân trước");
 
-        assertThat(canceled).isEqualTo(3);
+        assertThat(blocked).isEqualTo(3);
         for (TrainingSession s : new TrainingSession[]{h1, h2, m1}) {
-            assertThat(statusOf(s)).isEqualTo(SessionStatus.CANCELED);
+            assertThat(statusOf(s)).isEqualTo(SessionStatus.BLOCKED);
             assertThat(sessions.findById(s.getId()).orElseThrow().getCancelReason()).isEqualTo("Đau gân chân trước");
         }
         assertThat(statusOf(l1)).isEqualTo(SessionStatus.PLANNED);
@@ -280,30 +281,33 @@ class TrainingJobsTest extends TrainingTestBase {
         TrainingSession otherHeavy = session(plan(other, TrainingPhase.BASE, today.minusDays(1), today.plusDays(10)),
                 today.plusDays(1), null, 1500, SessionIntensity.HEAVY, SessionStatus.PLANNED);
 
-        assertThat(sessionService.cancelDemandingSessions(horse.getId(), "Sốt")).isEqualTo(1);
+        horse.setTrainingLocked(true);
+        assertThat(sessionService.blockDemandingSessions(horse.getId(), "Sốt")).isEqualTo(1);
 
-        assertThat(statusOf(todays)).isEqualTo(SessionStatus.CANCELED);
+        assertThat(statusOf(todays)).isEqualTo(SessionStatus.BLOCKED);
         assertThat(statusOf(past)).isEqualTo(SessionStatus.PLANNED);
         assertThat(statusOf(done)).isEqualTo(SessionStatus.DONE);
         assertThat(statusOf(otherHeavy)).isEqualTo(SessionStatus.PLANNED);
     }
 
     @Test
-    void nothingToCancelMeansNoNotification() {
+    void nothingToBlockMeansNoNotification() {
         session(plan, today.plusDays(1), null, 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
 
-        assertThat(sessionService.cancelDemandingSessions(horse.getId(), "Sốt")).isZero();
+        horse.setTrainingLocked(true);
+        assertThat(sessionService.blockDemandingSessions(horse.getId(), "Sốt")).isZero();
         assertThat(titlesLike(trainer, "Khoá huấn luyện")).isZero();
     }
 
     @Test
-    void theAssignedGroomIsToldAboutEachCanceledSession() {
+    void theAssignedGroomIsToldAboutEachBlockedSession() {
         TrainingSession heavy = session(plan, today.plusDays(1), null, 1500, SessionIntensity.HEAVY, SessionStatus.PLANNED);
         heavy.setGroom(groom);
 
-        sessionService.cancelDemandingSessions(horse.getId(), "Sốt");
+        horse.setTrainingLocked(true);
+        sessionService.blockDemandingSessions(horse.getId(), "Sốt");
 
-        assertThat(titlesOf(groom)).contains("Buổi tập đã bị huỷ");
+        assertThat(titlesOf(groom)).contains("Buổi tập bị tạm chặn");
     }
 
     @Test
@@ -328,10 +332,10 @@ class TrainingJobsTest extends TrainingTestBase {
         TrainingSession afterLift = session(plan(lifted, TrainingPhase.RECOVERY, today.minusDays(1), today.plusDays(10)),
                 today.plusDays(1), null, 1500, SessionIntensity.HEAVY, SessionStatus.PLANNED);
 
-        assertThat(sessionService.cancelDemandingSessionsOfLockedHorses()).isEqualTo(2);
+        assertThat(sessionService.blockDemandingSessionsOfLockedHorses()).isEqualTo(2);
 
-        assertThat(statusOf(byFlag)).isEqualTo(SessionStatus.CANCELED);
-        assertThat(statusOf(byRecord)).isEqualTo(SessionStatus.CANCELED);
+        assertThat(statusOf(byFlag)).isEqualTo(SessionStatus.BLOCKED);
+        assertThat(statusOf(byRecord)).isEqualTo(SessionStatus.BLOCKED);
         assertThat(statusOf(unlocked)).isEqualTo(SessionStatus.PLANNED);
         assertThat(statusOf(afterLift)).isEqualTo(SessionStatus.PLANNED);
     }
@@ -339,7 +343,7 @@ class TrainingJobsTest extends TrainingTestBase {
     @Test
     void theSweepWorksWhenNoHorseHasAnOpenLockRecord() {
         TrainingSession s = session(plan, today.plusDays(1), null, 1500, SessionIntensity.HEAVY, SessionStatus.PLANNED);
-        assertThat(sessionService.cancelDemandingSessionsOfLockedHorses()).isZero();
+        assertThat(sessionService.blockDemandingSessionsOfLockedHorses()).isZero();
         assertThat(statusOf(s)).isEqualTo(SessionStatus.PLANNED);
     }
 }

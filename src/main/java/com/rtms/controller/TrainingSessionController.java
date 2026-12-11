@@ -75,6 +75,13 @@ public class TrainingSessionController {
         return sessionService.cancel(id, request.reason(), user);
     }
 
+    @Operation(summary = "Bắt đầu buổi tập vào ngày đã lên lịch")
+    @PostMapping("/api/training-sessions/{id}/start")
+    @PreAuthorize("hasAnyRole('HEAD_TRAINER','GROOM')")
+    public TrainingSessionResponse start(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
+        return sessionService.start(id, user);
+    }
+
     @Operation(summary = "Đánh dấu buổi tập đã tập xong (Head Trainer phụ trách hoặc Groom được giao; không trước ngày tập)")
     @PostMapping("/api/training-sessions/{id}/complete")
     @PreAuthorize("hasAnyRole('HEAD_TRAINER','GROOM')")

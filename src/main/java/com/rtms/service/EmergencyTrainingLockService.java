@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -33,7 +34,7 @@ public class EmergencyTrainingLockService {
 
     public record Reason(@NotBlank @Size(max = 500) String reason) {}
     public record Result(Long horseId, boolean trainingLocked, Long lockId, Long medicalRecordId,
-                         int canceledSessions) {}
+                         int canceledSessions, int blockedSessions, List<Long> inProgressSessionIds, List<String> warnings) {}
 
     public Result place(Long horseId, Long vetId, String reason) {
         Horse horse = horse(horseId);
@@ -51,13 +52,16 @@ public class EmergencyTrainingLockService {
         var lock = locks.save(TrainingLock.builder().horse(horse).record(record).placedBy(vet).placedAt(now)
                 .reason(detail).build());
         horse.setTrainingLocked(true);
-        int canceled = sessions.cancelDemandingSessions(horseId, detail);
-        if (canceled == 0 && horse.getTrainer() != null) {
-            notifications.notify(horse.getTrainer(), "Ngựa bị khóa huấn luyện", horse.getName() + ": " + detail,
+        int blocked = sessions.blockDemandingSessions(horseId, detail);
+        List<Long> inProgress = sessions.inProgressSessionIds(horseId);
+        List<String> warnings = inProgress.isEmpty() ? List.of()
+                : List.of("Ngựa đang có buổi tập đang thực hiện. Vui lòng kiểm tra và dừng tập nếu cần.");
+        if ((blocked == 0 || !warnings.isEmpty()) && horse.getTrainer() != null) {
+            notifications.notify(horse.getTrainer(), "Ngựa bị khóa huấn luyện", horse.getName() + ": " + detail + " " + String.join(" ", warnings),
                     "/training/horses/" + horseId);
         }
         audit.log(vet, "TRAINING_LOCK_EMERGENCY", "horses", horseId, detail);
-        return new Result(horseId, true, lock.getId(), record.getId(), canceled);
+        return new Result(horseId, true, lock.getId(), record.getId(), 0, blocked, inProgress, warnings);
     }
 
     public Result lift(Long horseId, Long vetId, String reason) {
@@ -71,8 +75,9 @@ public class EmergencyTrainingLockService {
             lock.setLiftedBy(vet);
         });
         horse.setTrainingLocked(false);
+        sessions.resumeBlockedSessions(horseId);
         audit.log(vet, "TRAINING_LOCK_LIFT", "horses", horseId, reason.trim());
-        return new Result(horseId, false, null, null, 0);
+        return new Result(horseId, false, null, null, 0, 0, List.of(), List.of());
     }
 
     private Horse horse(Long id) {

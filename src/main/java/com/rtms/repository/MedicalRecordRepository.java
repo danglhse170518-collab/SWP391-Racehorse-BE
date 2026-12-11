@@ -22,6 +22,8 @@ public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Lo
     @EntityGraph(attributePaths = "vet")
     Page<MedicalRecord> findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(Long horseId, Pageable pageable);
 
+    boolean existsByHorse_IdAndVet_IdAndExamType(Long horseId, Long vetId, ExamType examType);
+
     boolean existsByHorse_IdAndRoutineScheduledFor(Long horseId, LocalDate scheduledFor);
 
     @Query("""

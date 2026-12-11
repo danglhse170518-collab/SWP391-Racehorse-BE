@@ -12,7 +12,7 @@ import java.util.Optional;
 
 /**
  * Đọc trạng thái khoá huấn luyện cho Flow 02 (BR-14, BR-61). API đặt và gỡ khoá do Flow 03 bổ sung vào service này;
- * khi đặt khoá, Flow 03 gọi {@link TrainingSessionService#cancelDemandingSessions(Long, String)}.
+ * khi đặt khoá, Flow 03 gọi {@link TrainingSessionService#blockDemandingSessions(Long, String)}.
  */
 @Service
 @RequiredArgsConstructor

@@ -412,18 +412,24 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         assertRejected(() -> sessionService.get(99999L, auth(owner)), HttpStatus.NOT_FOUND, "buổi tập");
     }
     @Test
-    void emergencyLockCancelsDemandingSessionsAndBlocksNewDemandingSessions() {
+    void emergencyLockBlocksDemandingSessionsAndReportsInProgressSessions() {
         var demanding = add(monday, 1000, SessionIntensity.MEDIUM);
         var light = add(monday.plusDays(1), 1000, SessionIntensity.LIGHT);
 
+        TrainingSession current = session(plan, LocalDate.now(), null, 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        assertThat(sessionService.start(current.getId(), auth(trainer)).status()).isEqualTo(SessionStatus.IN_PROGRESS);
+
         var result = emergencyLocks.place(horse.getId(), vet.getId(), "Nghi chấn thương gân");
+        assertThat(result.inProgressSessionIds()).containsExactly(current.getId());
+        assertThat(result.warnings()).isNotEmpty();
         assertThat(result.medicalRecordId()).isNotNull();
-        assertThat(result.canceledSessions()).isEqualTo(1);
-        assertThat(sessions.findById(demanding.id()).orElseThrow().getStatus()).isEqualTo(SessionStatus.CANCELED);
+        assertThat(result.blockedSessions()).isEqualTo(1);
+        assertThat(sessions.findById(demanding.id()).orElseThrow().getStatus()).isEqualTo(SessionStatus.BLOCKED);
         assertThat(sessions.findById(light.id()).orElseThrow().getStatus()).isEqualTo(SessionStatus.PLANNED);
         assertThatThrownBy(() -> add(monday.plusDays(2), 1000, SessionIntensity.HEAVY))
                 .hasMessageContaining("khoá");
         assertThat(emergencyLocks.lift(horse.getId(), vet.getId(), "Đã khám lại").trainingLocked()).isFalse();
+        assertThat(sessionService.get(demanding.id(), auth(trainer)).status()).isEqualTo(SessionStatus.PLANNED);
         assertThat(add(monday.plusDays(2), 1000, SessionIntensity.MEDIUM).status()).isEqualTo(SessionStatus.PLANNED);
     }
 

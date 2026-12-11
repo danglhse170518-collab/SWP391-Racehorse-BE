@@ -455,7 +455,7 @@ Chỉ bác sĩ thú y được gọi các API dưới đây. Kết quả khám �
 |---|---|---|
 | `GET` | `/api/treatment/queue` | Ngựa cần theo dõi. Query `page` và `size` |
 | `GET` | `/api/horses/{id}/treatment-exams` | Lịch sử điều trị và tái khám, mới nhất trước. Query `page` và `size` |
-| `POST` | `/api/horses/{id}/treatment-exams` | Ghi chẩn đoán `diagnosis` và `recovered` (bắt buộc). Có thể gửi `prescription`, `treatmentPlan`, `weightKg` |
+| `POST` | `/api/horses/{id}/treatment-exams` | Ghi chẩn đoán `diagnosis` và `recovered` (bắt buộc). Có thể gửi `prescription`, `treatmentPlan`, `weightKg`, `symptoms`, `injuryLocation`, `severity` và `followUpDate` (YYYY-MM-DD). Hai API lịch sử điều trị và bệnh án đều trả bốn trường mới. |
 
 Gửi `recovered: true` sau khi tái khám và xác nhận hết bệnh. Hệ thống lưu bệnh án `FOLLOW_UP`, đổi trạng thái ngựa sang `ELIGIBLE` và đóng theo dõi trong cùng giao dịch. Khám định kỳ trả `409` nếu chọn `ELIGIBLE` khi ngựa còn cần xác nhận hết bệnh qua phiếu tái khám.
 
@@ -563,5 +563,6 @@ Thao tác chuyển ô đóng bản ghi ở ô cũ, mở bản ghi ở ô mới v
 - Bác sĩ tạo lịch qua POST /api/preventive-care. Body ví dụ {"horseId":12,"type":"VACCINATION","schedule":{"dueDate":"2030-02-10","repeatEveryDays":90,"note":"Tiêm nhắc"}}. Các loại gồm VACCINATION, DEWORMING và FARRIER. Chu kỳ tính theo ngày và có thể bỏ trống cho lịch một lần.
 - Bác sĩ và quản lý xem GET /api/preventive-care với horseId và status tùy chọn. Bác sĩ sửa qua PUT /api/preventive-care/{id} bằng nội dung đối tượng schedule, hoàn tất qua POST /api/preventive-care/{id}/complete hoặc hủy qua POST /api/preventive-care/{id}/cancel.
 - Job chạy 07:30 giờ Việt Nam và nhắc trước tối đa 3 ngày. Nếu chưa nhắc, mục đã đến hạn vẫn được gửi. Thông báo đến bác sĩ phụ trách hoặc nhóm bác sĩ đang hoạt động khi chưa có người phụ trách phù hợp. Khi hoàn tất lịch có chu kỳ, kỳ tiếp theo tính từ ngày hoàn tất.
-- Bác sĩ đặt khóa bằng POST /api/horses/{horseId}/training-lock với {"reason":"Nghi chấn thương gân"}. Lệnh lưu bệnh án, ghi audit, hủy buổi Vừa/Nặng đã lên lịch và chặn xếp tiếp bài Vừa/Nặng trong thời gian khóa.
-- Bác sĩ gỡ khóa bằng POST /api/horses/{horseId}/training-lock/lift với lý do. Điều kiện sức khỏe của Flow 02 vẫn áp dụng sau khi gỡ.
+- Bác sĩ đặt khóa bằng POST /api/horses/{horseId}/training-lock với {"reason":"Nghi chấn thương gân"}. Lệnh lưu bệnh án, ghi audit, giữ lịch buổi Vừa/Nặng với trạng thái `BLOCKED` và trả `blockedSessions`. Nếu có buổi đang tập, phản hồi có `inProgressSessionIds` và `warnings`.
+- Bác sĩ gỡ khóa bằng POST /api/horses/{horseId}/training-lock/lift với lý do. Buổi tạm chặn từ hôm nay trở đi của giáo án đang hoạt động trở lại `PLANNED`.
+- Head Trainer phụ trách hoặc Groom được giao dùng `POST /api/training-sessions/{id}/start` để chuyển buổi tập hôm nay sang `IN_PROGRESS`. API `/complete` vẫn nhận buổi `PLANNED` và `IN_PROGRESS`.
