@@ -108,7 +108,7 @@ chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / 
 | Method | Path | Role | Mô tả |
 |---|---|---|---|
 | GET | `/api/training-templates` | CM, HT, Vet | 5 giáo án mẫu (Nền tảng, Tăng tốc, Đỉnh cao, Giảm tải, Hồi phục) |
-| POST | `/api/training-plans` | HT phụ trách | `{ horseId, templateId, startDate, endDate, goal }` → giáo án mới (201) |
+| POST | `/api/training-plans` | HT phụ trách | `{ horseId, templateId, startDate, endDate, goal }` → giáo án mới (201); `notes` có dòng "Cân nặng hiện tại: … kg (ngày …)" nếu ngựa có cân nặng |
 | GET | `/api/training-plans?horseId&trainerId&phase&status&page&size` | CM, HT, Vet, Owner | Danh sách giáo án |
 | GET | `/api/training-plans/uncovered-horses` | CM, HT | Ngựa Active + Đủ điều kiện chưa có giáo án |
 | GET | `/api/training-plans/{id}` | CM, HT, Vet, Owner | Chi tiết kèm các buổi tập |
@@ -126,7 +126,7 @@ chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / 
 | GET | `/api/threshold-alerts?horseId&handled&page&size` | CM, HT, Vet | Cảnh báo (chưa xử lý lên đầu) |
 | PUT | `/api/threshold-alerts/{id}/handle` | HT, Vet | Đánh dấu đã xử lý (một lần) |
 | GET | `/api/training/dashboard` | CM, HT, Vet | Lịch tập hôm nay, cảnh báo chưa xử lý, ngựa bị khoá/chấn thương/cách ly |
-| GET | `/api/horses/{id}/fitness` | CM, HT, Vet, Groom, Owner | 10 buổi đã tập gần nhất kèm chỉ số và điểm (Groom/Owner chỉ ngựa của mình) |
+| GET | `/api/horses/{id}/fitness` | CM, HT, Vet, Groom, Owner | 10 buổi đã tập gần nhất kèm chỉ số và điểm, cùng cân nặng: `currentWeightKg`, `currentWeightDate`, `currentWeightSource` (`VITAL_SIGN`/`MEDICAL_EXAM`/`ADMISSION`), `weightChangeKg`, `weightChangePct` (giữa 2 lần cân mới nhất, null nếu chưa đủ) và `weightHistory` (tối đa 5 lần, mới nhất trước). Chỉ để xem, không chặn. (Groom/Owner chỉ ngựa của mình) |
 
 Luật (BR-12 đến BR-18, BR-60 đến BR-62): ngựa Chấn thương/Cách ly không có giáo án; Theo dõi chỉ tập Nhẹ; bị khoá huấn luyện
 không xếp buổi Vừa/Nặng; sau khi gỡ khoá giáo án kế tiếp phải bắt đầu bằng Hồi phục; cự ly 200 đến 5000 m; tối đa 2 buổi và

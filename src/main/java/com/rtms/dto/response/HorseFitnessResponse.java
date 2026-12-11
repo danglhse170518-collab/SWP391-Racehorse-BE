@@ -8,10 +8,20 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** Thể trạng huấn luyện của một ngựa: các buổi đã tập gần nhất kèm chỉ số và điểm đánh giá. */
+/**
+ * Thể trạng huấn luyện của một ngựa: các buổi đã tập gần nhất kèm chỉ số và điểm đánh giá, cùng cân nặng hiện tại
+ * và vài lần cân gần nhất (các trường cân nặng là null/rỗng nếu ngựa chưa có cân nặng).
+ */
 public record HorseFitnessResponse(Long horseId, String horseCode, String horseName, HealthStatus healthStatus,
                                    String healthStatusName, boolean trainingLocked, long openAlertCount,
-                                   List<SessionFitness> recentSessions) {
+                                   List<SessionFitness> recentSessions,
+                                   BigDecimal currentWeightKg, LocalDate currentWeightDate, String currentWeightSource,
+                                   String currentWeightSourceName, BigDecimal weightChangeKg, BigDecimal weightChangePct,
+                                   List<WeightReading> weightHistory) {
+
+    /** Một lần cân (mới nhất trước trong danh sách). source: VITAL_SIGN, MEDICAL_EXAM hoặc ADMISSION. */
+    public record WeightReading(LocalDate date, BigDecimal weightKg, String source, String sourceName) {
+    }
 
     /** Một buổi đã tập; các trường chỉ số là null nếu bác sĩ chưa nhập. */
     public record SessionFitness(Long sessionId, LocalDate sessionDate, SessionIntensity intensity, String intensityName,

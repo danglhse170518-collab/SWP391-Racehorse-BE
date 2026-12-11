@@ -40,6 +40,7 @@ public class TrainingDashboardService {
     private final TrainingLockRepository locks;
     private final VitalSignRepository vitalSigns;
     private final HorseService horseService;
+    private final HorseWeightService weightService;
 
     @Transactional(readOnly = true)
     public TrainingDashboardResponse dashboard(AuthUser user) {
@@ -73,9 +74,17 @@ public class TrainingDashboardService {
                     v == null ? null : v.getRecordedAt());
         }).toList();
         boolean locked = horse.isTrainingLocked() || locks.existsByHorse_IdAndLiftedAtIsNull(horseId);
+        HorseWeightService.Summary weight = weightService.summary(horse);
+        HorseWeightService.Reading current = weight.current();
+        List<HorseFitnessResponse.WeightReading> weightHistory = weight.history().stream()
+                .map(r -> new HorseFitnessResponse.WeightReading(r.date(), r.weightKg(), r.source().name(),
+                        r.source().label())).toList();
         return new HorseFitnessResponse(horse.getId(), horse.getCode(), horse.getName(), horse.getHealthStatus(),
                 horse.getHealthStatus() == null ? null : horse.getHealthStatus().label(), locked,
-                alerts.countByHorse_IdAndHandledAtIsNull(horseId), rows);
+                alerts.countByHorse_IdAndHandledAtIsNull(horseId), rows,
+                current == null ? null : current.weightKg(), current == null ? null : current.date(),
+                current == null ? null : current.source().name(), current == null ? null : current.source().label(),
+                weight.changeKg(), weight.changePct(), weightHistory);
     }
 
     private static VitalSign latest(VitalSign a, VitalSign b) {

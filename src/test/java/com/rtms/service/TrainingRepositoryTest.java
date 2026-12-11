@@ -214,6 +214,30 @@ class TrainingRepositoryTest extends TrainingTestBase {
         assertThat(locks.findFirstByHorse_IdAndLiftedAtIsNotNullOrderByLiftedAtDescIdDesc(horse.getId())).isPresent();
     }
 
+    // ---- cân nặng ----------------------------------------------------------------------------------
+
+    @Test
+    void weighedVitalSignsOfAHorseAreNewestFirstAndSkipOtherHorsesAndMissingWeights() {
+        TrainingPlan plan = plan(horse, TrainingPhase.BASE, LocalDate.now().minusDays(1), LocalDate.now().plusDays(20));
+        TrainingSession s = session(plan, LocalDate.now(), null, 1600, SessionIntensity.LIGHT, SessionStatus.DONE);
+        VitalSign first = vitalSigns.save(VitalSign.builder().session(s).recordedBy(vet).heartRateBpm(150)
+                .temperatureC(new BigDecimal("37.8")).weightKg(new BigDecimal("450.0")).build());
+        vitalSigns.save(VitalSign.builder().session(s).recordedBy(vet).heartRateBpm(151)
+                .temperatureC(new BigDecimal("37.8")).build());
+        VitalSign last = vitalSigns.save(VitalSign.builder().session(s).recordedBy(vet).heartRateBpm(152)
+                .temperatureC(new BigDecimal("37.8")).weightKg(new BigDecimal("448.0")).build());
+
+        Horse other = horse("HF2002", "Lốc Xoáy", 5, HealthStatus.ELIGIBLE);
+        TrainingPlan otherPlan = plan(other, TrainingPhase.BASE, LocalDate.now().minusDays(1), LocalDate.now().plusDays(20));
+        TrainingSession otherSession = session(otherPlan, LocalDate.now(), null, 1600, SessionIntensity.LIGHT, SessionStatus.DONE);
+        vitalSigns.save(VitalSign.builder().session(otherSession).recordedBy(vet).heartRateBpm(150)
+                .temperatureC(new BigDecimal("37.8")).weightKg(new BigDecimal("500.0")).build());
+
+        assertThat(vitalSigns.findWeighedByHorse(horse.getId(), PageRequest.of(0, 5)))
+                .extracting(VitalSign::getId).containsExactly(last.getId(), first.getId());
+        assertThat(vitalSigns.findWeighedByHorse(horse.getId(), PageRequest.of(0, 1))).hasSize(1);
+    }
+
     // ---- thông báo ---------------------------------------------------------------------------------
 
     @Test
