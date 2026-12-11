@@ -1,11 +1,15 @@
 package com.rtms.config;
 
+import com.rtms.entity.OwnerProfile;
 import com.rtms.entity.Role;
+import com.rtms.entity.StaffProfile;
 import com.rtms.entity.StableArea;
 import com.rtms.entity.Stall;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.RoleCode;
+import com.rtms.repository.OwnerProfileRepository;
 import com.rtms.repository.RoleRepository;
+import com.rtms.repository.StaffProfileRepository;
 import com.rtms.repository.StableAreaRepository;
 import com.rtms.repository.StallRepository;
 import com.rtms.repository.UserRepository;
@@ -36,6 +40,8 @@ public class DataInitializer implements ApplicationRunner {
     private final StableAreaRepository areaRepository;
     private final StallRepository stallRepository;
     private final PasswordEncoder passwordEncoder;
+    private final StaffProfileRepository staffProfileRepository;
+    private final OwnerProfileRepository ownerProfileRepository;
     private final AppProperties props;
 
     @Override
@@ -63,6 +69,17 @@ public class DataInitializer implements ApplicationRunner {
         createDemoUser(RoleCode.HEAD_TRAINER, "HLV Demo", "trainer@rtms.local", "0900000002");
         User groom = createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo", "groom@rtms.local", "0900000003");
 
+        // Đủ mỗi vai trò một tài khoản dùng ngay (không phải đổi mật khẩu), thêm HLV và Groom thứ hai để thử bàn giao.
+        staffProfile(userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null), "VET-DEMO-001", "Nội khoa");
+        staffProfile(createDemoUser(RoleCode.CLUB_MANAGER, "Quản lý Demo", "manager@rtms.local", "0900000004"), null, null);
+        staffProfile(createDemoUser(RoleCode.HEAD_TRAINER, "HLV Demo 2", "trainer2@rtms.local", "0900000005"), null, "Đua cự ly ngắn");
+        staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 2", "groom2@rtms.local", "0900000006"), null, null);
+        User owner = createDemoUser(RoleCode.HORSE_OWNER, "Chủ ngựa Demo", "owner.demo@rtms.local", "0900000007");
+        if (owner != null && ownerProfileRepository.findById(owner.getId()).isEmpty()) {
+            ownerProfileRepository.save(OwnerProfile.builder().user(owner)
+                    .address("1 Lê Lợi, Quận 1, TP.HCM").taxCode("0312345678").build());
+        }
+
         // Kho thuốc và khu cách ly giống V3__seed_reference_data.sql (khi database do Hibernate tự tạo).
         area("Medicine store", "Medicines used by prescriptions (BR-44)", true, false);
         area("Isolation area", "Stalls for horses in quarantine", false, true);
@@ -83,12 +100,23 @@ public class DataInitializer implements ApplicationRunner {
                 .name(name).description(description).medicineStore(medicineStore).quarantine(quarantine).build()));
     }
 
+    /** Tạo tài khoản demo nếu chưa có; số điện thoại đã bị người khác dùng thì bỏ qua (trả về null) để app vẫn khởi động. */
     private User createDemoUser(RoleCode role, String name, String email, String phone) {
-        return userRepository.findByEmailIgnoreCase(email)
-                .orElseGet(() -> {
-                    log.info("Seeded demo account {} / {}", email, DEMO_PASSWORD);
-                    return createUser(role, name, email, phone, DEMO_PASSWORD, false);
-                });
+        var existing = userRepository.findByEmailIgnoreCase(email);
+        if (existing.isPresent()) return existing.get();
+        if (userRepository.existsByPhone(phone)) {
+            log.warn("Skipped demo account {}: phone {} is already used", email, phone);
+            return null;
+        }
+        log.info("Seeded demo account {}", email);
+        return createUser(role, name, email, phone, DEMO_PASSWORD, false);
+    }
+
+    private void staffProfile(User user, String licenseNumber, String specialty) {
+        if (user == null || staffProfileRepository.existsById(user.getId())) return;
+        if (licenseNumber != null && staffProfileRepository.existsByLicenseNumberIgnoreCase(licenseNumber)) licenseNumber = null;
+        staffProfileRepository.save(StaffProfile.builder().user(user).licenseNumber(licenseNumber)
+                .specialty(specialty).experienceYears(3).build());
     }
 
     private User createUser(RoleCode roleCode, String name, String email, String phone, String password,

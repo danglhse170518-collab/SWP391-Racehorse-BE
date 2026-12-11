@@ -220,7 +220,7 @@ class StaffAccountServiceTest {
 
     @Test
     void searchFiltersByRoleActiveAndText() {
-        var page = service.search(RoleCode.GROOM, true, "GROOM2@", 0, 20);
+        var page = service.search(RoleCode.GROOM, true, "GROOM2@STAFF", 0, 20);
         assertThat(page.items()).extracting(a -> a.id()).containsExactly(otherGroom.getId());
         assertThat(service.search(RoleCode.HORSE_OWNER, null, "staff.test", 0, 20).items())
                 .extracting(a -> a.id()).contains(owner.getId());

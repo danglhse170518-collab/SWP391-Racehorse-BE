@@ -14,6 +14,18 @@ Cấu trúc thư mục, phân công module và quy ước làm việc: xem [CONT
 Tài khoản seed (phải đổi mật khẩu ở lần đăng nhập đầu): `admin@rtms.local` / `Admin@123`
 (đổi bằng `ADMIN_EMAIL` / `ADMIN_PASSWORD`).
 
+Tài khoản demo tự tạo khi `SEED_DEMO_DATA=true` (mặc định), mật khẩu `Demo@123`, không phải đổi mật khẩu:
+
+| Email | Vai trò |
+|---|---|
+| `manager@rtms.local` | Quản lý câu lạc bộ |
+| `trainer@rtms.local`, `trainer2@rtms.local` | Huấn luyện viên trưởng |
+| `vet@rtms.local` | Bác sĩ thú y (số chứng chỉ `VET-DEMO-001`) |
+| `groom@rtms.local`, `groom2@rtms.local` | Người chăm ngựa (`groom` phụ trách khu A, B) |
+| `owner.demo@rtms.local` | Chủ ngựa (đã xác minh email, hồ sơ cá nhân đầy đủ) |
+
+Trên môi trường thật nên đặt `SEED_DEMO_DATA=false` để không có tài khoản mật khẩu chung.
+
 ## Database
 
 Script MySQL theo ERD nằm ở [`database/mysql`](database/mysql/README.md): `V1__create_tables.sql` (48 bảng),
