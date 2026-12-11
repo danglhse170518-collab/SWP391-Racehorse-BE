@@ -61,6 +61,26 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     }
 
     @Test
+    void planNotesShowTheCurrentWeightWithoutBlocking() {
+        horse.setWeightKg(new java.math.BigDecimal("447.5"));
+        horse.setAdmittedAt(today.minusDays(30));
+        horses.save(horse);
+
+        TrainingPlanResponse r = planService.create(request(TrainingPhase.BASE), auth(trainer));
+
+        assertThat(r.status()).isEqualTo(PlanStatus.ACTIVE);
+        assertThat(r.notes()).anyMatch(n -> n.contains("447.5 kg") && n.contains(TrainingAccess.date(today.minusDays(30))));
+    }
+
+    @Test
+    void planNotesHaveNoWeightLineWhenTheHorseHasNoWeight() {
+        TrainingPlanResponse r = planService.create(request(TrainingPhase.BASE), auth(trainer));
+
+        assertThat(r.status()).isEqualTo(PlanStatus.ACTIVE);
+        assertThat(r.notes()).noneMatch(n -> n.contains("Cân nặng"));
+    }
+
+    @Test
     void endDateBeforeStartDateIsRejected() {
         var bad = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(), today, today.minusDays(1), null);
         assertRejected(() -> planService.create(bad, auth(trainer)), HttpStatus.BAD_REQUEST, "Ngày kết thúc");

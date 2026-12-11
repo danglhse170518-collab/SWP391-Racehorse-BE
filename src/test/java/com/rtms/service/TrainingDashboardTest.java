@@ -157,4 +157,56 @@ class TrainingDashboardTest extends TrainingTestBase {
         assertThatThrownBy(() -> dashboardService.fitness(horse.getId(), auth(stranger)))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
     }
+
+    // ---- cân nặng (change training-weight-display) -------------------------------------------------
+
+    @Test
+    void fitnessShowsCurrentWeightHistoryAndChange() {
+        medicalRecords.save(com.rtms.entity.MedicalRecord.builder().horse(horse).vet(vet).examType(ExamType.INCIDENT)
+                .examDate(LocalDateTime.now().minusDays(20)).severity(Severity.MODERATE)
+                .weightKg(new BigDecimal("450.0")).build());
+        medicalRecords.save(com.rtms.entity.MedicalRecord.builder().horse(horse).vet(vet).examType(ExamType.INCIDENT)
+                .examDate(LocalDateTime.now().minusDays(5)).severity(Severity.MODERATE)
+                .weightKg(new BigDecimal("441.0")).build());
+
+        HorseFitnessResponse r = dashboardService.fitness(horse.getId(), auth(trainer));
+
+        assertThat(r.currentWeightKg()).isEqualByComparingTo("441.0");
+        assertThat(r.currentWeightSource()).isEqualTo("MEDICAL_EXAM");
+        assertThat(r.weightChangeKg()).isEqualByComparingTo("-9.0");
+        assertThat(r.weightChangePct()).isEqualByComparingTo("-2.0");
+        assertThat(r.weightHistory()).extracting(w -> w.weightKg().toPlainString()).containsExactly("441.0", "450.0");
+    }
+
+    @Test
+    void fitnessWithASingleWeightHasNoChange() {
+        horse.setWeightKg(new BigDecimal("440.0"));
+        horse.setAdmittedAt(today.minusMonths(1));
+        horses.save(horse);
+
+        HorseFitnessResponse r = dashboardService.fitness(horse.getId(), auth(vet));
+
+        assertThat(r.currentWeightKg()).isEqualByComparingTo("440.0");
+        assertThat(r.currentWeightSource()).isEqualTo("ADMISSION");
+        assertThat(r.weightChangeKg()).isNull();
+        assertThat(r.weightChangePct()).isNull();
+    }
+
+    @Test
+    void fitnessWithoutAnyWeightLeavesTheWeightFieldsEmpty() {
+        HorseFitnessResponse r = dashboardService.fitness(horse.getId(), auth(trainer));
+
+        assertThat(r.currentWeightKg()).isNull();
+        assertThat(r.weightHistory()).isEmpty();
+    }
+
+    @Test
+    void anotherOwnerCannotSeeTheWeight() {
+        horse.setWeightKg(new BigDecimal("440.0"));
+        horses.save(horse);
+        User stranger = user("owner3@flow2.test", RoleCode.HORSE_OWNER);
+
+        assertThatThrownBy(() -> dashboardService.fitness(horse.getId(), auth(stranger)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
+    }
 }

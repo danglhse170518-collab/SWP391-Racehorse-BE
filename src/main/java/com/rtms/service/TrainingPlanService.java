@@ -45,6 +45,7 @@ public class TrainingPlanService {
 
     private final HorseService horseService;
     private final TrainingLockService lockService;
+    private final HorseWeightService weightService;
     private final TrainingPlanTemplateRepository templates;
     private final TrainingPlanRepository plans;
     private final TrainingSessionRepository sessions;
@@ -86,6 +87,11 @@ public class TrainingPlanService {
         List<String> notes = new ArrayList<>();
         if (horse.getHealthStatus() == HealthStatus.MONITORING) {
             notes.add("Ngựa đang ở trạng thái Theo dõi: chỉ được xếp buổi tập Nhẹ.");
+        }
+        HorseWeightService.Reading weight = weightService.summary(horse).current();
+        if (weight != null) {
+            notes.add("Cân nặng hiện tại: " + weight.weightKg().stripTrailingZeros().toPlainString() + " kg"
+                    + (weight.date() == null ? "" : " (ngày " + TrainingAccess.date(weight.date()) + ")") + ".");
         }
         return TrainingPlanResponse.from(plan, notes, List.of());
     }
