@@ -44,6 +44,8 @@ class RaceFlowTest {
     @Autowired PreviousRaceRecordRepository previousRaces;
     @Autowired RaceService raceService;
     @Autowired RaceEntryService raceEntryService;
+    @Autowired EmergencyTrainingLockService emergencyLocks;
+    @Autowired RoutineExamService routineExams;
 
     User trainer, otherTrainer, owner, otherOwner, manager;
     Horse horse;
@@ -216,6 +218,40 @@ class RaceFlowTest {
         entryCosts(e.id()).forEach(c -> c.setInvoiceLineId(99L));
         raceEntryService.cancel(e.id(), "Đổi kế hoạch", auth(manager));
         assertThat(entryCosts(e.id())).hasSize(1);
+    }
+
+    @Test
+    void emergencyLockCancelsUnracedEntryAndRemovesOnlyUnbilledFees() {
+        var vet = user("vet@flow5.test", RoleCode.VETERINARIAN);
+        var entry = confirmed();
+        assertThat(entryCosts(entry.id())).hasSize(1);
+        emergencyLocks.place(horse.getId(), vet.getId(), "Kiểm tra sức khỏe");
+        assertThat(entries.findById(entry.id()).orElseThrow().getStatus()).isEqualTo(RaceEntryStatus.CANCELED);
+        assertThat(entryCosts(entry.id())).isEmpty();
+        assertThat(titlesOf(owner)).anyMatch(title -> title.startsWith("Huỷ đăng ký"));
+        assertThat(titlesOf(trainer)).anyMatch(title -> title.startsWith("Huỷ đăng ký"));
+    }
+
+    @Test
+    void quarantineCancelsUpcomingEntryButKeepsBilledFee() {
+        var vet = user("vet@flow5.test", RoleCode.VETERINARIAN);
+        var entry = confirmed();
+        entryCosts(entry.id()).forEach(cost -> cost.setInvoiceLineId(99L));
+        routineExams.record(horse.getId(), auth(vet), new RoutineExamRequest(
+                HealthStatus.QUARANTINE, BigDecimal.valueOf(480), null, null, null, null));
+        assertThat(entries.findById(entry.id()).orElseThrow().getStatus()).isEqualTo(RaceEntryStatus.CANCELED);
+        assertThat(entryCosts(entry.id())).hasSize(1);
+    }
+
+    @Test
+    void injuryDoesNotCancelPastRace() {
+        var vet = user("vet@flow5.test", RoleCode.VETERINARIAN);
+        var entry = confirmed();
+        raceIsOver();
+        routineExams.record(horse.getId(), auth(vet), new RoutineExamRequest(
+                HealthStatus.INJURED, BigDecimal.valueOf(480), null, null, null, null));
+        assertThat(entries.findById(entry.id()).orElseThrow().getStatus()).isEqualTo(RaceEntryStatus.CONFIRMED);
+        assertThat(entryCosts(entry.id())).hasSize(1);
     }
 
     @Test

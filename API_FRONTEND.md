@@ -1,5 +1,7 @@
 # Tài liệu API cho Frontend (RTMS Backend)
 
+**Luồng 3** · [Danh sách màn hình và thao tác FE cần bổ sung theo vai trò](FE_FLOW_03.md) · [API khám, điều trị và dự phòng](#flow-03)
+
 ## 1. Thông tin kết nối chung
 
 - **Base URL:** `http://localhost:8080`
@@ -426,8 +428,8 @@ Huỷ token hiện tại.
 ### Hồ sơ đầy đủ, lịch sử y tế và giấy tờ
 
 - `HorseResponse` trả thêm `trainingLocked`, `ownerName`, `stallCode`, `stableAreaName`, `sire` và `dam`. Mỗi mục bố/mẹ có ID, mã, tên, số đăng ký, giới tính, ngày sinh và cờ `external`. Các trường ID hiện có vẫn dùng được.
-- `GET /api/horses/{id}/medical-history?page=0&size=20` trả bệnh án theo ngựa, mới nhất trước. Thêm `weightsOnly=true` để lấy các lần có số cân. Quyền đọc gồm chủ sở hữu, quản lý và bác sĩ đối với ngựa đang hoạt động hoặc đã nộp hồ sơ.
-- `GET /api/horses/{id}/documents` áp dụng cùng quyền đọc với lịch sử y tế, trả giấy tờ hồ sơ ngựa và giấy tờ nhập chuồng mà người gọi được phép xem. Dùng cặp `source` và `id` làm khóa hiển thị. Với `source=ADMISSION`, gọi `fileUrl` kèm Bearer JWT và dùng `admissionId` để xác định phiếu gốc. API ghi giữ nguyên theo nguồn. Khi nộp phiếu nhập chuồng, giấy tờ đã tải ở một trong hai nguồn đều được chấp nhận.
+- `GET /api/horses/{id}/medical-history?page=0&size=20` trả bệnh án theo ngựa, mới nhất trước. Thêm `weightsOnly=true` để lấy các lần có số cân. Chủ ngựa xem ngựa của mình. Quản lý, HLV và bác sĩ xem theo phạm vi được phép. Bác sĩ có thể xem ngựa được giao khám nhập chuồng, ngựa đang phụ trách, đang theo dõi hoặc được mình tiếp nhận sự cố, điều trị tại trại.
+- `GET /api/horses/{id}/documents` trả giấy tờ theo quyền riêng của chủ ngựa, quản lý và bác sĩ được giao khám nhập chuồng. Quyền xem bệnh án của HLV hoặc bác sĩ điều trị không tự cấp quyền đọc giấy tờ. Dùng cặp `source` và `id` làm khóa hiển thị. Với `source=ADMISSION`, gọi `fileUrl` kèm Bearer JWT và dùng `admissionId` để xác định phiếu gốc. API ghi giữ nguyên theo nguồn. Khi nộp phiếu nhập chuồng, giấy tờ đã tải ở một trong hai nguồn đều được chấp nhận.
 - `CLUB_MANAGER` có thể tạo bản nháp với `ownerId` là tài khoản chủ ngựa đang hoạt động, và sửa hồ sơ nháp hoặc bị từ chối chưa nhập chuồng. `PUT` giữ nguyên chủ sở hữu và từ chối yêu cầu chuyển chủ.
 
 ### Kiểm tra sức khỏe ngựa đang ở trang trại
@@ -453,9 +455,9 @@ Chỉ bác sĩ thú y được gọi các API dưới đây. Kết quả khám �
 
 | Method | Endpoint | Nội dung |
 |---|---|---|
-| `GET` | `/api/treatment/queue` | Ngựa cần theo dõi. Query `page` và `size` |
+| `GET` | `/api/treatment/queue` | Ngựa cần theo dõi hoặc còn khóa tập, kể cả khi đã xác nhận hồi phục. Query `page` và `size` |
 | `GET` | `/api/horses/{id}/treatment-exams` | Lịch sử điều trị và tái khám, mới nhất trước. Query `page` và `size` |
-| `POST` | `/api/horses/{id}/treatment-exams` | Ghi chẩn đoán `diagnosis` và `recovered` (bắt buộc). Có thể gửi `prescription`, `treatmentPlan`, `weightKg`, `symptoms`, `injuryLocation`, `severity` và `followUpDate` (YYYY-MM-DD). Hai API lịch sử điều trị và bệnh án đều trả bốn trường mới. |
+| `POST` | `/api/horses/{id}/treatment-exams` | Bắt buộc có `diagnosis` và `recovered`. Có thể gửi triệu chứng, phác đồ, mức độ và vị trí chấn thương, ngày hẹn, cân nặng, `examFee` và `medicines`. Xem [cách gửi đơn thuốc và xác nhận hồi phục](#flow-03). |
 
 Gửi `recovered: true` sau khi tái khám và xác nhận hết bệnh. Hệ thống lưu bệnh án `FOLLOW_UP`, đổi trạng thái ngựa sang `ELIGIBLE` và đóng theo dõi trong cùng giao dịch. Khám định kỳ trả `409` nếu chọn `ELIGIBLE` khi ngựa còn cần xác nhận hết bệnh qua phiếu tái khám.
 
@@ -558,11 +560,58 @@ Các API này dành cho CLUB_MANAGER.
 
 Thao tác chuyển ô đóng bản ghi ở ô cũ, mở bản ghi ở ô mới và cập nhật trạng thái hai ô trong cùng giao dịch. Ngựa đang chờ nhập chuồng tiếp tục được xếp ô qua API duyệt nhập chuồng.
 
-## Chăm sóc dự phòng và khóa huấn luyện khẩn cấp (Flow 3)
+<a id="flow-03"></a>
+## Flow 03 · Khám, điều trị và dự phòng
 
-- Bác sĩ tạo lịch qua POST /api/preventive-care. Body ví dụ {"horseId":12,"type":"VACCINATION","schedule":{"dueDate":"2030-02-10","repeatEveryDays":90,"note":"Tiêm nhắc"}}. Các loại gồm VACCINATION, DEWORMING và FARRIER. Chu kỳ tính theo ngày và có thể bỏ trống cho lịch một lần.
-- Bác sĩ và quản lý xem GET /api/preventive-care với horseId và status tùy chọn. Bác sĩ sửa qua PUT /api/preventive-care/{id} bằng nội dung đối tượng schedule, hoàn tất qua POST /api/preventive-care/{id}/complete hoặc hủy qua POST /api/preventive-care/{id}/cancel.
-- Job chạy 07:30 giờ Việt Nam và nhắc trước tối đa 3 ngày. Nếu chưa nhắc, mục đã đến hạn vẫn được gửi. Thông báo đến bác sĩ phụ trách hoặc nhóm bác sĩ đang hoạt động khi chưa có người phụ trách phù hợp. Khi hoàn tất lịch có chu kỳ, kỳ tiếp theo tính từ ngày hoàn tất.
-- Bác sĩ đặt khóa bằng POST /api/horses/{horseId}/training-lock với {"reason":"Nghi chấn thương gân"}. Lệnh lưu bệnh án, ghi audit, giữ lịch buổi Vừa/Nặng với trạng thái `BLOCKED` và trả `blockedSessions`. Nếu có buổi đang tập, phản hồi có `inProgressSessionIds` và `warnings`.
-- Bác sĩ gỡ khóa bằng POST /api/horses/{horseId}/training-lock/lift với lý do. Buổi tạm chặn từ hôm nay trở đi của giáo án đang hoạt động trở lại `PLANNED`.
-- Head Trainer phụ trách hoặc Groom được giao dùng `POST /api/training-sessions/{id}/start` để chuyển buổi tập hôm nay sang `IN_PROGRESS`. API `/complete` vẫn nhận buổi `PLANNED` và `IN_PROGRESS`.
+Xem [hướng dẫn triển khai FE](FE_FLOW_03.md) để biết từng vai trò cần màn hình nào, khi nào bật nút xử lý, dữ liệu nào cần tải lại và các tình huống cần kiểm thử.
+
+### Từ sự cố đến bệnh án
+
+| Vai trò | API | Cách dùng |
+|---|---|---|
+| Groom | GET /api/incidents/reportable-horses | Ngựa đang ở ô chuồng được giao |
+| Groom | POST /api/incidents | multipart/form-data gồm horseId, incidentType, description và 1–5 ảnh photos. Sốt và dấu hiệu đau bụng được đánh dấu khẩn |
+| Bác sĩ | GET /api/incidents | Lọc theo status, horseId, urgent, page và size |
+| Bác sĩ | POST /api/incidents/{id}/acknowledge | Nhận xử lý sự cố OPEN, chuyển thành IN_PROGRESS |
+| Bác sĩ đã tiếp nhận | POST /api/incidents/{id}/exam | Tạo bệnh án INCIDENT, đóng sự cố và trả về exam cùng lock nếu đặt khóa mới |
+| Bác sĩ | GET /api/treatment/injury-locations | Danh mục vị trí hợp lệ |
+| Bác sĩ, HLV, quản lý | GET /api/treatment/health-map | Khu, ô, ngựa, trạng thái sức khỏe và khóa tập |
+| Bác sĩ lập phiếu | PATCH /api/medical-records/{id} | Trong 24 giờ, sửa các trường lâm sàng. Chỉ đổi mức độ của bệnh án mới nhất khi chưa hồi phục. Không điều chỉnh thuốc hay phí đã ghi |
+| Bác sĩ | POST /api/medical-records/{id}/notes | Thêm ghi chú bằng đối tượng có trường note, kể cả sau 24 giờ |
+
+Ví dụ khám sự cố có kê thuốc. Thay supplyId bằng mã thuốc có tồn thực tế.
+
+```json
+{
+  "symptoms": "Đi khập khiễng",
+  "diagnosis": "Chấn thương chân trước",
+  "injuryLocation": "Chân trước",
+  "severity": "SEVERE",
+  "treatmentPlan": "Theo dõi theo chỉ định của bác sĩ",
+  "followUpDate": "2030-02-10",
+  "examFee": 150000,
+  "medicines": [
+    {"supplyId": 12, "quantity": 2, "durationDays": 2, "dosage": "Liều ghi trên phiếu mẫu", "instructions": "Dữ liệu thử"}
+  ]
+}
+```
+
+- Khi khám sự cố cần symptoms và diagnosis. Nếu có chấn thương, gửi cả severity và injuryLocation. MILD chuyển sang MONITORING, MODERATE và SEVERE chuyển sang INJURED. Ngựa đang cách ly vẫn được giữ cách ly. SEVERE tự khóa tập. Bác sĩ có thể dùng placeLock và lockReason khi cần. Nếu không có chấn thương mới, gửi healthStatus là ELIGIBLE hoặc MONITORING. Chỉ tái khám mới được xác nhận hồi phục.
+- Lấy thuốc từ GET /api/supplies?category=MEDICINE và số lượng từ GET /api/supplies/stocks. Mỗi thuốc chỉ xuất hiện một lần. Trường prescription cũ chỉ lưu văn bản. Mảng medicines mới tạo giao dịch kho và chi phí MEDICAL theo giá danh mục. Nếu thiếu tồn, API trả 409 và hoàn tác cả lần khám. Chỉ thức ăn được phép âm kho.
+- POST /api/horses/{id}/treatment-exams dùng cùng các trường khám và bắt buộc recovered. GET /api/horses/{id}/medical-history gồm cả lần khám sự cố, lần tái khám, thuốc, ghi chú, phí khám và chỉ số khi nhập chuồng. GET /api/horses/{id}/treatment-exams chỉ trả các lần tái khám.
+- Khi ngựa bị khóa, chấn thương hoặc cách ly, hệ thống hủy lượt đăng ký còn hiệu lực của giải chưa diễn ra, gỡ phí đăng ký chưa lập hóa đơn và báo chủ ngựa cùng HLV đã đăng ký. Gỡ khóa không phục hồi lượt đua.
+
+### Khóa tập và gỡ khóa
+
+- Bác sĩ gửi POST /api/horses/{horseId}/training-lock với {"reason":"Nghi chấn thương"}. Hệ thống ghi nhận khóa, hủy buổi Vừa/Nặng từ hôm nay và giữ lịch Nhẹ. Kiểm tra sức khỏe vẫn áp dụng khi bắt đầu tập. Kết quả có canceledSessions, inProgressSessionIds và warnings. Trường blockedSessions luôn bằng 0 để tương thích.
+- Buổi IN_PROGRESS được cảnh báo. HLV phụ trách có thể dừng và hủy buổi khi đang khóa. Buổi đã hủy không tự xếp lại.
+- Tái khám với {"diagnosis":"Đã hồi phục","recovered":true}. Sau đó gửi POST /api/horses/{horseId}/training-lock/lift kèm reason. Phiếu mới nhất phải xác nhận hồi phục sau lần đặt khóa này. Nếu thiếu phiếu, API trả 409. HLV và chủ ngựa được thông báo sau khi gỡ.
+- GET /api/horses/{horseId}/training-lock trả lịch sử và recoveryRecordId cho bác sĩ, quản lý, HLV và chủ của ngựa.
+
+### Nhập chuồng và chăm sóc dự phòng
+
+- POST /api/admissions/{id}/exam nhận thêm heartRateBpm, respiratoryRate, temperatureC và ba ngày lastVaccinationDate, lastDewormingDate, lastFarrierDate. Gửi đủ bộ ba chỉ số hoặc bỏ cả bộ nếu dùng client cũ. Phí khám nhập chuồng chỉ được ghi khi nhận ngựa. Khám định kỳ, khám sự cố và tái khám nhận examFee tùy chọn.
+- Khi nhận ngựa, mỗi ngày chăm sóc đã biết tạo một lịch standardInterval. Tiêm phòng sau 6 tháng, tẩy giun sau 3 tháng và chăm sóc móng sau 6 tuần. Đọc từ care.vaccination_months, care.deworming_months và care.farrier_weeks trong system_settings.
+- Bác sĩ tạo lịch qua POST /api/preventive-care với {"horseId":12,"type":"VACCINATION","schedule":{"dueDate":"2030-02-10","repeatEveryDays":90,"note":"Tiêm nhắc"}}. Có ba loại VACCINATION, DEWORMING và FARRIER. Bỏ repeatEveryDays để tạo lịch thủ công một lần.
+- Bác sĩ và quản lý xem GET /api/preventive-care với horseId và status tùy chọn. Giao diện tô đỏ lịch có overdue bằng true. Bác sĩ sửa qua PUT /api/preventive-care/{id} với nội dung schedule, hoàn tất qua POST /api/preventive-care/{id}/complete hoặc hủy qua POST /api/preventive-care/{id}/cancel.
+- Hệ thống nhắc lúc 07:00 giờ Việt Nam trước hạn 7 ngày và 1 ngày. Lịch đến hạn chưa được nhắc lần cuối sẽ được nhắc bù một lần. Người nhận là bác sĩ phụ trách hoặc nhóm bác sĩ đang hoạt động nếu chưa có bác sĩ phù hợp. Chu kỳ kế tiếp tính từ ngày thực hiện.

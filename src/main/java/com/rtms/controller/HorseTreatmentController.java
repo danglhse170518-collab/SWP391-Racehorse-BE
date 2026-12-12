@@ -2,11 +2,12 @@ package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.TreatmentExamRequest;
-import com.rtms.dto.response.TreatmentExamResponse;
+import com.rtms.dto.response.HorseMedicalHistoryResponse;
 import com.rtms.response.PageResponse;
 import com.rtms.service.HorseTreatmentService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -20,6 +21,37 @@ import org.springframework.web.bind.annotation.*;
 public class HorseTreatmentController {
     private final HorseTreatmentService treatment;
 
+    @PostMapping("/api/incidents/{id}/exam")
+    @ResponseStatus(HttpStatus.CREATED)
+    public HorseTreatmentService.Examination examine(@PathVariable Long id, @AuthenticationPrincipal AuthUser me,
+                                                     @Valid @RequestBody TreatmentExamRequest request) {
+        return treatment.examineIncident(id, me, request);
+    }
+
+    @GetMapping("/api/treatment/injury-locations")
+    public List<String> locations() {
+        return HorseTreatmentService.INJURY_LOCATIONS;
+    }
+
+    @GetMapping("/api/treatment/health-map")
+    @PreAuthorize("hasAnyRole('VETERINARIAN','CLUB_MANAGER','HEAD_TRAINER')")
+    public List<HorseTreatmentService.StallHealth> healthMap() {
+        return treatment.healthMap();
+    }
+
+    @PatchMapping("/api/medical-records/{id}")
+    public HorseMedicalHistoryResponse edit(@PathVariable Long id, @AuthenticationPrincipal AuthUser me,
+                                            @Valid @RequestBody TreatmentExamRequest.Edit request) {
+        return treatment.edit(id, me, request);
+    }
+
+    @PostMapping("/api/medical-records/{id}/notes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public HorseMedicalHistoryResponse note(@PathVariable Long id, @AuthenticationPrincipal AuthUser me,
+                                            @Valid @RequestBody TreatmentExamRequest.Note request) {
+        return treatment.addNote(id, me, request.note());
+    }
+
     @GetMapping("/api/treatment/queue")
     public PageResponse<HorseTreatmentService.TreatmentHorse> queue(@RequestParam(defaultValue = "0") int page,
                                                                     @RequestParam(defaultValue = "20") int size) {
@@ -27,7 +59,7 @@ public class HorseTreatmentController {
     }
 
     @GetMapping("/api/horses/{id}/treatment-exams")
-    public PageResponse<TreatmentExamResponse> history(@PathVariable Long id,
+    public PageResponse<HorseMedicalHistoryResponse> history(@PathVariable Long id,
                                                        @RequestParam(defaultValue = "0") int page,
                                                        @RequestParam(defaultValue = "20") int size) {
         return treatment.history(id, page, size);
@@ -35,7 +67,7 @@ public class HorseTreatmentController {
 
     @PostMapping("/api/horses/{id}/treatment-exams")
     @ResponseStatus(HttpStatus.CREATED)
-    public TreatmentExamResponse record(@PathVariable Long id, @AuthenticationPrincipal AuthUser me,
+    public HorseMedicalHistoryResponse record(@PathVariable Long id, @AuthenticationPrincipal AuthUser me,
                                         @Valid @RequestBody TreatmentExamRequest request) {
         return treatment.record(id, me, request);
     }

@@ -19,5 +19,6 @@ public record RoutineExamRequest(
         BigDecimal weightKg,
         @Size(max = 1000, message = "Lý do hoặc ghi chú tối đa 1000 ký tự.") String note,
         LocalDate scheduledFor,
-        Integer stallId
+        Integer stallId,
+        @DecimalMin("0") @Digits(integer = 12, fraction = 0) BigDecimal examFee
 ) {}

@@ -1,0 +1,421 @@
+'use strict';
+
+// Shared controls use the authenticated api(), run() and DOM helpers from horse-workflow.html.
+const veterinary = (() => {
+  const severityNames = { MILD: 'Nhẹ', MODERATE: 'Vừa', SEVERE: 'Nặng' };
+  const careNames = { VACCINATION: 'Tiêm phòng', DEWORMING: 'Tẩy giun', FARRIER: 'Chăm sóc móng' };
+  const date = value => value?.split('-').reverse().join('/');
+  const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+  const time = value => new Date(value).toLocaleString('vi-VN');
+  const money = value => Number(value).toLocaleString('vi-VN') + ' đ';
+
+  function grid(parent, title) {
+    const group = element('fieldset');
+    group.className = 'grid';
+    group.append(element('legend', title));
+    parent.append(group);
+    return group;
+  }
+
+  function field(parent, title, type, attributes = {}, choices = {}) {
+    const label = element('label', title);
+    const control = element(['select', 'textarea'].includes(type) ? type : 'input');
+    if (type === 'select') {
+      for (const [value, text] of Object.entries(choices)) control.add(new Option(text, value));
+    } else if (type !== 'textarea') control.type = type;
+    if (type === 'checkbox') label.className = 'row';
+    Object.assign(control, attributes);
+    label.append(control);
+    parent.append(label);
+    return control;
+  }
+
+  function save(form, text, action) {
+    form.className = 'clinical';
+    form.append(element('button', text));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      run(action);
+    });
+  }
+
+  function feeField(parent) {
+    return field(parent, 'Phí khám (đ)', 'number', { min: 0, max: 999999999999, step: 1 });
+  }
+
+  function admissionFields(form) {
+    const vitals = grid(form, 'Chỉ số lúc nhập chuồng');
+    const heart = field(vitals, 'Nhịp tim (lần/phút)', 'number', { required: true, min: 20, max: 250 });
+    const breaths = field(vitals, 'Nhịp thở (lần/phút)', 'number', { required: true, min: 4, max: 150 });
+    const temp = field(vitals, 'Thân nhiệt (°C)', 'number', { required: true, min: 35, max: 42, step: 0.1 });
+    const fee = feeField(vitals);
+    const dates = grid(form, 'Ngày chăm sóc gần nhất · để trống nếu chưa biết');
+    const last = Object.values(careNames).map(name => field(dates, name, 'date', { max: today() }));
+    return () => ({
+      heartRateBpm: heart.valueAsNumber, respiratoryRate: breaths.valueAsNumber, temperatureC: temp.valueAsNumber,
+      examFee: fee.value ? fee.valueAsNumber : null, lastVaccinationDate: last[0].value || null,
+      lastDewormingDate: last[1].value || null, lastFarrierDate: last[2].value || null
+    });
+  }
+
+  async function reportForm(list) {
+    const horses = await api('/incidents/reportable-horses');
+    if (!horses.length) return list.append(element('p', 'Chưa có ngựa trong các ô chuồng bạn phụ trách.'));
+    const form = element('form');
+    const group = grid(form, 'Báo sự cố mới');
+    const horse = field(group, 'Ngựa', 'select', { required: true, name: 'horseId' });
+    horse.add(new Option('Chọn ô chuồng và ngựa', ''));
+    horses.forEach(h => horse.add(new Option(h.stallCode + ' · ' + h.name + ' · ' + h.code, h.id)));
+    const type = field(group, 'Loại sự cố', 'select', { required: true, name: 'incidentType' }, {
+      '': 'Chọn loại', OFF_FEED: 'Bỏ ăn', COLIC_SIGNS: 'Dấu hiệu đau bụng · Khẩn', FEVER: 'Sốt · Khẩn',
+      HOOF_SCRATCH: 'Trầy móng', LAMENESS: 'Què chân', OTHER: 'Khác'
+    });
+    const description = field(group, 'Mô tả', 'textarea', { maxLength: 1000, name: 'description' });
+    type.onchange = () => { description.required = type.value === 'OTHER'; };
+    const photos = field(group, '1–5 ảnh JPG hoặc PNG, tối đa 5 MB mỗi ảnh', 'file',
+      { name: 'photos', multiple: true, required: true, accept: 'image/jpeg,image/png' });
+    save(form, 'Gửi bác sĩ', async () => {
+      if (photos.files.length > 5 || [...photos.files].some(f => f.size > 5 * 1024 * 1024)) {
+        throw new Error('Chọn tối đa 5 ảnh, mỗi ảnh không quá 5 MB.');
+      }
+      await api('/incidents', 'POST', new FormData(form));
+      form.reset();
+      await incidents(0);
+      notice('Đã báo sự cố cho bác sĩ.');
+    });
+    list.append(form);
+  }
+
+  async function incidents(targetPage) {
+    const result = await api('/incidents?page=' + targetPage + '&size=10');
+    const list = byId('horses');
+    list.replaceChildren();
+    if (user.role === 'GROOM') await reportForm(list);
+    for (const item of result.items) {
+      const row = element('article');
+      const badge = element('span', (item.urgent ? 'Khẩn · ' : '') + item.statusLabel);
+      badge.className = item.urgent && item.status !== 'CLOSED' ? 'badge off' : 'badge';
+      row.append(badge, element('h3', item.horseName + ' · ' + item.typeLabel),
+        element('p', [item.stallCode, item.reportedByName, time(item.reportedAt)].filter(Boolean).join(' · ')));
+      if (item.description) row.append(element('p', item.description));
+      const images = element('div');
+      images.className = 'row';
+      for (const url of item.photos) {
+        const image = element('img');
+        Object.assign(image, { loading: 'lazy', alt: 'Ảnh sự cố của ' + item.horseName, src: url });
+        images.append(image);
+      }
+      row.append(images);
+      if (item.handledByName) row.append(element('p', [item.handledByName, item.handlingNote].filter(Boolean).join(' · ')));
+      if (user.role === 'VETERINARIAN') {
+        const horse = { id: item.horseId, name: item.horseName, code: item.horseCode };
+        if (item.status === 'OPEN') row.append(button('Tiếp nhận và khám', async () => {
+          await api('/incidents/' + item.id + '/acknowledge', 'POST');
+          await incidents(targetPage);
+          await openTreatment(horse, true, item);
+        }, ''));
+        else if (item.status === 'IN_PROGRESS' && item.handledById === user.id) {
+          row.append(button('Lập bệnh án', () => openTreatment(horse, true, item), ''));
+        } else if (item.status === 'CLOSED') row.append(button('Xem bệnh án', () => openTreatment(horse, false)));
+      }
+      list.append(row);
+    }
+    if (!result.items.length) list.append(element('p', 'Chưa có báo cáo sự cố.'));
+    renderPagination(result);
+  }
+
+  async function injuryFields(form, exam = {}) {
+    const locations = await api('/treatment/injury-locations');
+    const group = grid(form, 'Chấn thương');
+    const severity = field(group, 'Mức độ', 'select', { value: exam.severity || '' },
+      { '': 'Không ghi nhận mới', ...severityNames });
+    const location = field(group, 'Vị trí', 'select', { value: exam.injuryLocation || '' },
+      { '': 'Chọn vị trí', ...Object.fromEntries(locations.map(v => [v, v])) });
+    const follow = field(group, 'Hẹn tái khám', 'date', { value: exam.followUpDate || '', min: today() });
+    return { group, severity, location, follow };
+  }
+
+  function medicines(form) {
+    const lines = element('div');
+    form.append(lines);
+    let catalog;
+    const rows = new Set();
+    form.append(button('Thêm thuốc từ kho', async () => {
+      if (!catalog) {
+        const [items, stock] = await Promise.all([api('/supplies?category=MEDICINE'), api('/supplies/stocks')]);
+        catalog = items.map(item => ({ ...item, available: stock.find(s => s.supplyId === item.id)?.quantity || 0 }));
+      }
+      if (!catalog.length) throw new Error('Kho chưa có danh mục thuốc đang sử dụng.');
+      const line = grid(lines, 'Thuốc');
+      const item = field(line, 'Tên thuốc · tồn kho', 'select', { required: true });
+      item.add(new Option('Chọn thuốc', ''));
+      for (const m of catalog) {
+        const option = new Option(m.name + ' · ' + m.available + ' ' + m.unit + ' · ' + money(m.unitPrice), m.id);
+        option.disabled = m.available <= 0;
+        item.add(option);
+      }
+      const qty = field(line, 'Số lượng', 'number', { required: true, min: 0.01, step: 0.01 });
+      item.onchange = () => { qty.max = catalog.find(m => m.id === Number(item.value))?.available ?? ''; };
+      const dose = field(line, 'Liều dùng', 'text', { required: true, maxLength: 100 });
+      const days = field(line, 'Số ngày', 'number', { required: true, min: 1 });
+      const note = field(line, 'Hướng dẫn', 'text', { maxLength: 500 });
+      const read = () => ({ supplyId: Number(item.value), quantity: qty.valueAsNumber, dosage: dose.value.trim(),
+        durationDays: days.valueAsNumber, instructions: note.value.trim() || null });
+      rows.add(read);
+      line.append(button('Xóa dòng', () => { rows.delete(read); line.remove(); }));
+    }));
+    return () => [...rows].map(read => read());
+  }
+
+  async function clinicalForm(horse, incident, locked) {
+    const form = element('form');
+    form.append(element('h3', incident ? 'Khám sự cố #' + incident.id + ' · ' + incident.typeLabel : 'Tái khám'));
+    const symptoms = field(form, 'Triệu chứng', 'textarea', { required: !!incident, maxLength: 1000 });
+    const diagnosis = field(form, 'Chẩn đoán', 'textarea', { required: true, maxLength: 1000 });
+    const plan = field(form, 'Phác đồ và diễn biến', 'textarea', { maxLength: 1000 });
+    const values = grid(form, 'Kết quả khám');
+    const weight = field(values, 'Cân nặng (kg)', 'number', { min: 50, max: 1500, step: 0.1 });
+    const fee = feeField(values);
+    const health = incident ? field(values, 'Khi không có chấn thương', 'select', {},
+      { MONITORING: 'Theo dõi', ELIGIBLE: 'Đủ sức khỏe' }) : null;
+    const recovered = !incident && field(values, 'Xác nhận đã hồi phục', 'checkbox');
+    const { group, severity, location, follow } = await injuryFields(form);
+    const lock = !locked && field(group, 'Khóa huấn luyện', 'checkbox');
+    const reason = !locked && field(group, 'Lý do khóa', 'text', { maxLength: 500 });
+    const warning = element('p');
+    warning.className = 'danger';
+    group.append(warning);
+    function update() {
+      group.hidden = group.disabled = !!recovered?.checked;
+      location.required = !!severity.value;
+      if (health) health.disabled = !!severity.value || locked || !!lock?.checked;
+      if (lock) {
+        lock.disabled = severity.value === 'SEVERE';
+        if (lock.disabled) lock.checked = true;
+        reason.disabled = !lock.checked;
+      }
+      warning.textContent = locked ? 'Ngựa đang bị khóa huấn luyện.' : lock.checked
+        ? 'Khóa tập sẽ hủy buổi Vừa, Nặng đã lên lịch và lượt đua sắp tới. HLV cần xếp lại sau khi gỡ khóa.'
+        : severity.value === 'MODERATE' ? 'Chấn thương sẽ hủy lượt đăng ký đua sắp tới.' : '';
+    }
+    severity.onchange = () => { if (lock?.disabled) lock.checked = false; update(); };
+    if (recovered) recovered.onchange = update;
+    if (lock) lock.onchange = update;
+    update();
+    const prescription = medicines(form);
+    save(form, 'Lưu bệnh án', async () => {
+      const healed = !!recovered?.checked;
+      const body = {
+        symptoms: symptoms.value.trim() || null, diagnosis: diagnosis.value.trim(), treatmentPlan: plan.value.trim() || null,
+        weightKg: weight.value ? weight.valueAsNumber : null, examFee: fee.value ? fee.valueAsNumber : null,
+        recovered: incident ? null : healed, severity: healed ? null : severity.value || null,
+        injuryLocation: healed ? null : location.value || null, followUpDate: healed ? null : follow.value || null,
+        placeLock: !healed && !!lock?.checked, lockReason: !healed && lock?.checked ? reason.value.trim() : null,
+        healthStatus: health?.value || null, medicines: prescription()
+      };
+      const path = incident ? '/incidents/' + incident.id + '/exam' : '/horses/' + horse.id + '/treatment-exams';
+      const result = await api(path, 'POST', body);
+      form.remove();
+      const exam = result.exam || result;
+      await loadList(page);
+      await openTreatment(horse, !healed && (exam.healthStatus !== 'ELIGIBLE' || !!exam.followUpDate));
+      notice([healed && locked ? 'Đã xác nhận hồi phục. Bác sĩ có thể gỡ khóa.' : 'Đã lưu bệnh án.',
+        ...(result.lock?.warnings || [])].join(' '));
+    });
+    return form;
+  }
+
+  async function openTreatment(horse, canRecord, incident = null) {
+    const detail = byId('detail');
+    const base = '/horses/' + horse.id;
+    const history = element('section');
+    const locks = await api(base + '/training-lock');
+    const locked = locks.some(l => !l.liftedAt) || !!horse.trainingLocked;
+    let latest;
+    try {
+      latest = await showMedicalHistory(history, horse.id, false);
+    } catch (error) {
+      if (error.status !== 403) throw error;
+      history.append(element('p', 'Hồ sơ y tế chỉ dành cho bác sĩ phụ trách hoặc đang điều trị.'));
+    }
+    detail.replaceChildren(element('h3', horse.name + ' · ' + horse.code));
+    detail.hidden = false;
+    const cleared = locked && latest?.recovered && locks.every(l => l.liftedAt ||
+      (latest.id > l.medicalRecordId && latest.examDate >= l.placedAt));
+    const controls = element('div');
+    controls.className = 'row';
+    controls.append(element('strong', locked ? 'Đang khóa huấn luyện' : 'Không có khóa huấn luyện'));
+    if (!locked || cleared) {
+      controls.append(button(locked ? 'Gỡ khóa sau tái khám' : 'Khóa tập khẩn cấp', () => {
+        const form = element('form');
+        const reason = field(form, locked ? 'Lý do gỡ khóa' : 'Lý do khóa', 'text', { required: true, maxLength: 500 });
+        if (!locked) form.append(element('p', 'Các buổi Vừa, Nặng và lượt đua sắp tới sẽ bị hủy. Gỡ khóa không khôi phục lịch cũ.'));
+        save(form, locked ? 'Xác nhận gỡ khóa' : 'Xác nhận khóa tập', async () => {
+          const result = await api(base + '/training-lock' + (locked ? '/lift' : ''), 'POST', { reason: reason.value.trim() });
+          form.remove();
+          await loadList(page);
+          await openTreatment({ ...horse, trainingLocked: result.trainingLocked }, result.trainingLocked, incident);
+          notice([locked ? 'Đã gỡ khóa và thông báo cho huấn luyện viên, chủ ngựa.' :
+            'Đã khóa tập. Số buổi bị hủy là ' + result.canceledSessions + '.', ...result.warnings].join(' '));
+        });
+        form.append(button('Quay lại', () => { form.remove(); controls.hidden = false; }));
+        controls.hidden = true;
+        controls.after(form);
+        reason.focus();
+      }));
+    } else controls.append(element('p', 'Cần tái khám xác nhận hồi phục trước khi gỡ khóa.'));
+    detail.append(controls);
+    if (incident || (canRecord && !cleared)) detail.append(await clinicalForm(horse, incident, locked));
+    if (locks.length) {
+      const box = element('details');
+      box.append(element('summary', 'Lịch sử khóa huấn luyện (' + locks.length + ')'));
+      for (const l of locks) {
+        box.append(element('p', 'Khóa · ' + time(l.placedAt) + ' · ' + l.placedBy + ' · ' + l.reason));
+        if (l.liftedAt) box.append(element('p', 'Gỡ · ' + time(l.liftedAt) + ' · ' + l.liftedBy + ' · ' +
+          (l.liftReason || '') + (l.recoveryRecordId ? ' · Phiếu #' + l.recoveryRecordId : '')));
+      }
+      detail.append(box);
+    }
+    detail.append(history);
+    detail.scrollIntoView({ block: 'start' });
+  }
+
+  function recordDetails(row, exam, refresh) {
+    const injury = [exam.symptoms, exam.injuryLocation, severityNames[exam.severity]].filter(Boolean);
+    if (injury.length) row.append(element('p', injury.join(' · ')));
+    if (exam.incidentId) row.append(element('p', 'Sự cố #' + exam.incidentId));
+    if (exam.recovered) row.append(element('strong', 'Đã xác nhận hồi phục'));
+    if (exam.followUpDate) row.append(element('p', 'Hẹn tái khám ngày ' + date(exam.followUpDate)));
+    const health = exam.admissionHealth;
+    if (health?.heartRateBpm) row.append(element('p', 'Nhịp tim ' + health.heartRateBpm + ' lần/phút · Nhịp thở ' +
+      health.respiratoryRate + ' lần/phút · ' + health.temperatureC + ' °C'));
+    if (exam.examFee != null) row.append(element('p', 'Phí khám ' + money(exam.examFee)));
+    for (const m of exam.medicines) row.append(element('p', [m.name, m.quantity + ' ' + m.unit, m.dosage,
+      m.durationDays + ' ngày', m.instructions].filter(Boolean).join(' · ')));
+    for (const n of exam.notes) row.append(element('p', time(n.createdAt) + ' · ' + n.vetName + ' · ' + n.note));
+    if (user.role !== 'VETERINARIAN') return;
+    const path = '/medical-records/' + exam.id;
+    const buttons = element('div');
+    buttons.className = 'row';
+    const panel = element('div');
+    buttons.append(button('Thêm ghi chú', () => {
+      const form = element('form');
+      const note = field(form, 'Nội dung theo dõi', 'textarea', { required: true, maxLength: 1000 });
+      save(form, 'Lưu ghi chú', async () => {
+        await api(path + '/notes', 'POST', { note: note.value.trim() });
+        await refresh();
+      });
+      panel.replaceChildren(form);
+    }));
+    if (user.id === exam.vetId && Date.now() - new Date(exam.examDate) < 86400000) {
+      buttons.append(button('Sửa bệnh án', async () => {
+        const form = element('form');
+        const symptoms = field(form, 'Triệu chứng', 'textarea', { value: exam.symptoms || '', maxLength: 1000 });
+        const diagnosis = field(form, 'Chẩn đoán', 'textarea', { value: exam.diagnosis || '', required: true, maxLength: 1000 });
+        const plan = field(form, 'Phác đồ', 'textarea', { value: exam.treatmentPlan || '', maxLength: 1000 });
+        const injury = !exam.recovered && exam.examType !== 'ADMISSION' ? await injuryFields(form, exam) : null;
+        if (injury) form.append(element('p', 'Mức Vừa và Nặng sẽ hủy lượt đua sắp tới. Mức Nặng còn tự khóa tập và hủy buổi Vừa, Nặng.'));
+        save(form, 'Cập nhật', async () => {
+          const data = { symptoms: symptoms.value.trim(), diagnosis: diagnosis.value.trim(), treatmentPlan: plan.value.trim() };
+          if (injury) Object.assign(data, { injuryLocation: injury.location.value || null, severity: injury.severity.value || null,
+            followUpDate: injury.follow.value || null });
+          await api(path, 'PATCH', data);
+          await refresh();
+          notice('Đã cập nhật bệnh án.');
+        });
+        panel.replaceChildren(form);
+      }));
+    }
+    row.append(buttons, panel);
+  }
+
+  async function healthMap() {
+    const data = await api('/treatment/health-map');
+    const list = byId('horses');
+    list.replaceChildren();
+    renderPagination({ page: 0, totalPages: 1 });
+    if (!data.length) list.append(element('p', 'Chưa có ngựa đang ở chuồng.'));
+    let area, cards;
+    for (const h of data) {
+      if (area !== h.area) {
+        area = h.area;
+        cards = element('div');
+        cards.className = 'grid';
+        list.append(element('h3', area), cards);
+      }
+      const card = element('article');
+      card.className = 'health-card';
+      card.dataset.status = h.healthStatus;
+      card.append(element('strong', h.stall + ' · ' + h.name),
+        element('p', (healthLabels[h.healthStatus] || 'Chưa khám') + (h.trainingLocked ? ' · Khóa tập' : '')),
+        button('Hồ sơ y tế', () => openTreatment({ ...h, id: h.horseId }, h.trainingLocked || h.healthStatus !== 'ELIGIBLE')));
+      cards.append(card);
+    }
+  }
+
+  async function calendar(status = 'SCHEDULED') {
+    const items = await api('/preventive-care?status=' + status);
+    const list = byId('horses');
+    const actions = element('div');
+    actions.className = 'row';
+    for (const [code, label] of Object.entries({ SCHEDULED: 'Sắp tới và quá hạn', COMPLETED: 'Đã hoàn tất', CANCELED: 'Đã hủy' })) {
+      actions.append(button(label, () => calendar(code), status === code ? '' : 'secondary'));
+    }
+    actions.append(button('Thêm lịch', () => scheduleForm()));
+    list.replaceChildren(actions);
+    byId('detail').hidden = true;
+    renderPagination({ page: 0, totalPages: 1 });
+    if (!items.length) list.append(element('p', 'Không có lịch trong nhóm này.'));
+    for (const item of items) {
+      const row = element('article');
+      const due = element('p', (item.overdue ? 'Quá hạn · ' : 'Ngày hẹn · ') + date(item.dueDate));
+      if (item.overdue) due.className = 'overdue';
+      row.append(element('h3', item.horseName + ' · ' + careNames[item.type]), due);
+      if (item.note) row.append(element('p', item.note));
+      if (item.completedAt) row.append(element('p', 'Đã thực hiện · ' + time(item.completedAt)));
+      if (status === 'SCHEDULED') {
+        const buttons = element('div');
+        buttons.className = 'row';
+        buttons.append(button('Đã thực hiện', async () => {
+          const result = await api('/preventive-care/' + item.id + '/complete', 'POST');
+          await calendar();
+          notice(result.nextScheduleId ? 'Đã ghi nhận và tạo lịch kế tiếp.' : 'Đã ghi nhận hoàn tất.');
+        }, ''), button('Sửa lịch', () => scheduleForm(item)), button('Hủy lịch', async () => {
+          if (!confirm('Hủy lịch ' + careNames[item.type] + ' của ' + item.horseName + '?')) return;
+          await api('/preventive-care/' + item.id + '/cancel', 'POST');
+          await calendar();
+        }));
+        row.append(buttons);
+      }
+      list.append(row);
+    }
+  }
+
+  async function scheduleForm(item) {
+    const form = element('form');
+    let horse, type;
+    if (!item) {
+      const horses = await api('/treatment/health-map');
+      horse = field(form, 'Ngựa', 'select', { required: true });
+      horse.add(new Option('Chọn ngựa', ''));
+      horses.forEach(h => horse.add(new Option(h.stall + ' · ' + h.name, h.horseId)));
+      type = field(form, 'Chăm sóc', 'select', {}, careNames);
+    } else form.append(element('h3', item.horseName + ' · ' + careNames[item.type]));
+    const due = field(form, 'Ngày hẹn', 'date', { required: true, min: today(), value: item?.dueDate || '' });
+    const repeat = field(form, item?.standardInterval ? 'Lặp sau (ngày) · để trống để giữ chu kỳ mặc định'
+      : 'Lặp sau (ngày) · để trống nếu chỉ thực hiện một lần', 'number', { min: 1, max: 3650, value: item?.repeatEveryDays || '' });
+    const note = field(form, 'Ghi chú', 'textarea', { maxLength: 500, value: item?.note || '' });
+    save(form, 'Lưu lịch', async () => {
+      const schedule = { dueDate: due.value, repeatEveryDays: repeat.value ? repeat.valueAsNumber : null, note: note.value.trim() };
+      if (item) await api('/preventive-care/' + item.id, 'PUT', schedule);
+      else await api('/preventive-care', 'POST', { horseId: Number(horse.value), type: type.value, schedule });
+      await calendar();
+    });
+    const detail = byId('detail');
+    detail.replaceChildren(form);
+    detail.hidden = false;
+    detail.scrollIntoView({ block: 'start' });
+  }
+
+  return { admissionFields, feeField, incidents, calendar, healthMap, openTreatment, recordDetails };
+})();

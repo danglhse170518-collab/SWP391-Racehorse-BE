@@ -7,3 +7,4 @@ application-local.yml
 application-local.yml.example
 uploads/
 *.html
+!src/main/resources/static/horse-workflow.html

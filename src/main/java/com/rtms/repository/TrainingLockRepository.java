@@ -10,6 +10,8 @@ import java.util.Optional;
 
 public interface TrainingLockRepository extends JpaRepository<TrainingLock, Long> {
 
+    List<TrainingLock> findByHorse_IdOrderByPlacedAtDescIdDesc(Long horseId);
+
     boolean existsByHorse_IdAndLiftedAtIsNull(Long horseId);
 
     List<TrainingLock> findByHorse_IdAndLiftedAtIsNull(Long horseId);

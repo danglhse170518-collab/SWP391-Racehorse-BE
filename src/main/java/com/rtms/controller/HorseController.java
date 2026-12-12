@@ -60,7 +60,7 @@ public class HorseController {
     }
 
     @GetMapping("/{id}/medical-history")
-    @PreAuthorize("hasAnyRole('CLUB_MANAGER','HORSE_OWNER','VETERINARIAN')")
+    @PreAuthorize("hasAnyRole('CLUB_MANAGER','HORSE_OWNER','VETERINARIAN','HEAD_TRAINER')")
     public PageResponse<HorseMedicalHistoryResponse> medicalHistory(
             @PathVariable Long id, @AuthenticationPrincipal AuthUser user,
             @RequestParam(defaultValue = "false") boolean weightsOnly,

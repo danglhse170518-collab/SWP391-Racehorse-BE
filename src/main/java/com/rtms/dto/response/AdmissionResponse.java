@@ -92,7 +92,8 @@ public record AdmissionResponse(
 
     public record ExamInfo(Long id, String vetName, LocalDateTime examDate, String symptoms, String diagnosis,
                            HealthStatus healthStatus, Boolean fitForTraining, BigDecimal examFee,
-                           Boolean approvedForAdmission) {}
+                           Boolean approvedForAdmission, BigDecimal weightKg,
+                           HorseMedicalHistoryResponse.AdmissionHealth admissionHealth) {}
 
     public record DocumentInfo(Long id, DocumentType docType, String originalName, String contentType,
                                LocalDateTime uploadedAt) {}
@@ -134,7 +135,7 @@ public record AdmissionResponse(
                 a.getReservedStall() == null ? null : new ReservedStallInfo(a.getReservedStall().getId(), a.getReservedStall().getCode()),
                 m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),
                         m.getDiagnosis(), m.getHealthStatusAfter(), m.getFitForTraining(), m.getExamFee(),
-                        m.getApprovedForAdmission()),
+                        m.getApprovedForAdmission(), m.getWeightKg(), HorseMedicalHistoryResponse.AdmissionHealth.from(m)),
                 examStage, a.getDecidedAt(), a.getDecisionReason(),
                 detail ? a.getDocuments().stream().map(AdmissionResponse::document).toList() : null,
                 a.getCreatedAt(), a.getUpdatedAt(),

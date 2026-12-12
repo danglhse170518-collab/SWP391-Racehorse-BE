@@ -1,0 +1,49 @@
+package com.rtms.service;
+
+import com.rtms.dto.request.TreatmentExamRequest.Medicine;
+import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.Prescription;
+import com.rtms.entity.enums.CostCategory;
+import com.rtms.entity.enums.SupplyCategory;
+import com.rtms.entity.enums.SupplyTxType;
+import com.rtms.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.RoundingMode;
+import java.util.Comparator;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class PrescriptionService {
+    private final SupplyService supplies;
+    private final StallService stalls;
+    private final CostEntryService costs;
+    private final EntityManager entityManager;
+
+    /** Cấp thuốc ngay trong giao dịch lưu bệnh án. Khóa các dòng tồn theo cùng thứ tự cho mọi đơn. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void dispense(MedicalRecord exam, List<Medicine> medicines) {
+        if (medicines == null || medicines.isEmpty()) return;
+        if (medicines.stream().map(Medicine::supplyId).distinct().count() != medicines.size()) {
+            throw ApiException.badRequest("Mỗi thuốc chỉ được kê một dòng trong đơn.");
+        }
+        var store = stalls.getMedicineStore();
+        for (Medicine item : medicines.stream().sorted(Comparator.comparing(Medicine::supplyId)).toList()) {
+            var supply = supplies.getActiveSupply(item.supplyId(), SupplyCategory.MEDICINE);
+            var line = Prescription.builder().record(exam).supply(supply).quantity(item.quantity())
+                    .dosage(item.dosage().strip()).durationDays(item.durationDays()).instructions(item.instructions()).build();
+            entityManager.persist(line);
+            exam.getMedicines().add(line);
+            supplies.move(supply, store, item.quantity().negate(), SupplyTxType.PRESCRIPTION, exam.getHorse(),
+                    exam.getVet(), supply.getUnitPrice(), "PRESCRIPTION", line.getId(), "Kê đơn theo bệnh án " + exam.getId());
+            var amount = item.quantity().multiply(supply.getUnitPrice()).setScale(0, RoundingMode.HALF_UP);
+            costs.record(exam.getHorse(), CostCategory.MEDICAL, amount, "PRESCRIPTION", line.getId(),
+                    "Thuốc " + supply.getName(), exam.getExamDate().toLocalDate());
+        }
+    }
+}

@@ -97,6 +97,20 @@ class HorseControllerTest {
     }
 
     @Test
+    void clinicalDemoLoadsWithoutExposingClinicalApis() throws Exception {
+        mvc.perform(get("/horse-workflow.html")).andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("/veterinary-care.js")));
+        mvc.perform(get("/veterinary-care.js")).andExpect(status().isOk());
+        mvc.perform(get("/api/treatment/health-map")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/treatment/health-map").with(as(RoleCode.HORSE_OWNER, ownerId())))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/treatment/health-map").with(as(RoleCode.HEAD_TRAINER, 1L)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/incidents/reportable-horses").with(as(RoleCode.GROOM, 999999L)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
     void horseApiRequiresAuthentication() throws Exception {
         mvc.perform(get("/api/horses")).andExpect(status().isUnauthorized());
     }
@@ -124,6 +138,41 @@ class HorseControllerTest {
         mvc.perform(put(path).with(manager).contentType("application/json")
                         .content("{\"name\":\"In review\",\"sex\":\"MALE\"}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void injuryEditLocksOnlyOnSevereAndLateNotesPreserveHistory() throws Exception {
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        var actor = as(RoleCode.VETERINARIAN, vet.getId());
+        var horse = horses.saveAndFlush(Horse.builder().name("Theo dõi").sex(HorseSex.MALE)
+                .owner(users.getReferenceById(ownerId())).lifeStatus(LifeStatus.ACTIVE).vet(vet)
+                .treatmentFollowUp(true).build());
+        String base = "/api/horses/" + horse.getId();
+        var saved = mvc.perform(post(base + "/treatment-exams").with(actor).contentType("application/json")
+                        .content("""
+                            {"diagnosis":"Đau chân","severity":"MILD","injuryLocation":"Chân trước","recovered":false}
+                            """))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.healthStatus").value("MONITORING")).andReturn();
+        var recordId = new ObjectMapper().readTree(saved.getResponse().getContentAsString()).get("id").asLong();
+        String path = "/api/medical-records/" + recordId;
+        mvc.perform(get(base + "/training-lock").with(actor)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(patch(path).with(as(RoleCode.VETERINARIAN, 9999L)).contentType("application/json")
+                .content("{\"severity\":\"SEVERE\"}")).andExpect(status().isForbidden());
+        mvc.perform(patch(path).with(actor).contentType("application/json").content("{\"severity\":\"SEVERE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.healthStatus").value("INJURED"));
+        mvc.perform(get(base + "/training-lock").with(actor)).andExpect(jsonPath("$[0].medicalRecordId").value(recordId));
+        var record = medicalRecords.findById(recordId).orElseThrow();
+        record.setExamDate(LocalDateTime.now().minusHours(24));
+        medicalRecords.flush();
+        mvc.perform(patch(path).with(actor).contentType("application/json").content("{\"diagnosis\":\"Thay đổi\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post(path + "/notes").with(as(RoleCode.HORSE_OWNER, ownerId())).contentType("application/json")
+                .content("{\"note\":\"Ghi chú\"}")).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/notes").with(actor).contentType("application/json").content("{\"note\":\"Ghi chú\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.notes[0].id").isNumber());
+        mvc.perform(get(base + "/medical-history").with(as(RoleCode.HORSE_OWNER, ownerId())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].diagnosis").value("Đau chân"))
+                .andExpect(jsonPath("$.items[0].notes[0].note").value("Ghi chú"));
     }
 
     @Test
@@ -469,13 +518,17 @@ class HorseControllerTest {
                         .content(json.writeValueAsString(payload)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("SCHEDULED")).andReturn();
         long id = json.readTree(created.getResponse().getContentAsString()).path("id").asLong();
-        preventiveCare.sendReminders(due.minusDays(4));
+        preventiveCare.sendReminders(due.minusDays(8));
         String link = "/vet/preventive-care/" + id;
         org.assertj.core.api.Assertions.assertThat(notifications.existsByUser_IdAndLink(vet.getId(), link)).isFalse();
-        preventiveCare.sendReminders(due.minusDays(3));
-        preventiveCare.sendReminders(due.minusDays(3));
+        preventiveCare.sendReminders(due.minusDays(7));
+        preventiveCare.sendReminders(due.minusDays(7));
         org.assertj.core.api.Assertions.assertThat(notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(
                 vet.getId(), link, org.springframework.data.domain.PageRequest.of(0, 10)).getTotalElements()).isEqualTo(1);
+        preventiveCare.sendReminders(due.minusDays(1));
+        preventiveCare.sendReminders(due.minusDays(1));
+        org.assertj.core.api.Assertions.assertThat(notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(
+                vet.getId(), link, org.springframework.data.domain.PageRequest.of(0, 10)).getTotalElements()).isEqualTo(2);
         String complete = "/api/preventive-care/" + id + "/complete";
         mvc.perform(post(complete).with(actor))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"))

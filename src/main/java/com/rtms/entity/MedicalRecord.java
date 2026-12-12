@@ -9,6 +9,9 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * Bệnh án / lần khám (medical_records).
@@ -85,6 +88,34 @@ public class MedicalRecord {
 
     @Column(name = "follow_up_date")
     private LocalDate followUpDate;
+
+    private Boolean recovered;
+
+    @Column(name = "last_vaccination_date")
+    private LocalDate lastVaccinationDate;
+
+    @Column(name = "last_deworming_date")
+    private LocalDate lastDewormingDate;
+
+    @Column(name = "last_farrier_date")
+    private LocalDate lastFarrierDate;
+
+    @OneToMany(mappedBy = "record", cascade = CascadeType.PERSIST)
+    @OrderBy("id")
+    @BatchSize(size = 50)
+    @Builder.Default
+    private List<Prescription> medicines = new ArrayList<>();
+
+    @OneToMany(mappedBy = "record", cascade = CascadeType.PERSIST)
+    @OrderBy("id")
+    @BatchSize(size = 50)
+    @Builder.Default
+    private List<MedicalFollowup> notes = new ArrayList<>();
+
+    @OneToMany(mappedBy = "record", cascade = CascadeType.PERSIST)
+    @BatchSize(size = 50)
+    @Builder.Default
+    private List<VitalSign> vitals = new ArrayList<>();
 
     @Column(name = "routine_scheduled_for")
     private LocalDate routineScheduledFor;

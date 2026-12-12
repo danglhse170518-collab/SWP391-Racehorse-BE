@@ -134,7 +134,7 @@ không xếp buổi Vừa/Nặng; sau khi gỡ khoá giáo án kế tiếp phả
 ngựa dưới 2 tuổi không tập Nặng. Ngưỡng cảnh báo mặc định nhịp tim 220 và thân nhiệt 38,5 độ C.
 
 Job tự động (múi giờ Asia/Ho_Chi_Minh, `TrainingJobs`): 23:59 đánh dấu Bỏ lỡ các buổi quá hạn (bù ngày cũ khi khởi động);
-07:00 kiểm tra độ phủ giáo án (ngựa chưa có giáo án 3 ngày, giáo án sắp hết 3 ngày, 2 buổi Bỏ lỡ liên tiếp) và tạm chặn buổi
+07:00 kiểm tra độ phủ giáo án (ngựa chưa có giáo án 3 ngày, giáo án sắp hết 3 ngày, 2 buổi Bỏ lỡ liên tiếp) và hủy buổi
 Vừa/Nặng tương lai của ngựa bị khoá. Điểm trung bình 3 buổi gần nhất thấp hoặc từ 2 cảnh báo trong 7 ngày chỉ tạo thông báo
 đề xuất hạ giai đoạn cho Head Trainer, không tự sửa giáo án.
 
@@ -142,7 +142,18 @@ Các ngưỡng đọc từ `system_settings` (có mặc định nếu thiếu): 
 `plan.missing_alert_days`, `plan.renew_reminder_days`, `session.missed_alert_count`, `load.max_weekly_increase_pct`,
 `training.min_age_heavy_years`, `plan.low_rating_avg` (mới, mặc định 2,5; thêm bằng `V6__training_flow02.sql`).
 Giáo án mẫu được nạp tự động khi khởi động (`TrainingTemplateSeeder`).
-Khi đặt khoá huấn luyện, Flow 03 giữ lịch buổi Vừa/Nặng và chuyển sang Tạm chặn. Khi gỡ khoá, các buổi của giáo án đang hoạt động từ hôm nay trở đi trở về Đã lên lịch.
+
+## Flow 03 – Khám và chăm sóc thú y
+
+Đội frontend xem [danh sách màn hình, quyền thao tác và tiêu chí kiểm thử Luồng 3](FE_FLOW_03.md).
+
+Mở `/horse-workflow.html` trên máy chủ backend để thử với tài khoản theo vai trò. Xem [API dành cho giao diện](API_FRONTEND.md#flow-03) và [hướng dẫn nâng cấp MySQL](database/mysql/README.md#flow-03). Để thử kê đơn, chuẩn bị thuốc đang dùng và nhập tồn vào kho thuốc trước.
+
+1. Người chăm ngựa chọn ô chuồng của mình, gửi sự cố kèm 1–5 ảnh. Bác sĩ mở **Sự cố cần xử lý**, tiếp nhận và lập bệnh án. Đơn thuốc, phí khám, thay đổi tồn kho và trạng thái sự cố được lưu trong một giao dịch.
+2. Chấn thương nhẹ đưa ngựa vào theo dõi. Mức vừa và nặng chuyển sang chấn thương. Mức nặng tự khóa tập. Bác sĩ cũng có thể đặt khóa khẩn cấp từ hồ sơ y tế.
+3. Khóa tập hủy buổi Vừa/Nặng đã lên lịch từ hôm nay, giữ lịch Nhẹ và cảnh báo buổi đang diễn ra. Chấn thương, cách ly hoặc khóa tập hủy các lượt đua còn hiệu lực chưa diễn ra. Hệ thống giữ khoản phí đã vào hóa đơn.
+4. Trong **Theo dõi điều trị**, bác sĩ tái khám và xác nhận hồi phục rồi gỡ khóa. HLV xếp lại các buổi đã hủy. Giáo án tiếp theo phải bắt đầu bằng Hồi phục.
+5. Khi nhận ngựa, hệ thống tạo lịch từ các ngày chăm sóc gần nhất đã biết. Bác sĩ theo dõi lịch quá hạn và ghi nhận hoàn tất trong **Chăm sóc dự phòng**. **Sức khỏe theo khu chuồng** hiển thị trạng thái từng ngựa và khóa tập.
 
 ## Flow 04 – Sự cố chuồng trại (BR-24)
 

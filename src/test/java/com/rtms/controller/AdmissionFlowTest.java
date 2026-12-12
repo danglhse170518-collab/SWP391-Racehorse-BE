@@ -276,9 +276,14 @@ class AdmissionFlowTest {
         call(post("/api/admissions/" + id + "/wait"), manager, Map.of("queueReason", "NO_STAFF"))
                 .andExpect(status().isConflict());
         call(post("/api/admissions/" + id + "/exam"), vet, Map.of("diagnosis", "Khoẻ mạnh",
-                "healthStatus", "ELIGIBLE", "fitForTraining", true, "weightKg", 480.5, "examFee", 500000))
+                "healthStatus", "ELIGIBLE", "fitForTraining", true, "weightKg", 480.5, "examFee", 500000,
+                "heartRateBpm", 40, "respiratoryRate", 15, "temperatureC", 37.5,
+                "lastVaccinationDate", "2024-08-31", "lastFarrierDate", "2024-11-01"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exam.admissionHealth.heartRateBpm").value(40))
                 .andExpect(jsonPath("$.exam.healthStatus").value("ELIGIBLE"));
+        String calendar = "/api/preventive-care?horseId=" + horseId;
+        call(get(calendar), vet, null).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         call(get(examQueue).param("stage", "WAITING_EXAM"), vet, null).andExpect(status().isOk())
                 .andExpect(jsonPath(queueItem).isEmpty());
         call(get(examQueue).param("stage", "WAITING_CONCLUSION"), vet, null).andExpect(status().isOk())
@@ -310,6 +315,17 @@ class AdmissionFlowTest {
                 .andExpect(jsonPath("$.horse.lifeStatus").value("ACTIVE"))
                 .andExpect(jsonPath("$.horse.stallCode").value(stallCode))
                 .andExpect(jsonPath("$.horse.admittedAt").value(LocalDate.now().toString()));
+        var schedules = body(call(get(calendar), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].type").value("FARRIER"))
+                .andExpect(jsonPath("$[0].dueDate").value("2024-12-13"))
+                .andExpect(jsonPath("$[1].dueDate").value("2025-02-28"))
+                .andExpect(jsonPath("$[1].overdue").value(true)));
+        call(post("/api/preventive-care/" + schedules.get(1).get("id").asLong() + "/complete"), vet, null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nextScheduleId").isNumber());
+        call(get(calendar), vet, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$[2].dueDate").value(LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                        .plusMonths(6).toString()));
         call(get("/api/horses/" + horseId), owner, null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.trainingLocked").value(false))
                 .andExpect(jsonPath("$.stallCode").value(stallCode))

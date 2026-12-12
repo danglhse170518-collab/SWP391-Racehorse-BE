@@ -155,7 +155,8 @@ class HorseRegistrationWorkflowTest {
         var admission = admissions.findFirstByHorse_IdOrderByIdDesc(id).orElseThrow();
         admissionService.checkPapers(manager(), admission.getId(), new PapersCheckRequest(null, true));
         admissionService.recordExam(principal(users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow()),
-                admission.getId(), new AdmissionExamRequest(null, "Exam", HealthStatus.ELIGIBLE, true, null, null, cleared));
+                admission.getId(), new AdmissionExamRequest(null, "Exam", HealthStatus.ELIGIBLE, true, null, null, cleared,
+                        null, null, null, null, null, null));
         return id;
     }
 

@@ -34,6 +34,10 @@ public class PreventiveCare {
     private Integer repeatEveryDays;
     @Column(length = 500)
     private String note;
+    @Column(name = "standard_interval")
+    private Boolean standardInterval;
+    @Column(name = "week_reminded_at")
+    private LocalDateTime weekRemindedAt;
     @Column(name = "reminded_at")
     private LocalDateTime remindedAt;
     @Column(name = "completed_at")

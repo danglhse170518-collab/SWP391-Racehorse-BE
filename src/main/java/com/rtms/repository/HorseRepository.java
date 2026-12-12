@@ -37,9 +37,19 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
     List<Horse> findHorsesInActiveStalls();
 
     @Query("""
+            select h from Horse h join fetch h.stall s
+            where h.deleted = false and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE
+              and s.active = true and s.groom.id = :groomId
+            order by s.code, h.id
+            """)
+    List<Horse> findActiveForGroom(Long groomId);
+
+    @Query("""
             select h from Horse h
             where h.deleted = false and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE
-              and (h.treatmentFollowUp = true or (h.treatmentFollowUp is null and h.healthStatus in :statuses))
+              and (h.treatmentFollowUp = true or (h.treatmentFollowUp is null and h.healthStatus in :statuses)
+                   or h.trainingLocked = true
+                   or exists (select l.id from TrainingLock l where l.horse = h and l.liftedAt is null))
             """)
     Page<Horse> findTreatmentQueue(Collection<HealthStatus> statuses, Pageable pageable);
 
