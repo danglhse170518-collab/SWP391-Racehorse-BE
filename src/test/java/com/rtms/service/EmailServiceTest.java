@@ -18,7 +18,7 @@ class EmailServiceTest {
     @SuppressWarnings("unchecked")
     private final EmailService service = spy(new EmailService(mock(ObjectProvider.class),
             new AppProperties(null, null, null, null, null, null, new AppProperties.Mail("no-reply@rtms.local")),
-            "", "", "RTMS"));
+            "", "", "", "", "RTMS"));
 
     @AfterEach
     void clear() {

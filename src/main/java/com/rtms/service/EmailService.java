@@ -20,9 +20,10 @@ import java.util.concurrent.Executors;
 
 /**
  * Gửi email, theo thứ tự ưu tiên:
- * 1. Brevo HTTP API khi có BREVO_API_KEY (cổng 443, chạy được trên Render Free vốn chặn cổng SMTP);
- * 2. SMTP khi có MAIL_HOST (timeout 10 giây, xem application.yml);
- * 3. không cấu hình gì thì chỉ ghi nội dung vào log để chạy thử ở máy cá nhân.
+ * 1. Mailjet HTTP API khi có MAILJET_API_KEY và MAILJET_SECRET_KEY;
+ * 2. Brevo HTTP API khi có BREVO_API_KEY (cả hai qua cổng 443, chạy được trên Render Free vốn chặn cổng SMTP);
+ * 3. SMTP khi có MAIL_HOST (timeout 10 giây, xem application.yml);
+ * 4. không cấu hình gì thì chỉ ghi nội dung vào log để chạy thử ở máy cá nhân.
  * Email được gửi sau khi transaction commit, trên luồng riêng, nên request không phải chờ và lỗi gửi mail
  * không làm hỏng nghiệp vụ (người dùng bấm "Gửi lại mã").
  */
@@ -31,11 +32,14 @@ import java.util.concurrent.Executors;
 public class EmailService {
 
     private static final String BREVO_URL = "https://api.brevo.com/v3/smtp/email";
+    private static final String MAILJET_URL = "https://api.mailjet.com/v3.1/send";
 
     private final ObjectProvider<JavaMailSender> mailSender;
     private final AppProperties props;
     private final String mailHost;
     private final String brevoApiKey;
+    private final String mailjetApiKey;
+    private final String mailjetSecretKey;
     private final String fromName;
     private final RestClient http;
     private final ExecutorService executor = Executors.newFixedThreadPool(2, r -> {
@@ -47,11 +51,15 @@ public class EmailService {
     public EmailService(ObjectProvider<JavaMailSender> mailSender, AppProperties props,
                         @Value("${spring.mail.host:}") String mailHost,
                         @Value("${BREVO_API_KEY:}") String brevoApiKey,
+                        @Value("${MAILJET_API_KEY:}") String mailjetApiKey,
+                        @Value("${MAILJET_SECRET_KEY:}") String mailjetSecretKey,
                         @Value("${MAIL_FROM_NAME:RTMS}") String fromName) {
         this.mailSender = mailSender;
         this.props = props;
         this.mailHost = mailHost;
-        this.brevoApiKey = brevoApiKey;
+        this.brevoApiKey = brevoApiKey.trim();
+        this.mailjetApiKey = mailjetApiKey.trim();
+        this.mailjetSecretKey = mailjetSecretKey.trim();
         this.fromName = fromName;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10_000);
@@ -75,7 +83,19 @@ public class EmailService {
 
     void deliver(String to, String subject, String body) {
         try {
-            if (!brevoApiKey.isBlank()) {
+            if (!mailjetApiKey.isBlank() && !mailjetSecretKey.isBlank()) {
+                http.post().uri(MAILJET_URL)
+                        .headers(h -> h.setBasicAuth(mailjetApiKey, mailjetSecretKey))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .body(Map.of("Messages", List.of(Map.of(
+                                "From", Map.of("Email", props.mail().from(), "Name", fromName),
+                                "To", List.of(Map.of("Email", to)),
+                                "Subject", subject,
+                                "TextPart", body))))
+                        .retrieve().toBodilessEntity();
+                log.info("Đã gửi email qua Mailjet tới {} | {}", to, subject);
+            } else if (!brevoApiKey.isBlank()) {
                 http.post().uri(BREVO_URL)
                         .header("api-key", brevoApiKey)
                         .contentType(MediaType.APPLICATION_JSON)
