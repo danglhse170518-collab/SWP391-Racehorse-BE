@@ -1,16 +1,13 @@
 package com.rtms.dto.request;
 
+import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.Severity;
-import jakarta.validation.constraints.DecimalMax;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.FutureOrPresent;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 public record TreatmentExamRequest(
         @NotBlank(message = "Vui lòng nhập chẩn đoán hoặc kết luận tái khám.")
@@ -18,9 +15,26 @@ public record TreatmentExamRequest(
         @Size(max = 2000) String prescription,
         @Size(max = 1000) String treatmentPlan,
         @DecimalMin("50") @DecimalMax("1500") @Digits(integer = 4, fraction = 1) BigDecimal weightKg,
-        @NotNull Boolean recovered,
+        Boolean recovered,
         @Size(max = 1000) String symptoms,
         @Size(max = 50) String injuryLocation,
         Severity severity,
-        @FutureOrPresent LocalDate followUpDate
-) {}
+        @FutureOrPresent LocalDate followUpDate,
+        HealthStatus healthStatus,
+        boolean placeLock,
+        @Size(max = 500) String lockReason,
+        @PositiveOrZero @Digits(integer = 12, fraction = 0) BigDecimal examFee,
+        @Size(max = 50) List<@NotNull @Valid Medicine> medicines
+) {
+    public record Medicine(@NotNull @Positive Integer supplyId,
+                           @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal quantity,
+                           @NotBlank @Size(max = 100) String dosage,
+                           @NotNull @Positive Integer durationDays,
+                           @Size(max = 500) String instructions) {}
+
+    public record Edit(@Size(max = 1000) String symptoms, @Size(max = 1000) String diagnosis,
+                       @Size(max = 1000) String treatmentPlan, @Size(max = 50) String injuryLocation,
+                       Severity severity, @FutureOrPresent LocalDate followUpDate) {}
+
+    public record Note(@NotBlank @Size(max = 1000) String note) {}
+}

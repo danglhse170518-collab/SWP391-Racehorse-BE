@@ -182,7 +182,7 @@ public class SupplyService {
     }
 
     /**
-     * Cộng (delta dương) hoặc trừ (delta âm) kho và ghi giao dịch. Cho phép tồn âm (ngựa vẫn phải ăn) nhưng báo
+     * Cộng (delta dương) hoặc trừ (delta âm) kho và ghi giao dịch. Chỉ cho phép tồn âm với thức ăn nhưng báo
      * Club Manager kiểm kê (BR-27). Khi tồn vừa xuống dưới mức tối thiểu thì báo Groom của khu và Club Manager.
      */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -193,6 +193,10 @@ public class SupplyService {
                         .supply(supply).area(area).quantity(BigDecimal.ZERO).build()));
         BigDecimal before = stock.getQuantity();
         BigDecimal after = before.add(delta);
+        if (after.signum() < 0 && delta.signum() < 0 && supply.getCategory() != SupplyCategory.FEED) {
+            throw ApiException.conflict("Không đủ " + supply.getName() + " trong kho. Còn "
+                    + CareAccess.qty(before) + " " + supply.getUnit() + ".");
+        }
         stock.setQuantity(after);
 
         SupplyTransaction tx = transactionRepository.save(SupplyTransaction.builder().supply(supply).area(area)

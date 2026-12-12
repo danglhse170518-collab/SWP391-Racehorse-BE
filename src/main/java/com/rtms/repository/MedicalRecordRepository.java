@@ -8,8 +8,11 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Long> {
     @EntityGraph(attributePaths = "vet")
@@ -23,6 +26,12 @@ public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Lo
     Page<MedicalRecord> findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(Long horseId, Pageable pageable);
 
     boolean existsByHorse_IdAndVet_IdAndExamType(Long horseId, Long vetId, ExamType examType);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from MedicalRecord m where m.id = :id")
+    Optional<MedicalRecord> lockById(Long id);
+
+    Optional<MedicalRecord> findFirstByHorse_IdOrderByExamDateDescIdDesc(Long horseId);
 
     boolean existsByHorse_IdAndRoutineScheduledFor(Long horseId, LocalDate scheduledFor);
 

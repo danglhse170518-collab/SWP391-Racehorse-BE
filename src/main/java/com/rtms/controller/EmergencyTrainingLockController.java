@@ -18,6 +18,13 @@ import org.springframework.web.bind.annotation.*;
 public class EmergencyTrainingLockController {
     private final EmergencyTrainingLockService service;
 
+    @GetMapping
+    @PreAuthorize("hasAnyRole('VETERINARIAN','HEAD_TRAINER','CLUB_MANAGER','HORSE_OWNER')")
+    public java.util.List<EmergencyTrainingLockService.History> history(@PathVariable Long horseId,
+                                                                       @AuthenticationPrincipal AuthUser user) {
+        return service.history(horseId, user);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Result place(@PathVariable Long horseId, @Valid @RequestBody Reason request,

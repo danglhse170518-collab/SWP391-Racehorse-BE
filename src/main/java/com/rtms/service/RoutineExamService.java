@@ -7,6 +7,7 @@ import com.rtms.entity.Horse;
 import com.rtms.entity.MedicalRecord;
 import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.CostCategory;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.HorseRepository;
@@ -24,10 +25,12 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class RoutineExamService {
     private final HorseRepository horses;
+    private final RaceEntryService raceEntries;
     private final MedicalRecordRepository exams;
     private final UserRepository users;
     private final AuditLogService audit;
     private final RoutineExamScheduleService schedule;
+    private final CostEntryService costs;
 
     @Transactional
     public RoutineExamResponse record(Long id, AuthUser me, RoutineExamRequest request) {
@@ -42,12 +45,15 @@ public class RoutineExamService {
         MedicalRecord exam = exams.save(MedicalRecord.builder()
                 .examType(ExamType.ROUTINE)
                 .horse(horse).vet(vet).examDate(LocalDateTime.now())
-                .healthStatusAfter(request.healthStatus()).weightKg(request.weightKg())
+                .healthStatusAfter(request.healthStatus()).weightKg(request.weightKg()).examFee(request.examFee())
                 .routineScheduledFor(request.scheduledFor()).routineStall(stall)
                 .diagnosis(request.note() == null ? null : request.note().strip()).build());
+        costs.record(horse, CostCategory.MEDICAL, exam.getExamFee(), "EXAM", exam.getId(),
+                "Khám định kỳ", exam.getExamDate().toLocalDate());
         horse.setHealthStatus(request.healthStatus());
         horse.setTreatmentFollowUp(request.healthStatus() != HealthStatus.ELIGIBLE);
         horse.setWeightKg(request.weightKg());
+        raceEntries.cancelForMedicalRestriction(horse);
         audit.log(vet, "HORSE_ROUTINE_EXAM", "medical_records", exam.getId(),
                 "Kiểm tra sức khỏe ngựa " + horse.getCode());
         return RoutineExamResponse.from(exam);

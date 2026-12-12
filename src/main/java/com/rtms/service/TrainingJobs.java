@@ -21,13 +21,13 @@ public class TrainingJobs {
     private final TrainingCoverageService coverageService;
     private final VitalSignService vitalSignService;
 
-    /** 07:00 mỗi ngày: độ phủ giáo án và nhắc gia hạn (BR-60), quét tạm chặn buổi Vừa/Nặng của ngựa bị khoá (BR-14). */
+    /** 07:00 mỗi ngày: độ phủ giáo án và nhắc gia hạn (BR-60), quét huỷ buổi Vừa/Nặng của ngựa bị khoá (BR-14). */
     @Scheduled(cron = "0 0 7 * * *", zone = ZONE)
     public void checkCoverage() {
         var result = coverageService.check(LocalDate.now());
-        int blocked = sessionService.blockDemandingSessionsOfLockedHorses();
-        log.info("Training coverage: {} horses without plan, {} plans ending soon, {} sessions blocked by locks",
-                result.horsesWithoutPlan(), result.plansEndingSoon(), blocked);
+        int canceled = sessionService.cancelDemandingSessionsOfLockedHorses();
+        log.info("Training coverage: {} horses without plan, {} plans ending soon, {} sessions canceled by locks",
+                result.horsesWithoutPlan(), result.plansEndingSoon(), canceled);
     }
 
     /** 23:59 mỗi ngày: buổi chưa tập trong ngày thành Bỏ lỡ, nhắc lên lịch lại khi bỏ lỡ liên tiếp (BR-60). */

@@ -12,6 +12,7 @@ import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.IncidentRepository;
+import com.rtms.repository.HorseRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
@@ -40,10 +41,19 @@ public class IncidentService {
 
     private final IncidentRepository incidentRepository;
     private final HorseService horseService;
+    private final HorseRepository horses;
     private final UserRepository userRepository;
     private final CloudinaryService cloudinary;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
+
+    public record ReportableHorse(Long id, String name, String code, String stallCode) {}
+
+    @Transactional(readOnly = true)
+    public List<ReportableHorse> reportableHorses(Long groomId) {
+        return horses.findActiveForGroom(groomId).stream()
+                .map(h -> new ReportableHorse(h.getId(), h.getName(), h.getCode(), h.getStall().getCode())).toList();
+    }
 
     @Transactional
     public IncidentResponse report(AuthUser me, Long horseId, IncidentType type, String description,
@@ -108,7 +118,7 @@ public class IncidentService {
     /** Bác sĩ nhận xử lý: báo lại cho Groom đã báo. */
     @Transactional
     public IncidentResponse acknowledge(AuthUser me, Long id) {
-        Incident i = load(id);
+        Incident i = lockIncident(id);
         if (i.getStatus() != IncidentStatus.OPEN) throw ApiException.conflict("Sự cố này đã có bác sĩ nhận xử lý.");
         User vet = userRepository.getReferenceById(me.id());
         i.setStatus(IncidentStatus.IN_PROGRESS);
@@ -122,7 +132,10 @@ public class IncidentService {
     /** Bác sĩ đóng sự cố kèm ghi chú xử lý. */
     @Transactional
     public IncidentResponse close(AuthUser me, Long id, String note) {
-        Incident i = load(id);
+        Incident i = lockIncident(id);
+        if (i.getStatus() == IncidentStatus.IN_PROGRESS && !i.getHandledBy().getId().equals(me.id())) {
+            throw ApiException.forbidden("Chỉ bác sĩ đã tiếp nhận mới được đóng sự cố.");
+        }
         if (i.getStatus() == IncidentStatus.CLOSED) throw ApiException.conflict("Sự cố này đã đóng.");
         User vet = userRepository.findById(me.id()).orElseThrow();
         i.setStatus(IncidentStatus.CLOSED);
@@ -134,6 +147,10 @@ public class IncidentService {
                 i.getIncidentType().label() + " - ngựa " + i.getHorse().getName() + ": " + note.trim(),
                 LINK_GROOM + i.getId());
         return IncidentResponse.from(i);
+    }
+
+    Incident lockIncident(Long id) {
+        return incidentRepository.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy sự cố."));
     }
 
     private Incident load(Long id) {

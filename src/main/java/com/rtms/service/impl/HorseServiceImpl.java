@@ -25,6 +25,8 @@ import com.rtms.repository.HorseAdmissionRepository;
 import com.rtms.repository.HorseDocumentRepository;
 import com.rtms.repository.HorseRepository;
 import com.rtms.repository.MedicalRecordRepository;
+import com.rtms.repository.IncidentRepository;
+import com.rtms.entity.enums.IncidentStatus;
 import com.rtms.repository.StallRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
@@ -67,6 +69,7 @@ public class HorseServiceImpl implements HorseService {
     private final AdmissionService admissionService;
     private final HorseAdmissionRepository admissions;
     private final MedicalRecordRepository medicalRecords;
+    private final IncidentRepository incidents;
 
     @Transactional(readOnly = true)
     @Override
@@ -175,11 +178,15 @@ public class HorseServiceImpl implements HorseService {
     @Transactional(readOnly = true)
     public PageResponse<HorseMedicalHistoryResponse> medicalHistory(Long id, AuthUser user, boolean weightsOnly,
                                                                      int page, int size) {
-        if (user.role() == RoleCode.VETERINARIAN) {
+        if (user.role() == RoleCode.HEAD_TRAINER) {
+            accessible(id, user, false);
+        } else if (user.role() == RoleCode.VETERINARIAN) {
             Horse horse = getById(id);
             boolean treatsHorse = horse.getLifeStatus() == LifeStatus.ACTIVE
                     && ((horse.getVet() != null && horse.getVet().getId().equals(user.id()))
                     || HorseTreatmentService.needsFollowUp(horse)
+                    || incidents.existsByHorse_IdAndHandledBy_IdAndStatus(id, user.id(), IncidentStatus.IN_PROGRESS)
+                    || medicalRecords.existsByHorse_IdAndVet_IdAndExamType(id, user.id(), ExamType.INCIDENT)
                     || medicalRecords.existsByHorse_IdAndVet_IdAndExamType(id, user.id(), ExamType.FOLLOW_UP));
             if (!treatsHorse) requireRecordAccess(id, user);
         } else {

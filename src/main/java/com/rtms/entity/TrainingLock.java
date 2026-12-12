@@ -44,6 +44,13 @@ public class TrainingLock {
     @JoinColumn(name = "lifted_by")
     private User liftedBy;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recovery_record_id")
+    private MedicalRecord recoveryRecord;
+
+    @Column(name = "lift_reason", length = 500)
+    private String liftReason;
+
     @Column(name = "lifted_at")
     private LocalDateTime liftedAt;
 }

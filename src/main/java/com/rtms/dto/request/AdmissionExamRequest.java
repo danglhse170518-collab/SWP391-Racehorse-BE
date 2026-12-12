@@ -8,7 +8,13 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.PastOrPresent;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /** Kết quả khám nhập chuồng của bác sĩ thú y. */
 public record AdmissionExamRequest(
@@ -27,10 +33,22 @@ public record AdmissionExamRequest(
 
         @DecimalMin(value = "50.0", message = "Cân nặng không hợp lệ.")
         @DecimalMax(value = "1500.0", message = "Cân nặng không hợp lệ.")
-        BigDecimal weightKg,
+        @Digits(integer = 4, fraction = 1) BigDecimal weightKg,
 
         @PositiveOrZero(message = "Phí khám không được âm.")
-        BigDecimal examFee,
+        @Digits(integer = 12, fraction = 0) BigDecimal examFee,
 
-        Boolean approvedForAdmission
-) {}
+        Boolean approvedForAdmission,
+        @Min(20) @Max(250) Integer heartRateBpm,
+        @Min(4) @Max(150) Integer respiratoryRate,
+        @DecimalMin("35") @DecimalMax("42") @Digits(integer = 2, fraction = 1) BigDecimal temperatureC,
+        @PastOrPresent LocalDate lastVaccinationDate,
+        @PastOrPresent LocalDate lastDewormingDate,
+        @PastOrPresent LocalDate lastFarrierDate
+) {
+    @AssertTrue(message = "Nhập đủ nhịp tim, nhịp thở và thân nhiệt.")
+    public boolean isVitalsComplete() {
+        return (heartRateBpm == null && respiratoryRate == null && temperatureC == null)
+                || (heartRateBpm != null && respiratoryRate != null && temperatureC != null);
+    }
+}

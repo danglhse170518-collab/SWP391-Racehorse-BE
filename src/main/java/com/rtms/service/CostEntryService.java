@@ -6,6 +6,8 @@ import com.rtms.entity.CostEntry;
 import com.rtms.entity.Horse;
 import com.rtms.entity.enums.CostCategory;
 import com.rtms.repository.CostEntryRepository;
+import com.rtms.repository.HorseRepository;
+import com.rtms.exception.ApiException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -24,7 +26,7 @@ import java.util.Map;
 public class CostEntryService {
 
     private final CostEntryRepository costEntryRepository;
-    private final HorseService horseService;
+    private final HorseRepository horses;
 
     /** Ghi một khoản chi phí; khoản bằng 0 thì bỏ qua. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -46,7 +48,8 @@ public class CostEntryService {
 
     @Transactional(readOnly = true)
     public HorseCostResponse monthly(Long horseId, YearMonth month, AuthUser user) {
-        Horse horse = horseService.getById(horseId);
+        Horse horse = horses.findById(horseId).filter(h -> !h.isDeleted())
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         CareAccess.checkCanViewHorse(horse, user);
         List<CostEntry> entries = costEntryRepository.findByHorse_IdAndCostDateBetweenOrderByCostDateAscIdAsc(
                 horseId, month.atDay(1), month.atEndOfMonth());

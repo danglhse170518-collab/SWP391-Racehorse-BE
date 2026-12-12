@@ -27,8 +27,9 @@ public interface PreventiveCareRepository extends JpaRepository<PreventiveCare, 
     @Query("""
             select c from PreventiveCare c
             where c.status = :status
-              and c.remindedAt is null and c.dueDate <= :through and c.horse.deleted = false
+              and c.horse.deleted = false and c.remindedAt is null
+              and ((c.dueDate = :week and c.weekRemindedAt is null) or c.dueDate <= :tomorrow)
             order by c.id
             """)
-    List<PreventiveCare> lockDueReminders(PreventiveCare.Status status, LocalDate through);
+    List<PreventiveCare> lockDueReminders(PreventiveCare.Status status, LocalDate week, LocalDate tomorrow);
 }

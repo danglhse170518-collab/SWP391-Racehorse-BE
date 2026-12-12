@@ -11,6 +11,9 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface RaceEntryRepository extends JpaRepository<RaceEntry, Long> {
 
@@ -49,7 +52,12 @@ public interface RaceEntryRepository extends JpaRepository<RaceEntry, Long> {
     List<RaceEntry> findWaitingExpired(@Param("registeredBefore") LocalDateTime registeredBefore,
                                        @Param("now") LocalDateTime now);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from RaceEntry e where e.id = :id")
+    Optional<RaceEntry> lockById(Long id);
+
     /** Lượt còn hiệu lực của ngựa ở các giải chưa diễn ra. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select e from RaceEntry e join fetch e.race r
             where e.horse.id = :horseId and e.status in :statuses and r.raceDate > :now""")

@@ -40,10 +40,14 @@ Kết quả cuối là `ALL CHECKS PASSED` nếu mọi thứ đúng.
 & "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe" -u root -p -e "CREATE DATABASE rtms CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 ```
 
-Sau đó chạy lần lượt các migration từ V1 đến V9 vào database `rtms` (bằng MySQL Workbench: *File → Open SQL Script* → Execute, hoặc bằng Flyway/Liquibase nếu backend dùng công cụ migration — tên file đã theo quy ước `V<số>__<mô tả>.sql` của Flyway).
+<a id="flow-03"></a>
+### Flow 03
+
+- Với MySQL tạo mới theo bộ SQL này, chạy V1 đến V7, sau đó V9 và V10. **Bỏ qua V8 khi đã có bảng `preventive_care`** vì V1 hiện tại đã tạo bảng cùng tên. V10 chuyển `done_date`, `done_by` và `result_note` sang cấu trúc lịch mới, giữ các cột cũ.
+- Nếu database cũ chưa có bảng `preventive_care` sau V7, chạy V8 trước V9. Nếu đã áp dụng V9, chỉ cần chạy [V10](V10__veterinary_care.sql). Không chạy lại V9 trên database đã có `follow_up_date`.
+- Sao lưu trước khi nâng cấp. Dùng MySQL CLI hoặc Workbench với quyền tạo thủ tục tạm thời. Chọn đúng database và chạy cả file V10 trước khi khởi động backend. Script kiểm tra các cột đã có do Hibernate tạo. Các buổi Vừa/Nặng ở trạng thái `BLOCKED` từ hôm nay sẽ chuyển thành `CANCELED`.
+- Với môi trường phát triển dùng `ddl-auto=update`, Hibernate bổ sung bảng và cột ánh xạ mới. Việc chuyển dữ liệu lịch cũ vẫn cần V10. Script `test-migrations.ps1` chỉ kiểm tra V1 đến V4.
 
 Áp dụng `V5__horse_admission_compatibility.sql` sau V4 để hỗ trợ email dài, số điện thoại tùy chọn và thời điểm cập nhật của tài khoản, ngựa.
 
 Áp dụng V7__vet_shift_assignment.sql sau V6 để thêm lịch trực, ngày lễ và bác sĩ được giao. V7 lấy bác sĩ từ phiếu khám đã ghi để giữ quyền chốt kết luận của bác sĩ đó. Với lịch hẹn cũ chưa có phiếu, quản lý dùng reschedule để bổ sung buổi hẹn và phân công từ lịch trực.
-
-Áp dụng V8__preventive_care.sql sau V7 để lưu lịch tiêm phòng, tẩy giun và kiểm tra móng. Khóa khẩn cấp dùng các bảng medical_records và training_locks đã có.

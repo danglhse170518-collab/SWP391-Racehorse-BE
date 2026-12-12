@@ -51,6 +51,12 @@ public class IncidentController {
         return service.list(user, status, horseId, urgent, page, size);
     }
 
+    @GetMapping("/reportable-horses")
+    @PreAuthorize("hasRole('GROOM')")
+    public List<IncidentService.ReportableHorse> horses(@AuthenticationPrincipal AuthUser user) {
+        return service.reportableHorses(user.id());
+    }
+
     @Operation(summary = "Chi tiết sự cố kèm ảnh")
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('VETERINARIAN','CLUB_MANAGER','HEAD_TRAINER','GROOM')")

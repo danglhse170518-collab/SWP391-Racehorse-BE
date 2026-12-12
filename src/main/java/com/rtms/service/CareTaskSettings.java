@@ -6,11 +6,13 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import com.rtms.entity.PreventiveCare;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 
 /**
- * Đọc các con số của Flow 04 từ bảng system_settings (BR-34). Khi bảng hoặc khoá chưa có thì dùng giá trị
+ * Đọc các con số của Flow 03 và 04 từ bảng system_settings (BR-34). Khi bảng hoặc khoá chưa có thì dùng giá trị
  * mặc định theo SRS, để chức năng vẫn chạy trước khi module SystemSetting hoàn thành.
  */
 @Slf4j
@@ -19,6 +21,14 @@ import java.util.List;
 public class CareTaskSettings {
 
     private final JdbcTemplate jdbc;
+
+    public LocalDate nextPreventiveDate(PreventiveCare.Type type, LocalDate from) {
+        return switch (type) {
+            case VACCINATION -> from.plusMonths(Math.max(1, intValue("care.vaccination_months", 6)));
+            case DEWORMING -> from.plusMonths(Math.max(1, intValue("care.deworming_months", 3)));
+            case FARRIER -> from.plusWeeks(Math.max(1, intValue("care.farrier_weeks", 6)));
+        };
+    }
 
     public int overdueMinutes() {
         return intValue("care.overdue_minutes", 60);

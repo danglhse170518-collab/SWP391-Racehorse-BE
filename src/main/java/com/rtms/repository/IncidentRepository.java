@@ -1,6 +1,9 @@
 package com.rtms.repository;
 
 import com.rtms.entity.Incident;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import java.util.Optional;
 import com.rtms.entity.enums.IncidentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -9,6 +12,12 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface IncidentRepository extends JpaRepository<Incident, Long> {
+
+    boolean existsByHorse_IdAndHandledBy_IdAndStatus(Long horseId, Long vetId, IncidentStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from Incident i where i.id = :id")
+    Optional<Incident> findForUpdate(@Param("id") Long id);
 
     /** Hộp thư sự cố: chưa xong trước, khẩn trước, mới nhất trước. groomId: chỉ ngựa trong ô của Groom hoặc do Groom báo. */
     @Query(value = """

@@ -13,6 +13,8 @@ import com.rtms.entity.MedicalRecord;
 import com.rtms.entity.Stall;
 import com.rtms.entity.StallAssignment;
 import com.rtms.entity.User;
+import com.rtms.entity.VitalSign;
+import com.rtms.entity.enums.CostCategory;
 import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
 import com.rtms.entity.enums.ExamQueueStage;
@@ -73,6 +75,8 @@ public class AdmissionService {
     private final AuditLogService auditLogService;
     private final ResponsibleStaffService responsibleStaff;
     private final VetShiftService vetShifts;
+    private final PreventiveCareService preventiveCare;
+    private final CostEntryService costs;
     private final com.rtms.repository.PreviousRaceRecordRepository previousRaceRepository;
 
     // ------------------------------------------------------------------ Chủ ngựa
@@ -373,6 +377,9 @@ public class AdmissionService {
                 .reason("Nhận ngựa qua hồ sơ nhập chuồng.").build());
 
         List<String> warnings = responsibleStaff.assignOnAdmission(horse, trainerId, vetId, manager);
+        preventiveCare.scheduleFromAdmission(a.getExamRecord());
+        costs.record(horse, CostCategory.MEDICAL, a.getExamRecord().getExamFee(), "EXAM",
+                a.getExamRecord().getId(), "Khám nhập chuồng", horse.getAdmittedAt());
         a.setStatus(AdmissionStatus.ADMITTED);
         a.setReservedStall(stall);
         a.setDecidedBy(manager);
@@ -604,7 +611,7 @@ public class AdmissionService {
         }
         User vet = user(me);
         Horse horse = a.getHorse();
-        MedicalRecord record = medicalRecordRepository.save(MedicalRecord.builder()
+        MedicalRecord record = MedicalRecord.builder()
                 .horse(horse)
                 .vet(vet)
                 .examDate(LocalDateTime.now())
@@ -615,7 +622,16 @@ public class AdmissionService {
                 .approvedForAdmission(req.approvedForAdmission())
                 .examFee(req.examFee())
                 .weightKg(req.weightKg())
-                .build());
+                .lastVaccinationDate(req.lastVaccinationDate())
+                .lastDewormingDate(req.lastDewormingDate())
+                .lastFarrierDate(req.lastFarrierDate())
+                .build();
+        if (req.heartRateBpm() != null) {
+            record.getVitals().add(VitalSign.builder().record(record).recordedBy(vet)
+                    .heartRateBpm(req.heartRateBpm()).respiratoryRate(req.respiratoryRate())
+                    .temperatureC(req.temperatureC()).weightKg(req.weightKg()).build());
+        }
+        medicalRecordRepository.save(record);
         a.setExamRecord(record);
         horse.setHealthStatus(req.healthStatus()); // BR-09: tình trạng đầu tiên do lần khám nhập chuồng đặt.
         if (req.weightKg() != null) horse.setWeightKg(req.weightKg());

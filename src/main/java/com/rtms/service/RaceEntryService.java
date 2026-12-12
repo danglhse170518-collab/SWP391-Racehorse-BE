@@ -16,6 +16,7 @@ import com.rtms.entity.enums.*;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.PreviousRaceRecordRepository;
 import com.rtms.repository.RaceEntryRepository;
+import com.rtms.repository.HorseRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +48,7 @@ public class RaceEntryService {
     private final UserRepository userRepository;
     private final RaceService raceService;
     private final HorseService horseService;
+    private final HorseRepository horses;
     private final CostEntryService costEntryService;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
@@ -66,8 +68,8 @@ public class RaceEntryService {
 
     @Transactional
     public RaceEntryResponse register(RegisterRaceEntryRequest req, AuthUser user) {
+        Horse horse = horses.findForUpdate(req.horseId()).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         Race race = raceService.getRaceForUpdate(req.raceId());
-        Horse horse = horseService.getById(req.horseId());
         if (horse.getTrainer() == null) {
             throw ApiException.conflict("Ngựa chưa được phân công HLV phụ trách để đăng ký giải.");
         }
@@ -173,7 +175,8 @@ public class RaceEntryService {
     }
 
     private RaceEntry getWaitingOfOwner(Long id, AuthUser user) {
-        RaceEntry entry = getEntry(id);
+        RaceEntry entry = raceEntryRepository.lockById(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy lượt đăng ký."));
         User owner = entry.getHorse().getOwner();
         if (owner == null || !owner.getId().equals(user.id())) {
             throw ApiException.forbidden("Bạn chỉ duyệt được lượt đăng ký của ngựa mình.");
@@ -219,6 +222,16 @@ public class RaceEntryService {
         }
         doCancel(entry, reason.trim(), user.role() == RoleCode.CLUB_MANAGER);
         return RaceEntryResponse.from(entry, null);
+    }
+
+    /** Gọi trong cùng giao dịch lưu kết quả khám, sau khi cập nhật ngựa. */
+    @Transactional
+    public void cancelForMedicalRestriction(Horse horse) {
+        if (horse.isTrainingLocked()) {
+            cancelForHorse(horse, "Ngựa bị khóa huấn luyện.");
+        } else if (horse.getHealthStatus() == HealthStatus.INJURED || horse.getHealthStatus() == HealthStatus.QUARANTINE) {
+            cancelForHorse(horse, "Tình trạng sức khỏe của ngựa: " + horse.getHealthStatus().label() + ".");
+        }
     }
 
     /** Ngựa bị khoá tập, chấn thương, cách ly hoặc rời trung tâm: huỷ mọi lượt chưa đua (gọi từ Flow 03 / rời trung tâm). */

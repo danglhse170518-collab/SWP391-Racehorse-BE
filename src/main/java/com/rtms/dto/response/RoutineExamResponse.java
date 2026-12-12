@@ -9,11 +9,11 @@ import java.time.LocalDateTime;
 
 public record RoutineExamResponse(Long id, Long horseId, Long vetId, String vetName, LocalDateTime examDate,
                                   HealthStatus healthStatus, BigDecimal weightKg, String note,
-                                  LocalDate scheduledFor, Integer stallId) {
+                                  LocalDate scheduledFor, Integer stallId, BigDecimal examFee) {
     public static RoutineExamResponse from(MedicalRecord exam) {
         return new RoutineExamResponse(exam.getId(), exam.getHorse().getId(), exam.getVet().getId(),
                 exam.getVet().getFullName(), exam.getExamDate(), exam.getHealthStatusAfter(),
                 exam.getWeightKg(), exam.getDiagnosis(), exam.getRoutineScheduledFor(),
-                exam.getRoutineStall() == null ? null : exam.getRoutineStall().getId());
+                exam.getRoutineStall() == null ? null : exam.getRoutineStall().getId(), exam.getExamFee());
     }
 }
