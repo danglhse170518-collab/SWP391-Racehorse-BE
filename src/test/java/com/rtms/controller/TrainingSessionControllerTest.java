@@ -33,6 +33,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("sessionDate", date.toString());
         body.put("startTime", "06:30");
+        body.put("endTime", "07:00");
         body.put("distanceM", distance);
         body.put("surface", "TURF");
         body.put("intensity", intensity);
@@ -58,10 +59,24 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
         mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(today.plusDays(1), 1600, "LIGHT")))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PLANNED"))
                 .andExpect(jsonPath("$.groomId").value(groom.getId())).andExpect(jsonPath("$.warnings.length()").value(0));
-        for (var other : List.of(otherTrainer, vet, groom, manager, owner)) {
+        for (var other : List.of(otherTrainer, vet, groom, owner)) {
             mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(other)), sessionBody(today.plusDays(2), 1600, "LIGHT")))
                     .andExpect(status().isForbidden());
         }
+    }
+
+    @Test
+    void managerCanScheduleAndMissingEndTimeIs400AndOverlapIs409() throws Exception {
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(manager)), sessionBody(today.plusDays(1), 1600, "LIGHT")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.endTime").value("07:00:00"));
+
+        Map<String, Object> noEnd = sessionBody(today.plusDays(2), 1600, "LIGHT");
+        noEnd.remove("endTime");
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), noEnd))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.endTime").value("Vui lòng nhập giờ kết thúc."));
+
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(today.plusDays(1), 1600, "LIGHT")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(containsString("Trùng lịch")));
     }
 
     @Test

@@ -87,9 +87,17 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     }
 
     @Test
-    void sameStartAndEndDateIsAllowed() {
+    void sevenDayPlanIsAllowed() {
+        var seven = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(), today, today.plusDays(6), null);
+        assertThat(planService.create(seven, auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+    }
+
+    @Test
+    void planShorterThanSevenDaysIsRejected() {
+        var six = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(), today, today.plusDays(5), null);
+        assertRejected(() -> planService.create(six, auth(trainer)), HttpStatus.BAD_REQUEST, "tối thiểu 7 ngày");
         var oneDay = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(), today, today, null);
-        assertThat(planService.create(oneDay, auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+        assertRejected(() -> planService.create(oneDay, auth(trainer)), HttpStatus.BAD_REQUEST, "tối thiểu 7 ngày");
     }
 
     @Test

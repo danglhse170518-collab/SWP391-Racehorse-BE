@@ -30,7 +30,7 @@ public class TrainingSessionController {
     @Operation(summary = "Thêm buổi tập vào giáo án (kiểm tra ngày, cự ly, giới hạn ngày/nghỉ 48h/tải tuần/tuổi); lệch giáo án mẫu thì trả warnings")
     @PostMapping("/api/training-plans/{planId}/sessions")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    @PreAuthorize("hasAnyRole('HEAD_TRAINER','CLUB_MANAGER')")
     public TrainingSessionResponse create(@PathVariable Long planId, @Valid @RequestBody SaveTrainingSessionRequest request,
                                           @AuthenticationPrincipal AuthUser user) {
         return sessionService.create(planId, request, user);
@@ -53,7 +53,7 @@ public class TrainingSessionController {
 
     @Operation(summary = "Dời hoặc sửa buổi tập còn ở trạng thái Đã lên lịch (áp dụng lại các giới hạn)")
     @PutMapping("/api/training-sessions/{id}")
-    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    @PreAuthorize("hasAnyRole('HEAD_TRAINER','CLUB_MANAGER')")
     public TrainingSessionResponse update(@PathVariable Long id, @Valid @RequestBody SaveTrainingSessionRequest request,
                                           @AuthenticationPrincipal AuthUser user) {
         return sessionService.update(id, request, user);

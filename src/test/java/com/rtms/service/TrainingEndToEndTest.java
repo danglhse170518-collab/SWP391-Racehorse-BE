@@ -36,8 +36,11 @@ class TrainingEndToEndTest extends TrainingTestBase {
     @Autowired ThresholdAlertService alertService;
     @Autowired TrainingDashboardService dashboardService;
 
+    private int slot = 0;
+
     private SaveTrainingSessionRequest body(LocalDate date, int distance, SessionIntensity intensity) {
-        return new SaveTrainingSessionRequest(date, LocalTime.of(6, 0), distance, null, Surface.TURF, intensity, groom.getId());
+        LocalTime start = LocalTime.of(6, 0).plusMinutes(slot++ * 30L);
+        return new SaveTrainingSessionRequest(date, start, start.plusMinutes(20), distance, null, Surface.TURF, intensity, groom.getId());
     }
 
     @Test

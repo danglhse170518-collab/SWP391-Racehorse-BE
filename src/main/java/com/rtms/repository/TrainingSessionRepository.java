@@ -20,6 +20,17 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
     List<TrainingSession> findOfHorse(@Param("horseId") Long horseId, @Param("from") LocalDate from,
                                       @Param("to") LocalDate to, @Param("statuses") Collection<SessionStatus> statuses);
 
+    /**
+     * Buổi cùng ngày, có giờ kết thúc, của một ngựa hoặc của Head Trainer phụ trách ngựa, theo các trạng thái đưa vào:
+     * nguồn để kiểm tra trùng lịch (service lọc phần giao nhau về giờ).
+     */
+    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h "
+            + "where s.sessionDate = :date and s.endTime is not null and s.status in :statuses "
+            + "and (h.id = :horseId or h.trainer.id = :trainerId)")
+    List<TrainingSession> findSameDayForConflict(@Param("date") LocalDate date, @Param("horseId") Long horseId,
+                                                 @Param("trainerId") Long trainerId,
+                                                 @Param("statuses") Collection<SessionStatus> statuses);
+
     /** Bảng lịch tập trong ngày (cả ngựa, Groom và giáo án để không phát sinh truy vấn từng dòng). */
     @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h left join fetch s.groom "
             + "where s.sessionDate = :date order by s.startTime asc, s.id asc")
