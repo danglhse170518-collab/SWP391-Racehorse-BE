@@ -43,9 +43,10 @@ Kết quả cuối là `ALL CHECKS PASSED` nếu mọi thứ đúng.
 <a id="flow-03"></a>
 ### Flow 03
 
-- Với MySQL tạo mới theo bộ SQL này, chạy V1 đến V7, sau đó V9, V10, V11 và V12 (V11 thêm cột `training_sessions.end_time`). **Bỏ qua V8 khi đã có bảng `preventive_care`** vì V1 hiện tại đã tạo bảng cùng tên. V10 chuyển `done_date`, `done_by` và `result_note` sang cấu trúc lịch mới, giữ các cột cũ.
-- Nếu database cũ chưa có bảng `preventive_care` sau V7, chạy V8 trước V9. Nếu đã áp dụng V9, chạy [V10](V10__veterinary_care.sql) rồi tiếp tục V11 và V12. Không chạy lại V9 trên database đã có `follow_up_date`.
+- Với MySQL tạo mới theo bộ SQL này, chạy V1 đến V7, sau đó V9, V10, V11, V12 và V13 (V11 thêm cột `training_sessions.end_time`). **Bỏ qua V8 khi đã có bảng `preventive_care`** vì V1 hiện tại đã tạo bảng cùng tên. V10 chuyển `done_date`, `done_by` và `result_note` sang cấu trúc lịch mới, giữ các cột cũ.
+- Nếu database cũ chưa có bảng `preventive_care` sau V7, chạy V8 trước V9. Nếu đã áp dụng V9, chạy [V10](V10__veterinary_care.sql) rồi tiếp tục V11, V12 và V13. Không chạy lại V9 trên database đã có `follow_up_date`.
 - [V12](V12__routine_exam_planning.sql) tạo ba bảng cấu hình khu, ngày khám và lượt khám. Chạy một lần sau V11 nếu Hibernate chưa tạo các bảng đó. Không cần chuyển phiếu đã lưu. Club Manager cần cấu hình lịch cho từng khu sau nâng cấp. Dữ liệu bác sĩ lấy từ `vet_shifts`.
+- Chạy [V13](V13__medical_record_extra_locations.sql) sau V12 để lưu thêm vị trí chấn thương trên cùng phiếu. Vị trí đầu tiên vẫn ở `medical_records.injury_location`. Bảng `medical_record_extra_locations` lưu các vị trí còn lại theo thứ tự. Không cần chuyển đổi dữ liệu cũ.
 - Sao lưu trước khi nâng cấp. Dùng MySQL CLI hoặc Workbench với quyền tạo thủ tục tạm thời. Chọn đúng database và chạy cả file V10 trước khi khởi động backend. Script kiểm tra các cột đã có do Hibernate tạo. Các buổi Vừa/Nặng ở trạng thái `BLOCKED` từ hôm nay sẽ chuyển thành `CANCELED`.
 - Với môi trường phát triển dùng `ddl-auto=update`, Hibernate bổ sung bảng và cột ánh xạ mới. Việc chuyển dữ liệu lịch cũ vẫn cần V10. Script `test-migrations.ps1` chỉ kiểm tra V1 đến V4.
 

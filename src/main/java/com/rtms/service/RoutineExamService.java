@@ -43,13 +43,16 @@ public class RoutineExamService {
             throw ApiException.conflict("Vui lòng xác nhận hết bệnh bằng phiếu tái khám trong Theo dõi điều trị.");
         }
         var stall = scheduled ? schedule.requireDueSlot(horse, request.scheduledFor(), request.stallId(), me.id()) : null;
+        var locations = HorseTreatmentService.injuryLocations(request.injuryLocation(), request.injuryLocations());
         var vet = users.findById(me.id()).orElseThrow();
-        MedicalRecord exam = exams.save(MedicalRecord.builder()
+        MedicalRecord exam = MedicalRecord.builder()
                 .examType(ExamType.ROUTINE)
                 .horse(horse).vet(vet).examDate(LocalDateTime.now())
                 .healthStatusAfter(request.healthStatus()).weightKg(request.weightKg()).examFee(request.examFee())
                 .routineScheduledFor(request.scheduledFor()).routineStall(stall)
-                .diagnosis(request.note() == null ? null : request.note().strip()).build());
+                .diagnosis(request.note() == null ? null : request.note().strip()).build();
+        exam.setInjuryLocations(locations);
+        exams.save(exam);
         costs.record(horse, CostCategory.MEDICAL, exam.getExamFee(), "EXAM", exam.getId(),
                 "Khám định kỳ", exam.getExamDate().toLocalDate());
         horse.setHealthStatus(request.healthStatus());
