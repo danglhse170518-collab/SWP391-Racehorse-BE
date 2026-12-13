@@ -43,6 +43,7 @@ class CareTaskFlowTest {
     @Autowired CareTaskRepository careTasks;
     @Autowired DietPlanService dietPlanService;
     @Autowired CareTaskService careTaskService;
+    @Autowired IncidentService incidents;
     @Autowired SupplyService supplyService;
     @Autowired SupplyRequestService supplyRequestService;
     @Autowired StockCountService stockCountService;
@@ -231,7 +232,15 @@ class CareTaskFlowTest {
         careTaskService.generateFor(LocalDate.now());
         CareTask cleaning = careTasks.findByTaskDate(LocalDate.now()).get(0);
         careTaskService.confirm(cleaning.getId(), new ConfirmCareTaskRequest(null, null, "Chân sau sưng", true), auth(groom));
-        assertThat(titlesOf(vet)).contains("Ngựa Gió Bắc có dấu hiệu bất thường");
+        assertThat(titlesOf(vet)).containsOnlyOnce("Ngựa Gió Bắc có dấu hiệu bất thường");
+        var reports = incidents.list(auth(vet), IncidentStatus.OPEN, cleaning.getHorse().getId(), null, 0, 10);
+        assertThat(reports.items()).hasSize(1);
+        var report = reports.items().getFirst();
+        assertThat(report.description()).contains("Chân sau sưng");
+        assertThat(report.reportedById()).isEqualTo(groom.getId());
+        assertThat(incidents.unread(auth(vet), 0, 10).items()).singleElement()
+                .satisfies(n -> assertThat(n.link()).isEqualTo("/vet/incidents/" + report.id()));
+        assertThat(incidents.acknowledge(auth(vet), report.id()).status()).isEqualTo("IN_PROGRESS");
     }
 
     @Test

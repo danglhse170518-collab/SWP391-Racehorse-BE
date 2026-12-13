@@ -85,7 +85,16 @@ public class HorseTreatmentService {
         }
         Horse horse = activeHorse(incident.getHorse().getId());
         var result = saveExam(horse, me, request, incidentId);
-        incidents.close(me, incidentId, "Đã khám và lập bệnh án số " + result.exam().id() + ".");
+        // Phản hồi cho Groom chỉ gồm tình trạng và lưu ý chăm sóc, không gửi đơn hoặc chẩn đoán.
+        String feedback = "Đã khám và lập bệnh án số " + result.exam().id() + ". Tình trạng: "
+                + result.exam().healthStatus().label() + ".";
+        if (result.lock() != null) feedback += " Đã khóa tập. Lý do: " + lockReason(request) + ".";
+        else if (locks.isLocked(horse)) feedback += " Ngựa vẫn đang khóa tập.";
+        if (request.followUpDate() != null) feedback += " Tái khám ngày " + CareAccess.date(request.followUpDate()) + ".";
+        if (request.careWarning() != null && !request.careWarning().isBlank()) {
+            feedback += " Lưu ý của bác sĩ: " + request.careWarning().strip();
+        }
+        incidents.close(me, incidentId, feedback);
         return result;
     }
 
@@ -112,7 +121,16 @@ public class HorseTreatmentService {
         return horse;
     }
 
+    private static String lockReason(TreatmentExamRequest request) {
+        if (request.lockReason() != null && !request.lockReason().isBlank()) return request.lockReason().strip();
+        if (request.severity() == Severity.SEVERE) return "Chấn thương nặng";
+        throw ApiException.badRequest("Vui lòng nhập lý do khóa huấn luyện.");
+    }
+
     private Examination saveExam(Horse horse, AuthUser me, TreatmentExamRequest request, Long incidentId) {
+        if (incidentId == null && request.careWarning() != null && !request.careWarning().isBlank()) {
+            throw ApiException.badRequest("Chỉ gửi lưu ý cho người báo khi khám sự cố.");
+        }
         if (request.severity() != null && (request.injuryLocation() == null || request.injuryLocation().isBlank())) {
             throw ApiException.badRequest("Vui lòng chọn vị trí chấn thương.");
         }
@@ -122,6 +140,7 @@ public class HorseTreatmentService {
             throw ApiException.badRequest("Phiếu xác nhận hồi phục không được kèm chấn thương mới, khóa hoặc hẹn tái khám.");
         }
         boolean placeLock = request.severity() == Severity.SEVERE || request.placeLock();
+        String reason = placeLock ? lockReason(request) : null;
         HealthStatus status = conclusion(horse, request, incidentId != null, placeLock);
         var vet = users.findById(me.id()).orElseThrow();
         ExamType type = incidentId == null ? ExamType.FOLLOW_UP : ExamType.INCIDENT;
@@ -140,10 +159,7 @@ public class HorseTreatmentService {
                 type.label(), exam.getExamDate().toLocalDate());
         EmergencyTrainingLockService.Result lock = null;
         if (placeLock && !locks.isLocked(horse)) {
-            String reason = request.lockReason();
-            if (reason == null || reason.isBlank()) reason = request.severity() == Severity.SEVERE
-                    ? "Chấn thương nặng" : "Theo chỉ định của bác sĩ";
-            lock = emergencyLocks.placeForExam(exam, reason.strip());
+            lock = emergencyLocks.placeForExam(exam, reason);
         } else {
             raceEntries.cancelForMedicalRestriction(horse);
         }

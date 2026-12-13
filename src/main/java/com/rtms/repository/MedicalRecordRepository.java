@@ -33,6 +33,8 @@ public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Lo
 
     Optional<MedicalRecord> findFirstByHorse_IdOrderByExamDateDescIdDesc(Long horseId);
 
+    boolean existsByRoutineStall_Area_IdAndRoutineScheduledFor(Integer areaId, LocalDate date);
+
     boolean existsByHorse_IdAndRoutineScheduledFor(Long horseId, LocalDate scheduledFor);
 
     @Query("""

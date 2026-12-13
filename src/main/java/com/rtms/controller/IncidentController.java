@@ -2,7 +2,9 @@ package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.CloseIncidentRequest;
+import com.rtms.dto.request.HorseConditionReportRequest;
 import com.rtms.dto.response.IncidentResponse;
+import com.rtms.dto.response.NotificationResponse;
 import com.rtms.entity.enums.IncidentStatus;
 import com.rtms.entity.enums.IncidentType;
 import com.rtms.response.PageResponse;
@@ -37,6 +39,24 @@ public class IncidentController {
                                    @RequestParam(required = false) String description,
                                    @RequestPart("photos") List<MultipartFile> photos) {
         return service.report(user, horseId, incidentType, description, photos);
+    }
+
+    @Operation(summary = "Groom gửi tình trạng ngựa cho bác sĩ, không cần ảnh")
+    @PostMapping("/condition-reports")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('GROOM')")
+    public IncidentResponse reportCondition(@AuthenticationPrincipal AuthUser user,
+                                            @Valid @RequestBody HorseConditionReportRequest request) {
+        return service.reportCondition(user, request);
+    }
+
+    @Operation(summary = "Thông báo chưa đọc về báo cáo và kết quả khám của người đang đăng nhập")
+    @GetMapping("/notifications")
+    @PreAuthorize("hasAnyRole('VETERINARIAN','GROOM')")
+    public PageResponse<NotificationResponse> notifications(@AuthenticationPrincipal AuthUser user,
+                                                             @RequestParam(defaultValue = "0") int page,
+                                                             @RequestParam(defaultValue = "10") int size) {
+        return service.unread(user, page, size);
     }
 
     @Operation(summary = "Hộp thư sự cố: chưa xong và khẩn trước (Groom chỉ thấy ngựa mình chăm hoặc mình báo)")

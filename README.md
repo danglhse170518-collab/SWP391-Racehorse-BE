@@ -149,24 +149,33 @@ Giáo án mẫu được nạp tự động khi khởi động (`TrainingTemplat
 
 Mở `/horse-workflow.html` trên máy chủ backend để thử với tài khoản theo vai trò. Xem [API dành cho giao diện](API_FRONTEND.md#flow-03) và [hướng dẫn nâng cấp MySQL](database/mysql/README.md#flow-03). Để thử kê đơn, chuẩn bị thuốc đang dùng và nhập tồn vào kho thuốc trước.
 
-1. Người chăm ngựa chọn ô chuồng của mình, gửi sự cố kèm 1–5 ảnh. Bác sĩ mở **Sự cố cần xử lý**, tiếp nhận và lập bệnh án. Đơn thuốc, phí khám, thay đổi tồn kho và trạng thái sự cố được lưu trong một giao dịch.
-2. Chấn thương nhẹ đưa ngựa vào theo dõi. Mức vừa và nặng chuyển sang chấn thương. Mức nặng tự khóa tập. Bác sĩ cũng có thể đặt khóa khẩn cấp từ hồ sơ y tế.
+1. Groom chọn ngựa ở ô chuồng mình phụ trách, mô tả tình trạng, thêm ảnh nếu có và nhấn **Gửi bác sĩ**. Từ thông báo, bác sĩ chọn **Mở báo cáo** rồi **Tiếp nhận và khám**, ghi chẩn đoán và kê thuốc nếu cần. Hệ thống lưu bệnh án, phí khám, thay đổi tồn kho và trạng thái báo cáo trong cùng một giao dịch. Groom nhận thông báo khi bác sĩ tiếp nhận và khi khám xong.
+2. Bác sĩ có thể gửi lưu ý chăm sóc cho Groom mà vẫn giữ lịch tập. Nếu chọn **Khóa huấn luyện**, bác sĩ phải nhập lý do. Chấn thương nhẹ đưa ngựa vào theo dõi. Mức vừa và nặng chuyển sang chấn thương. Mức nặng tự khóa tập. Bác sĩ cũng có thể đặt khóa khẩn cấp từ hồ sơ y tế.
 3. Khóa tập hủy buổi Vừa/Nặng đã lên lịch từ hôm nay, giữ lịch Nhẹ và cảnh báo buổi đang diễn ra. Chấn thương, cách ly hoặc khóa tập hủy các lượt đua còn hiệu lực chưa diễn ra. Hệ thống giữ khoản phí đã vào hóa đơn.
 4. Trong **Theo dõi điều trị**, bác sĩ tái khám và xác nhận hồi phục rồi gỡ khóa. HLV xếp lại các buổi đã hủy. Giáo án tiếp theo phải bắt đầu bằng Hồi phục.
 5. Khi nhận ngựa, hệ thống tạo lịch từ các ngày chăm sóc gần nhất đã biết. Bác sĩ theo dõi lịch quá hạn và ghi nhận hoàn tất trong **Chăm sóc dự phòng**. **Sức khỏe theo khu chuồng** hiển thị trạng thái từng ngựa và khóa tập.
+
+### Lịch khám định kỳ
+
+Trong `/horse-workflow.html`, Club Manager mở **Lịch khám định kỳ theo khu chuồng**, chọn khu, ngày áp dụng, chu kỳ tuần và ca sáng hoặc chiều cho từng ngày. Ví dụ, chọn sáng thứ Hai và chiều thứ Năm với chu kỳ 1 tuần. Mỗi ngày chọn tối đa một ca cho mỗi khu. Khu chưa cấu hình không tự lên lịch.
+
+Hệ thống sinh lịch lúc 00:00 thứ Hai theo giờ Việt Nam và chuẩn bị trước thứ Hai kế tiếp. Trước ngày khám một ngày, tất cả bác sĩ trực đúng ca nhận thông báo trong ứng dụng nếu khu có ngựa cần khám. Bác sĩ nào trong ca cũng có thể khám. Mỗi ngựa chỉ có một kết quả theo lịch trong ngày. Nếu chưa có bác sĩ trực thì quản lý được nhắc bổ sung ca.
 
 ## Flow 04 – Sự cố chuồng trại (BR-24)
 
 | Ai | Method | Path | Việc |
 |---|---|---|---|
+| Groom | POST (JSON) | `/api/incidents/condition-reports` | Cần `horseId` và `description`. Có thể thêm `incidentType`. Báo nhanh không cần ảnh |
+| Thú y, Groom | GET | `/api/incidents/notifications` | Thông báo chưa đọc của người đăng nhập, mới nhất trước |
 | Groom | POST (multipart) | `/api/incidents` | `horseId`, `incidentType` (OFF_FEED, COLIC_SIGNS, FEVER, HOOF_SCRATCH, LAMENESS, OTHER), `description`, `photos` (1-5 ảnh JPG/PNG, mỗi ảnh ≤ 5 MB) |
 | Thú y, Quản lý, HLV, Groom | GET | `/api/incidents?status=&horseId=&urgent=` | Hộp thư sự cố: chưa xong và khẩn trước; Groom chỉ thấy ngựa mình chăm hoặc mình báo |
 | Thú y, Quản lý, HLV, Groom | GET | `/api/incidents/{id}` | Chi tiết kèm ảnh |
 | Thú y | POST | `/api/incidents/{id}/acknowledge` | Nhận xử lý (báo Groom) |
 | Thú y | POST | `/api/incidents/{id}/close` | `{ note }` đóng sự cố (báo Groom) |
 
-Groom chỉ báo được cho ngựa đang ở trung tâm trong ô mình chăm; loại Khác bắt buộc mô tả. Bác sĩ phụ trách ngựa
-được báo ngay (chưa có bác sĩ phụ trách thì báo mọi bác sĩ); đau bụng và sốt có tiêu đề KHẨN. Ảnh lưu trên Cloudinary.
+Groom gửi báo cáo trực tiếp cho ngựa trong ô mình chăm. Khi xác nhận việc được giao, kể cả việc được giao lại, Groom có thể chọn `abnormal=true` để tạo báo cáo từ ghi chú. Mỗi lần xác nhận chỉ tạo một báo cáo.
+
+Bác sĩ phụ trách ngựa nhận thông báo trong ứng dụng. Nếu chưa có bác sĩ phụ trách đang hoạt động, hệ thống báo cho tất cả bác sĩ đang hoạt động. Nếu không có người nhận, hệ thống trả lỗi 409 và không lưu báo cáo hay xác nhận việc kèm báo cáo. Đau bụng và sốt có tiêu đề KHẨN. Ảnh lưu trên Cloudinary.
 
 ## Biến môi trường
 

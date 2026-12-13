@@ -1,7 +1,10 @@
 package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.HorseConditionReportRequest;
 import com.rtms.dto.response.IncidentResponse;
+import com.rtms.dto.response.NotificationResponse;
+import com.rtms.entity.CareTask;
 import com.rtms.entity.Horse;
 import com.rtms.entity.Incident;
 import com.rtms.entity.IncidentPhoto;
@@ -13,6 +16,7 @@ import com.rtms.entity.enums.RoleCode;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.IncidentRepository;
 import com.rtms.repository.HorseRepository;
+import com.rtms.repository.NotificationRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
@@ -26,8 +30,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Groom báo sự cố của ngựa (BR-24): loại, mô tả, 1-5 ảnh JPG/PNG tối đa 5 MB; báo bác sĩ thú y ngay,
- * đau bụng và sốt là khẩn. Bác sĩ nhận xử lý rồi đóng sự cố kèm ghi chú (khám bệnh chi tiết thuộc Flow 03).
+ * Báo cáo nhanh, dấu hiệu bất thường khi chăm sóc và sự cố kèm ảnh (BR-24) dùng chung hồ sơ.
+ * Bác sĩ tiếp nhận và lập bệnh án theo Flow 03. Đau bụng và sốt được đánh dấu khẩn.
  */
 @Service
 @RequiredArgsConstructor
@@ -45,6 +49,7 @@ public class IncidentService {
     private final UserRepository userRepository;
     private final CloudinaryService cloudinary;
     private final NotificationService notificationService;
+    private final NotificationRepository notifications;
     private final AuditLogService auditLogService;
 
     public record ReportableHorse(Long id, String name, String code, String stallCode) {}
@@ -55,28 +60,74 @@ public class IncidentService {
                 .map(h -> new ReportableHorse(h.getId(), h.getName(), h.getCode(), h.getStall().getCode())).toList();
     }
 
+    @Transactional(readOnly = true)
+    public PageResponse<NotificationResponse> unread(AuthUser me, int page, int size) {
+        String prefix = me.role() == RoleCode.GROOM ? LINK_GROOM : LINK_VET;
+        return PageResponse.of(notifications.findByUser_IdAndReadFalseAndLinkStartingWithOrderByIdDesc(
+                me.id(), prefix, PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)))),
+                NotificationResponse::from);
+    }
+
+    @Transactional
+    public IncidentResponse reportCondition(AuthUser me, HorseConditionReportRequest request) {
+        if (request.description() == null || request.description().isBlank()) {
+            throw ApiException.badRequest("Vui lòng mô tả tình trạng ngựa.");
+        }
+        return submit(me, request.horseId(), request.incidentType() == null ? IncidentType.OTHER : request.incidentType(),
+                request.description(), List.of());
+    }
+
     @Transactional
     public IncidentResponse report(AuthUser me, Long horseId, IncidentType type, String description,
                                    List<MultipartFile> photos) {
+        List<MultipartFile> files = photos == null ? List.of() : photos.stream().filter(f -> f != null && !f.isEmpty()).toList();
+        if (files.isEmpty()) throw ApiException.badRequest("Vui lòng đính kèm ít nhất 1 ảnh.");
+        return submit(me, horseId, type, description, files);
+    }
+
+    private IncidentResponse submit(AuthUser me, Long horseId, IncidentType type, String description,
+                                    List<MultipartFile> files) {
         if (me.role() != RoleCode.GROOM) throw ApiException.forbidden("Chỉ người chăm ngựa báo sự cố.");
         if (horseId == null || type == null) throw ApiException.badRequest("Vui lòng chọn ngựa và loại sự cố.");
         Horse horse = horseService.getById(horseId);
-        if (horse.getLifeStatus() != LifeStatus.ACTIVE) {
-            throw ApiException.badRequest("Chỉ báo sự cố cho ngựa đang ở trung tâm.");
-        }
         CareAccess.checkCanViewHorse(horse, me);
         String text = description == null || description.isBlank() ? null : description.trim();
         if (text != null && text.length() > 1000) throw ApiException.badRequest("Mô tả tối đa 1000 ký tự.");
         if (type == IncidentType.OTHER && text == null) throw ApiException.badRequest("Vui lòng mô tả sự cố.");
-        List<MultipartFile> files = photos == null ? List.of() : photos.stream().filter(f -> f != null && !f.isEmpty()).toList();
-        if (files.isEmpty()) throw ApiException.badRequest("Vui lòng đính kèm ít nhất 1 ảnh.");
         if (files.size() > MAX_PHOTOS) throw ApiException.badRequest("Tối đa " + MAX_PHOTOS + " ảnh cho một sự cố.");
         for (MultipartFile f : files) {
             if (!PHOTO_TYPES.contains(f.getContentType())) throw ApiException.badRequest("Ảnh chỉ nhận JPG hoặc PNG.");
             if (f.getSize() > MAX_PHOTO_BYTES) throw ApiException.badRequest("Mỗi ảnh tối đa 5 MB.");
         }
 
-        User groom = userRepository.getReferenceById(me.id());
+        String title = (type.urgent() ? "Sự cố KHẨN: " : files.isEmpty() ? "Báo tình trạng: " : "Sự cố mới: ")
+                + type.label() + " - " + horse.getName();
+        return createAndNotify(horse, userRepository.getReferenceById(me.id()), type, text, files, title);
+    }
+
+    // Việc có thể được giao lại cho Groom khác. confirm đã khóa việc và kiểm tra người được giao.
+    @Transactional
+    void reportAbnormalTask(CareTask task) {
+        String text = "Phát hiện bất thường khi " + task.getTaskType().getDisplayName().toLowerCase()
+                + (CareAccess.isBlank(task.getGroomNote()) ? "." : ": " + task.getGroomNote());
+        createAndNotify(task.getHorse(), task.getGroom(), IncidentType.OTHER, text, List.of(),
+                "Ngựa " + task.getHorse().getName() + " có dấu hiệu bất thường");
+    }
+
+    private IncidentResponse createAndNotify(Horse horse, User groom, IncidentType type, String text,
+                                             List<MultipartFile> files, String title) {
+        if (horse.getLifeStatus() != LifeStatus.ACTIVE || horse.isDeleted()) {
+            throw ApiException.badRequest("Chỉ báo sự cố cho ngựa đang ở trung tâm.");
+        }
+        if (horse.getStall() == null || !horse.getStall().isActive()) {
+            throw ApiException.conflict("Ô chuồng của ngựa không còn hoạt động.");
+        }
+        User vet = horse.getVet();
+        List<User> recipients = vet != null && vet.isActive() && vet.getRole().getCode() == RoleCode.VETERINARIAN
+                ? List.of(vet) : userRepository.findByRole_CodeAndActiveTrue(RoleCode.VETERINARIAN);
+        if (recipients.isEmpty()) {
+            throw ApiException.conflict("Chưa có bác sĩ đang hoạt động để nhận báo cáo. Vui lòng liên hệ quản lý.");
+        }
         Incident incident = Incident.builder().horse(horse).reportedBy(groom).incidentType(type).description(text)
                 .urgent(type.urgent()).reportedAt(LocalDateTime.now()).build();
         for (MultipartFile f : files) {
@@ -87,18 +138,21 @@ public class IncidentService {
         }
         incident = incidentRepository.save(incident);
 
-        String title = (incident.isUrgent() ? "Sự cố KHẨN: " : "Sự cố mới: ") + type.label() + " - " + horse.getName();
-        String content = "Ngựa " + horse.getName() + (horse.getStall() == null ? "" : " (ô " + horse.getStall().getCode() + ")")
-                + ": " + type.label() + (text == null ? "" : ". " + text);
-        User vet = horse.getVet();
-        if (vet != null && vet.isActive()) {
-            notificationService.notify(vet, title, content, LINK_VET + incident.getId());
-        } else {
-            notificationService.notifyRole(RoleCode.VETERINARIAN, title, content, LINK_VET + incident.getId());
+        String content = preview(groom.getFullName() + " báo về ngựa " + horse.getName() + " (ô "
+                + horse.getStall().getCode() + ")" + (text == null ? "." : ": " + text));
+        for (User recipient : recipients) {
+            notificationService.notify(recipient, title, content, LINK_VET + incident.getId());
         }
         auditLogService.log(groom, "INCIDENT_REPORT", "incidents", incident.getId(),
                 type.label() + (incident.isUrgent() ? " (khẩn)" : "") + " - ngựa " + horse.getCode());
         return IncidentResponse.from(incident);
+    }
+
+    // Bản gốc vẫn lưu đủ 1000 ký tự. Chừa chỗ cho tên ngựa, Groom và ô chuồng trong thông báo.
+    private static String preview(String text) {
+        if (text.length() <= 1000) return text;
+        int end = Character.isHighSurrogate(text.charAt(998)) ? 998 : 999;
+        return text.substring(0, end) + "…";
     }
 
     /** Hộp thư sự cố: bác sĩ, Club Manager, HLV xem hết; Groom xem sự cố của ngựa mình chăm hoặc mình báo. */
@@ -121,6 +175,7 @@ public class IncidentService {
         Incident i = lockIncident(id);
         if (i.getStatus() != IncidentStatus.OPEN) throw ApiException.conflict("Sự cố này đã có bác sĩ nhận xử lý.");
         User vet = userRepository.getReferenceById(me.id());
+        notifications.findByUser_IdAndLinkAndReadFalse(me.id(), LINK_VET + id).forEach(n -> n.setRead(true));
         i.setStatus(IncidentStatus.IN_PROGRESS);
         i.setHandledBy(vet);
         i.setHandledAt(LocalDateTime.now());
@@ -144,7 +199,7 @@ public class IncidentService {
         i.setHandlingNote(note.trim());
         auditLogService.log(vet, "INCIDENT_CLOSE", "incidents", i.getId(), note.trim());
         notificationService.notify(i.getReportedBy(), "Sự cố đã được xử lý",
-                i.getIncidentType().label() + " - ngựa " + i.getHorse().getName() + ": " + note.trim(),
+                preview(i.getIncidentType().label() + " - ngựa " + i.getHorse().getName() + ": " + note.trim()),
                 LINK_GROOM + i.getId());
         return IncidentResponse.from(i);
     }

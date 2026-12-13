@@ -4,6 +4,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rtms.config.security.AuthUser;
 import com.rtms.entity.Horse;
 import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.RoutineExamRound;
+import com.rtms.entity.VetShift;
+import com.rtms.entity.enums.ShiftType;
+import com.rtms.repository.RoutineExamRoundRepository;
+import com.rtms.repository.VetShiftRepository;
 import com.rtms.entity.Stall;
 import com.rtms.entity.StableArea;
 import com.rtms.entity.User;
@@ -68,6 +73,8 @@ class HorseControllerTest {
     StableAreaRepository stableAreas;
     @Autowired
     RoutineExamScheduleService routineSchedule;
+    @Autowired RoutineExamRoundRepository rounds;
+    @Autowired VetShiftRepository shifts;
     @Autowired com.rtms.service.PreventiveCareService preventiveCare;
     @Autowired com.rtms.repository.NotificationRepository notifications;
 
@@ -231,23 +238,20 @@ class HorseControllerTest {
         long vetId = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow().getId();
         var vet = as(RoleCode.VETERINARIAN, vetId);
         var area = stableAreas.save(StableArea.builder().name("Khu kiểm tra lịch").build());
-        if (area.getId() % 2 == 0) {
-            area = stableAreas.save(StableArea.builder().name("Khu kiểm tra thứ Hai").build());
-        }
+        var monday = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).with(DayOfWeek.MONDAY);
+        shifts.save(new VetShift(users.getReferenceById(vetId), monday, ShiftType.MORNING));
+        rounds.save(new RoutineExamRound(area, monday, ShiftType.MORNING));
         var stall = stalls.save(Stall.builder().code("KS-01").area(area).build());
         Horse horse = horses.saveAndFlush(Horse.builder().name("Ngựa có lịch").sex(HorseSex.MALE)
                 .lifeStatus(LifeStatus.ACTIVE).stall(stall).build());
         String schedulePath = "/api/routine-exams/schedule";
         String entry = "$.items[?(@.horseId == " + horse.getId() + ")]";
-        var schedule = routineSchedule.currentWeek();
-        var slot = schedule.items().stream().filter(item -> item.horseId().equals(horse.getId())).findFirst().orElseThrow();
-        org.assertj.core.api.Assertions.assertThat(slot.scheduledFor().getDayOfWeek()).isEqualTo(DayOfWeek.MONDAY);
         mvc.perform(get(schedulePath).with(vet)).andExpect(status().isOk())
                 .andExpect(jsonPath(entry + ".stallCode").value(Matchers.hasItem("KS-01")));
         mvc.perform(get(schedulePath).with(as(RoleCode.HORSE_OWNER, ownerId()))).andExpect(status().isForbidden());
-        routineSchedule.sendDueReminders(slot.scheduledFor());
-        routineSchedule.sendDueReminders(slot.scheduledFor());
-        String link = "/horse-workflow.html?routineDate=" + slot.scheduledFor() + "&areaId=" + area.getId();
+        routineSchedule.sendDueReminders(monday.minusDays(1));
+        routineSchedule.sendDueReminders(monday.minusDays(1));
+        String link = "/horse-workflow.html?routineDate=" + monday + "&areaId=" + area.getId() + "&shiftType=MORNING";
         mvc.perform(get("/api/routine-exams/reminders").with(vet)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.link == '" + link + "')]").value(Matchers.hasSize(1)));
 
@@ -256,16 +260,16 @@ class HorseControllerTest {
                 {"healthStatus":"INJURED","weightKg":481,"note":"Kiểm tra chân","scheduledFor":"%s","stallId":%d}
                 """;
         mvc.perform(post(path).with(vet).contentType("application/json")
-                        .content(exam.formatted(slot.scheduledFor(), stall.getId() + 10000)))
+                        .content(exam.formatted(monday, stall.getId() + 10000)))
                 .andExpect(status().isConflict());
         mvc.perform(post(path).with(vet).contentType("application/json")
-                        .content(exam.formatted(slot.scheduledFor(), stall.getId())))
+                        .content(exam.formatted(monday, stall.getId())))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.healthStatus").value("INJURED"))
                 .andExpect(jsonPath("$.note").value("Kiểm tra chân"));
         mvc.perform(get(schedulePath).with(vet)).andExpect(status().isOk())
                 .andExpect(jsonPath(entry + ".status").value(Matchers.hasItem("COMPLETED")));
         mvc.perform(post(path).with(vet).contentType("application/json")
-                        .content(exam.formatted(slot.scheduledFor(), stall.getId())))
+                        .content(exam.formatted(monday, stall.getId())))
                 .andExpect(status().isConflict());
     }
 

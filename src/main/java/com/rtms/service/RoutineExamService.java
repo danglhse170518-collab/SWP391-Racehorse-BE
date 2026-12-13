@@ -30,17 +30,19 @@ public class RoutineExamService {
     private final UserRepository users;
     private final AuditLogService audit;
     private final RoutineExamScheduleService schedule;
+    private final VetShiftService calendar;
     private final CostEntryService costs;
 
     @Transactional
     public RoutineExamResponse record(Long id, AuthUser me, RoutineExamRequest request) {
+        boolean scheduled = request.scheduledFor() != null || request.stallId() != null;
+        if (scheduled) calendar.lockCalendar();
         Horse horse = horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         requireActive(horse);
         if (request.healthStatus() == HealthStatus.ELIGIBLE && HorseTreatmentService.needsFollowUp(horse)) {
             throw ApiException.conflict("Vui lòng xác nhận hết bệnh bằng phiếu tái khám trong Theo dõi điều trị.");
         }
-        var stall = request.scheduledFor() != null || request.stallId() != null
-                ? schedule.requireDueSlot(horse, request.scheduledFor(), request.stallId()) : null;
+        var stall = scheduled ? schedule.requireDueSlot(horse, request.scheduledFor(), request.stallId(), me.id()) : null;
         var vet = users.findById(me.id()).orElseThrow();
         MedicalRecord exam = exams.save(MedicalRecord.builder()
                 .examType(ExamType.ROUTINE)

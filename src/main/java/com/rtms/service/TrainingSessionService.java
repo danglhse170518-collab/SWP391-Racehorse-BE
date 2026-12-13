@@ -340,7 +340,7 @@ public class TrainingSessionService {
             if (horse.getTrainer() != null) {
                 notificationService.notify(horse.getTrainer(), "Khoá huấn luyện: đã huỷ buổi tập của " + horse.getName(),
                         "Ngựa " + horse.getName() + " bị khoá huấn luyện nên " + list.size()
-                                + " buổi tập Vừa/Nặng sắp tới đã bị huỷ.", LINK_SCHEDULE);
+                                + " buổi tập Vừa/Nặng sắp tới đã bị huỷ. Lý do: " + reason, LINK_SCHEDULE);
             }
             list.forEach(s -> {
                 if (s.getGroom() != null) notifyGroom(s.getGroom(), s, "Buổi tập đã bị huỷ");
