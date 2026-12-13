@@ -1,6 +1,7 @@
 package com.rtms.dto.response;
 
 import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.ShiftType;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -11,5 +12,6 @@ public record RoutineExamScheduleResponse(LocalDate today, List<Entry> items) {
 
     public record Entry(Integer areaId, String areaName, Integer stallId, String stallCode,
                         Long horseId, String horseCode, String horseName, HealthStatus healthStatus,
-                        BigDecimal weightKg, LocalDate scheduledFor, Status status, Long examId) {}
+                        BigDecimal weightKg, LocalDate scheduledFor, Status status, Long examId,
+                        ShiftType shiftType, List<RoutineExamPlanningResponse.Vet> onDuty) {}
 }

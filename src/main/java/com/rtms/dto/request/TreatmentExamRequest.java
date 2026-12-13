@@ -23,6 +23,7 @@ public record TreatmentExamRequest(
         HealthStatus healthStatus,
         boolean placeLock,
         @Size(max = 500) String lockReason,
+        @Size(max = 250, message = "Lưu ý cho người chăm ngựa tối đa 250 ký tự.") String careWarning,
         @PositiveOrZero @Digits(integer = 12, fraction = 0) BigDecimal examFee,
         @Size(max = 50) List<@NotNull @Valid Medicine> medicines
 ) {

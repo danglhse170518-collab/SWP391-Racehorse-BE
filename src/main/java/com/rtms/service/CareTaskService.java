@@ -44,6 +44,7 @@ public class CareTaskService {
     private final StallService stallService;
     private final CostEntryService costEntryService;
     private final NotificationService notificationService;
+    private final IncidentService incidents;
     private final CareTaskSettings settings;
 
     // ---------- Sinh việc (00:05) ----------
@@ -209,12 +210,7 @@ public class CareTaskService {
         if (!CareAccess.isBlank(req.note())) t.setGroomNote(req.note().trim());
 
         if (t.getTaskType() == CareTaskType.FEEDING) checkLowIntake(horse);
-        if (req.abnormal()) {
-            notificationService.notifyRole(RoleCode.VETERINARIAN, "Ngựa " + horse.getName() + " có dấu hiệu bất thường",
-                    "Người chăm ngựa báo khi " + t.getTaskType().getDisplayName().toLowerCase() + ": "
-                            + (CareAccess.isBlank(req.note()) ? "không ghi chú" : req.note().trim()),
-                    "/horses/" + horse.getId());
-        }
+        if (req.abnormal()) incidents.reportAbnormalTask(t);
         return CareTaskResponse.from(t, LocalDateTime.now());
     }
 

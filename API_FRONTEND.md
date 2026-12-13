@@ -443,11 +443,32 @@ Bác sĩ thú y dùng `GET /api/horses?status=ACTIVE&page=0&size=20` để lấy
 
 Chỉ vai trò `VETERINARIAN` gọi được hai API kiểm tra. Ngựa phải ở trạng thái `ACTIVE` để ghi kết quả. Cân nặng bắt buộc từ 50 đến 1.500 kg, tối đa một chữ số thập phân. Ghi chú tùy chọn, tối đa 1.000 ký tự. Kết quả lưu ở `medical_records` với loại `ROUTINE` và cập nhật sức khỏe, cân nặng hiện tại trên `horses` trong cùng giao dịch.
 
-Trong tab **Lịch khám định kỳ theo chuồng**, `GET /api/routine-exams/schedule` trả lịch tuần hiện tại theo giờ Việt Nam và trạng thái `UPCOMING`, `DUE`, `OVERDUE` hoặc `COMPLETED`. Quy tắc tạm thời xếp khu có ID lẻ vào thứ Hai và khu có ID chẵn vào thứ Năm. Áp dụng cho ngựa đang hoạt động có ô chuồng đang sử dụng. Ngựa vào chuồng sau ngày khám của khu sẽ lên lịch từ tuần tiếp theo.
+#### Cấu hình lịch khám theo khu chuồng
 
-Khi lưu phiếu theo lịch, gửi thêm `scheduledFor` (ngày kế hoạch) và `stallId` (ô trong lịch) cùng dữ liệu khám. Có thể lưu lịch đến hạn hoặc quá hạn trong tuần hiện tại. Máy chủ kiểm tra lại ô hiện tại, lưu ngày kế hoạch và ô chuồng trên bệnh án và trả `409` khi đã có kết quả hoặc lịch đã thay đổi. Phiếu ngoài lịch giữ cách gửi cũ.
+Club Manager chọn khu chuồng, ngày bắt đầu, số tuần giữa hai đợt và ca khám từng ngày. Mỗi khu có một cấu hình, mỗi ngày có tối đa một ca khám cho khu đó. Ví dụ khám sáng thứ Hai và chiều thứ Năm, lặp hai tuần một lần.
 
-`GET /api/routine-exams/reminders` trả thông báo khám của bác sĩ hiện tại. Tác vụ chạy mỗi 5 phút, tạo tối đa một thông báo trong hệ thống cho mỗi bác sĩ, khu và ngày khám khi khu còn ngựa chưa khám. Đánh dấu đã đọc bằng API thông báo hiện có.
+```json
+{
+  "startDate": "2026-12-14",
+  "intervalWeeks": 2,
+  "shifts": {"MONDAY": "MORNING", "THURSDAY": "AFTERNOON"}
+}
+```
+
+| Vai trò | API | Cách dùng |
+|---|---|---|
+| Club Manager | `GET /api/stable-areas` | Bỏ các khu có `medicineStore=true`. |
+| Club Manager | `GET /api/routine-exams/plans` | Trả `today`, `plans` và `rounds` từ đầu tuần đến hết thứ Hai kế tiếp. Mỗi lượt có `areaId`, `areaName`, `scheduledFor`, `shiftType` và danh sách `onDuty` gồm mã, tên các bác sĩ trực. |
+| Club Manager | `PUT /api/routine-exams/plans/{areaId}` | Tạo hoặc thay toàn bộ cấu hình bằng JSON trên. Dùng ngày hiện tại hoặc tương lai khi tạo. Khi sửa có thể giữ ngày bắt đầu cũ. |
+| Club Manager | `DELETE /api/routine-exams/plans/{areaId}` | Dừng lặp. Gỡ các lượt từ hôm nay chưa có kết quả. Lượt đã ghi phiếu và lịch sử vẫn được giữ. |
+| Bác sĩ | `GET /api/routine-exams/schedule` | Xem các ngựa cần khám ở khu thuộc đúng ca đang được giao. Chủ nhật xem được cả lịch thứ Hai hôm sau. Nhóm theo `areaId` và `scheduledFor`, hiện `shiftType`, `onDuty` và trạng thái `UPCOMING`, `DUE`, `OVERDUE` hoặc `COMPLETED`. |
+| Bác sĩ | `GET /api/routine-exams/reminders` | Thông báo lịch còn thuộc ca của mình. Đánh dấu đã đọc qua `POST /api/notifications/{id}/read`. |
+
+- `intervalWeeks` là số nguyên dương. Tuần bắt đầu từ thứ Hai. Nếu ngày áp dụng đã qua tất cả các ngày được chọn trong tuần, chu kỳ tính từ tuần sau. Nhận từ `MONDAY` đến `SATURDAY` với ca `MORNING` (08:00–12:00) hoặc `AFTERNOON` (13:00–17:00).
+- Máy chủ sinh lịch lúc 00:00 thứ Hai theo giờ Việt Nam, tạo trước cả thứ Hai kế tiếp để kịp nhắc vào Chủ nhật. Hệ thống cũng tạo lịch khi lưu cấu hình và khi khởi động lại. Khu chưa cấu hình không có lịch tự động. Ngày nghỉ trong lịch CLB được ẩn khỏi lịch khám và không gửi nhắc ca.
+- Hệ thống kiểm tra 5 phút một lần trong ngày trước khám. Mỗi bác sĩ trực đúng ca nhận một thông báo cho mỗi khu, ngày và ca có ngựa cần khám. Nếu ca trống, quản lý được nhắc bổ sung lịch trực qua `POST /api/vet-shifts`. Không truyền mã bác sĩ vào lịch lặp. Khi đổi lịch trực, quyền khám và danh sách người nhận cũng đổi theo.
+- Khi ghi phiếu theo lịch, gửi thêm `scheduledFor` và `stallId`. Máy chủ kiểm tra lại ca trực và ô đang có ngựa. Lịch đến hạn hoặc quá hạn trong tuần hiện tại mới được lưu. Bác sĩ ngoài ca nhận `403`. Khi đã có kết quả hoặc lịch không còn hợp lệ, API trả `409`. Tải lại danh sách để thấy phiếu đồng nghiệp đã lưu. Phiếu ngoài lịch vẫn dùng dữ liệu cũ và không đánh dấu hoàn thành lượt khám.
+
 
 ### Theo dõi điều trị
 
@@ -570,6 +591,11 @@ Xem [hướng dẫn triển khai FE](FE_FLOW_03.md) để biết từng vai trò
 | Vai trò | API | Cách dùng |
 |---|---|---|
 | Groom | GET /api/incidents/reportable-horses | Ngựa đang ở ô chuồng được giao |
+| Groom | POST /api/incidents/condition-reports | JSON gồm horseId và description từ 1 đến 1.000 ký tự. Có thể thêm incidentType, mặc định OTHER. Không cần ảnh |
+| Groom | POST /api/care-tasks/{id}/confirm | Gửi abnormal=true để tạo cùng loại báo cáo từ việc chăm sóc và note, không cần gọi API báo cáo lần hai |
+| Groom, bác sĩ | GET /api/incidents/notifications | Thông báo chưa đọc của chính mình. Hỗ trợ page và size |
+| Groom, bác sĩ | GET /api/incidents/{id} | Mở báo cáo theo mã ở cuối link thông báo |
+| Groom, bác sĩ | POST /api/notifications/{notificationId}/read | Đánh dấu đã đọc khi mở báo cáo thành công |
 | Groom | POST /api/incidents | multipart/form-data gồm horseId, incidentType, description và 1–5 ảnh photos. Sốt và dấu hiệu đau bụng được đánh dấu khẩn |
 | Bác sĩ | GET /api/incidents | Lọc theo status, horseId, urgent, page và size |
 | Bác sĩ | POST /api/incidents/{id}/acknowledge | Nhận xử lý sự cố OPEN, chuyển thành IN_PROGRESS |
@@ -579,14 +605,19 @@ Xem [hướng dẫn triển khai FE](FE_FLOW_03.md) để biết từng vai trò
 | Bác sĩ lập phiếu | PATCH /api/medical-records/{id} | Trong 24 giờ, sửa các trường lâm sàng. Chỉ đổi mức độ của bệnh án mới nhất khi chưa hồi phục. Không điều chỉnh thuốc hay phí đã ghi |
 | Bác sĩ | POST /api/medical-records/{id}/notes | Thêm ghi chú bằng đối tượng có trường note, kể cả sau 24 giờ |
 
-Ví dụ khám sự cố có kê thuốc. Thay supplyId bằng mã thuốc có tồn thực tế.
+Báo cáo được gửi tới bác sĩ phụ trách đang hoạt động. Nếu không có, hệ thống gửi cho toàn bộ bác sĩ đang hoạt động. Nếu không có bác sĩ nhận, API trả 409. Khi tiếp nhận, bác sĩ chuyển báo cáo sang IN_PROGRESS và Groom nhận thông báo. Khi bác sĩ lưu bệnh án, hệ thống đóng báo cáo và gửi lại tình trạng, lưu ý, thông tin khóa tập và ngày tái khám nếu có.
+
+Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay supplyId bằng mã thuốc có tồn thực tế.
 
 ```json
 {
   "symptoms": "Đi khập khiễng",
   "diagnosis": "Chấn thương chân trước",
   "injuryLocation": "Chân trước",
-  "severity": "SEVERE",
+  "severity": "MILD",
+  "careWarning": "Báo lại nếu tình trạng thay đổi",
+  "placeLock": true,
+  "lockReason": "Cần nghỉ tập đến khi tái khám",
   "treatmentPlan": "Theo dõi theo chỉ định của bác sĩ",
   "followUpDate": "2030-02-10",
   "examFee": 150000,
@@ -596,7 +627,7 @@ Ví dụ khám sự cố có kê thuốc. Thay supplyId bằng mã thuốc có t
 }
 ```
 
-- Khi khám sự cố cần symptoms và diagnosis. Nếu có chấn thương, gửi cả severity và injuryLocation. MILD chuyển sang MONITORING, MODERATE và SEVERE chuyển sang INJURED. Ngựa đang cách ly vẫn được giữ cách ly. SEVERE tự khóa tập. Bác sĩ có thể dùng placeLock và lockReason khi cần. Nếu không có chấn thương mới, gửi healthStatus là ELIGIBLE hoặc MONITORING. Chỉ tái khám mới được xác nhận hồi phục.
+- Khi khám sự cố cần symptoms và diagnosis. Nếu có chấn thương, gửi cả severity và injuryLocation. MILD chuyển sang MONITORING, MODERATE và SEVERE chuyển sang INJURED. Ngựa đang cách ly vẫn được giữ cách ly. SEVERE tự khóa tập với lý do mặc định “Chấn thương nặng”. Nếu bác sĩ chủ động khóa bằng placeLock=true, lockReason phải có nội dung và tối đa 500 ký tự. Chỉ khi khám sự cố mới được gửi careWarning, tối đa 250 ký tự. Có thể gửi lưu ý này mà không khóa tập. Nếu không có chấn thương mới, gửi healthStatus là ELIGIBLE hoặc MONITORING. Chỉ tái khám mới được xác nhận hồi phục.
 - Lấy thuốc từ GET /api/supplies?category=MEDICINE và số lượng từ GET /api/supplies/stocks. Mỗi thuốc chỉ xuất hiện một lần. Trường prescription cũ chỉ lưu văn bản. Mảng medicines mới tạo giao dịch kho và chi phí MEDICAL theo giá danh mục. Nếu thiếu tồn, API trả 409 và hoàn tác cả lần khám. Chỉ thức ăn được phép âm kho.
 - POST /api/horses/{id}/treatment-exams dùng cùng các trường khám và bắt buộc recovered. GET /api/horses/{id}/medical-history gồm cả lần khám sự cố, lần tái khám, thuốc, ghi chú, phí khám và chỉ số khi nhập chuồng. GET /api/horses/{id}/treatment-exams chỉ trả các lần tái khám.
 - Khi ngựa bị khóa, chấn thương hoặc cách ly, hệ thống hủy lượt đăng ký còn hiệu lực của giải chưa diễn ra, gỡ phí đăng ký chưa lập hóa đơn và báo chủ ngựa cùng HLV đã đăng ký. Gỡ khóa không phục hồi lượt đua.

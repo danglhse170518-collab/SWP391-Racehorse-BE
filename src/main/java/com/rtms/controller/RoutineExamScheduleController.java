@@ -23,8 +23,8 @@ public class RoutineExamScheduleController {
     private final RoutineExamScheduleService schedule;
 
     @GetMapping("/schedule")
-    public RoutineExamScheduleResponse schedule() {
-        return schedule.currentWeek();
+    public RoutineExamScheduleResponse schedule(@AuthenticationPrincipal AuthUser me) {
+        return schedule.currentWeek(me);
     }
 
     @GetMapping("/reminders")
