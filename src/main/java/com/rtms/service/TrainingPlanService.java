@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Period;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -44,6 +45,9 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class TrainingPlanService {
+
+    /** Giáo án phải phủ ít nhất số ngày này (tính cả ngày đầu và ngày cuối). */
+    static final int MIN_PLAN_DAYS = 7;
 
     private final HorseService horseService;
     private final TrainingLockService lockService;
@@ -74,6 +78,10 @@ public class TrainingPlanService {
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy giáo án mẫu."));
         if (request.endDate().isBefore(request.startDate())) {
             throw ApiException.badRequest("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.");
+        }
+        if (ChronoUnit.DAYS.between(request.startDate(), request.endDate()) + 1 < MIN_PLAN_DAYS) {
+            throw ApiException.badRequest("Giáo án phải kéo dài tối thiểu " + MIN_PLAN_DAYS
+                    + " ngày (tính cả ngày bắt đầu và ngày kết thúc).");
         }
         checkHorseCanTrain(horse);
         checkRecoveryAfterLock(horse, template);

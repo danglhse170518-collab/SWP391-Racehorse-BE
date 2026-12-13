@@ -9,6 +9,7 @@ import com.rtms.entity.SessionVideo;
 import com.rtms.entity.TrainingPlan;
 import com.rtms.entity.TrainingSession;
 import com.rtms.entity.User;
+import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.PlanStatus;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.SessionStatus;
@@ -37,6 +38,7 @@ public class TrainingSessionService {
     /** Hạn Head Trainer ghi đánh giá kể từ lúc buổi tập xong (BR-18). */
     static final Duration EVALUATION_WINDOW = Duration.ofHours(48);
     private static final String LINK_SCHEDULE = "/training/schedule";
+    private static final String LINK_OWNER_SESSION = "/owner/training-sessions/";
     private static final String LINK_PENDING_VITALS = "/training/pending-vitals";
     private static final java.util.regex.Pattern VIDEO_URL = java.util.regex.Pattern.compile("^https?://\\S+$", java.util.regex.Pattern.CASE_INSENSITIVE);
 
@@ -58,15 +60,17 @@ public class TrainingSessionService {
         Horse horse = plan.getHorse();
         entityManager.flush();
         entityManager.refresh(horse, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
-        TrainingAccess.requireResponsibleTrainer(horse, user);
+        requireCanSchedule(horse, user);
         if (plan.getStatus() != PlanStatus.ACTIVE) {
             throw ApiException.badRequest("Giáo án đã đóng, không thể thêm buổi tập.");
         }
         User groom = request.groomId() == null ? null : activeGroom(request.groomId());
 
+        requireEndAfterStart(request);
         List<String> warnings = checkRules(plan, horse, request, null);
+        checkNoOverlap(horse, request, null);
         TrainingSession session = sessions.save(TrainingSession.builder().plan(plan).sessionDate(request.sessionDate())
-                .startTime(request.startTime()).distanceM(request.distanceM()).volume(blankToNull(request.volume()))
+                .startTime(request.startTime()).endTime(request.endTime()).distanceM(request.distanceM()).volume(blankToNull(request.volume()))
                 .surface(request.surface()).intensity(request.intensity()).groom(groom).status(SessionStatus.PLANNED).build());
         if (groom != null) notifyGroom(groom, session, "Bạn được giao chuẩn bị ngựa cho buổi tập");
         return TrainingSessionResponse.from(session, warnings);
@@ -80,7 +84,7 @@ public class TrainingSessionService {
         Horse horse = plan.getHorse();
         entityManager.flush();
         entityManager.refresh(horse, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
-        TrainingAccess.requireResponsibleTrainer(horse, user);
+        requireCanSchedule(horse, user);
         entityManager.refresh(session);
         requirePlanned(session, "Chỉ sửa được buổi Đã lên lịch.");
         if (plan.getStatus() != PlanStatus.ACTIVE) {
@@ -88,10 +92,13 @@ public class TrainingSessionService {
         }
         User groom = request.groomId() == null ? null : activeGroom(request.groomId());
 
+        requireEndAfterStart(request);
         List<String> warnings = checkRules(plan, horse, request, session.getId());
+        checkNoOverlap(horse, request, session.getId());
         User oldGroom = session.getGroom();
         session.setSessionDate(request.sessionDate());
         session.setStartTime(request.startTime());
+        session.setEndTime(request.endTime());
         session.setDistanceM(request.distanceM());
         session.setVolume(blankToNull(request.volume()));
         session.setSurface(request.surface());
@@ -238,7 +245,18 @@ public class TrainingSessionService {
                     .forEach(u -> session.getVideos().add(SessionVideo.builder().session(session).videoUrl(u).build()));
         }
         loadAdjustment.evaluate(session.getPlan().getHorse());
+        notifyOwnerOfEvaluation(session);
         return TrainingSessionResponse.from(session);
+    }
+
+    /** Báo chủ ngựa khi buổi tập được đánh giá; ngựa chưa có chủ thì không có ai để báo. */
+    private void notifyOwnerOfEvaluation(TrainingSession session) {
+        Horse horse = session.getPlan().getHorse();
+        if (horse.getOwner() == null) return;
+        notificationService.notify(horse.getOwner(), "Buổi tập của " + horse.getName() + " đã được đánh giá",
+                "Buổi tập ngày " + TrainingAccess.date(session.getSessionDate()) + " của " + horse.getName()
+                        + " được Head Trainer chấm " + session.getRating() + "/5.",
+                LINK_OWNER_SESSION + session.getId());
     }
 
     // ---- job: buổi bỏ lỡ -----------------------------------------------------------------------------
@@ -342,6 +360,44 @@ public class TrainingSessionService {
         var limits = new TrainingRules.Limits(settings.maxWeeklyIncreasePct(), settings.minAgeHeavyYears());
         return TrainingRules.check(candidate, horse, lockService.isLocked(horse), horseSessions, planSessions, limits,
                 LocalDate.now());
+    }
+
+    /** Head Trainer phụ trách hoặc Club Manager xếp/sửa buổi; ngựa phải còn ở CLB và đã có Head Trainer phụ trách. */
+    private void requireCanSchedule(Horse horse, AuthUser user) {
+        TrainingAccess.requireTrainerOrManager(horse, user);
+        if (horse.getLifeStatus() != LifeStatus.ACTIVE) {
+            throw ApiException.badRequest("Ngựa không còn ở trung tâm huấn luyện nên không thể xếp buổi tập.");
+        }
+        if (horse.getTrainer() == null) {
+            throw ApiException.badRequest("Ngựa chưa có Head Trainer phụ trách, vui lòng phân công trước khi xếp buổi tập.");
+        }
+    }
+
+    private static void requireEndAfterStart(SaveTrainingSessionRequest r) {
+        if (!r.endTime().isAfter(r.startTime())) {
+            throw ApiException.badRequest("Giờ kết thúc phải sau giờ bắt đầu.");
+        }
+    }
+
+    /**
+     * Chặn trùng lịch: cùng ngày, khoảng giờ giao nhau (chạm mép không tính) với buổi khác của cùng ngựa hoặc cùng Head Trainer
+     * phụ trách. Bỏ qua buổi Huỷ/Bỏ lỡ, chính buổi đang sửa và buổi cũ chưa có giờ kết thúc.
+     */
+    private void checkNoOverlap(Horse horse, SaveTrainingSessionRequest r, Long excludeId) {
+        var statuses = java.util.EnumSet.of(SessionStatus.PLANNED, SessionStatus.BLOCKED, SessionStatus.IN_PROGRESS,
+                SessionStatus.DONE);
+        for (TrainingSession other : sessions.findSameDayForConflict(r.sessionDate(), horse.getId(),
+                horse.getTrainer().getId(), statuses)) {
+            if (other.getId().equals(excludeId) || other.getStartTime() == null) continue;
+            if (r.startTime().isBefore(other.getEndTime()) && r.endTime().isAfter(other.getStartTime())) {
+                Horse otherHorse = other.getPlan().getHorse();
+                String who = otherHorse.getId().equals(horse.getId()) ? "ngựa " + horse.getName()
+                        : "Head Trainer phụ trách (ngựa " + otherHorse.getName() + ")";
+                throw ApiException.conflict("Trùng lịch: " + who + " đã có buổi tập ngày "
+                        + TrainingAccess.date(other.getSessionDate()) + " từ " + other.getStartTime() + " đến "
+                        + other.getEndTime() + ".");
+            }
+        }
     }
 
     private User activeGroom(Long groomId) {

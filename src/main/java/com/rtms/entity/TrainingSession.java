@@ -41,6 +41,10 @@ public class TrainingSession {
     @Column(name = "start_time")
     private LocalTime startTime;
 
+    /** Giờ kết thúc dự kiến; null ở buổi cũ tạo trước khi có cột này. */
+    @Column(name = "end_time")
+    private LocalTime endTime;
+
     @Column(name = "distance_m", nullable = false)
     private Integer distanceM;
 

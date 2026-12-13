@@ -43,7 +43,7 @@ Kết quả cuối là `ALL CHECKS PASSED` nếu mọi thứ đúng.
 <a id="flow-03"></a>
 ### Flow 03
 
-- Với MySQL tạo mới theo bộ SQL này, chạy V1 đến V7, sau đó V9 và V10. **Bỏ qua V8 khi đã có bảng `preventive_care`** vì V1 hiện tại đã tạo bảng cùng tên. V10 chuyển `done_date`, `done_by` và `result_note` sang cấu trúc lịch mới, giữ các cột cũ.
+- Với MySQL tạo mới theo bộ SQL này, chạy V1 đến V7, sau đó V9, V10 và V11 (V11 thêm cột `training_sessions.end_time`). **Bỏ qua V8 khi đã có bảng `preventive_care`** vì V1 hiện tại đã tạo bảng cùng tên. V10 chuyển `done_date`, `done_by` và `result_note` sang cấu trúc lịch mới, giữ các cột cũ.
 - Nếu database cũ chưa có bảng `preventive_care` sau V7, chạy V8 trước V9. Nếu đã áp dụng V9, chỉ cần chạy [V10](V10__veterinary_care.sql). Không chạy lại V9 trên database đã có `follow_up_date`.
 - Sao lưu trước khi nâng cấp. Dùng MySQL CLI hoặc Workbench với quyền tạo thủ tục tạm thời. Chọn đúng database và chạy cả file V10 trước khi khởi động backend. Script kiểm tra các cột đã có do Hibernate tạo. Các buổi Vừa/Nặng ở trạng thái `BLOCKED` từ hôm nay sẽ chuyển thành `CANCELED`.
 - Với môi trường phát triển dùng `ddl-auto=update`, Hibernate bổ sung bảng và cột ánh xạ mới. Việc chuyển dữ liệu lịch cũ vẫn cần V10. Script `test-migrations.ps1` chỉ kiểm tra V1 đến V4.

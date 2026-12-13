@@ -13,7 +13,7 @@ import java.util.List;
 
 /** Một buổi tập. warnings chỉ có khi vừa thêm/dời buổi lệch giáo án mẫu; buổi vẫn được lưu. */
 public record TrainingSessionResponse(Long id, Long planId, Long horseId, String horseCode, String horseName,
-                                      LocalDate sessionDate, LocalTime startTime, Integer distanceM, String volume,
+                                      LocalDate sessionDate, LocalTime startTime, LocalTime endTime, Integer distanceM, String volume,
                                       Surface surface, String surfaceName, SessionIntensity intensity, String intensityName,
                                       Long groomId, String groomName, SessionStatus status, String statusName,
                                       Integer rating, String trainerComment, LocalDateTime evaluatedAt,
@@ -27,7 +27,7 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
     public static TrainingSessionResponse from(TrainingSession s, List<String> warnings) {
         var horse = s.getPlan().getHorse();
         return new TrainingSessionResponse(s.getId(), s.getPlan().getId(), horse.getId(), horse.getCode(), horse.getName(),
-                s.getSessionDate(), s.getStartTime(), s.getDistanceM(), s.getVolume(), s.getSurface(),
+                s.getSessionDate(), s.getStartTime(), s.getEndTime(), s.getDistanceM(), s.getVolume(), s.getSurface(),
                 s.getSurface().getDisplayName(), s.getIntensity(), s.getIntensity().label(),
                 s.getGroom() == null ? null : s.getGroom().getId(), s.getGroom() == null ? null : s.getGroom().getFullName(),
                 s.getStatus(), s.getStatus().label(), s.getRating(), s.getTrainerComment(), s.getEvaluatedAt(),

@@ -39,12 +39,16 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         plan = plan(horse, TrainingPhase.BASE, today, today.plusDays(60));
     }
 
+    private int slot = 0;
+
     private SaveTrainingSessionRequest req(LocalDate date, int distance, SessionIntensity intensity) {
-        return new SaveTrainingSessionRequest(date, null, distance, null, Surface.TURF, intensity, null);
+        LocalTime start = LocalTime.of(0, 0).plusMinutes(slot++ * 10L);
+        return new SaveTrainingSessionRequest(date, start, start.plusMinutes(5), distance, null, Surface.TURF, intensity, null);
     }
 
     private SaveTrainingSessionRequest req(LocalDate date, String time, int distance, SessionIntensity intensity, Long groomId) {
-        return new SaveTrainingSessionRequest(date, time == null ? null : LocalTime.parse(time), distance, "3 vòng", Surface.DIRT,
+        LocalTime start = time == null ? LocalTime.of(12, 0).plusMinutes(slot++ * 10L) : LocalTime.parse(time);
+        return new SaveTrainingSessionRequest(date, start, start.plusMinutes(30), distance, "3 vòng", Surface.DIRT,
                 intensity, groomId);
     }
 
@@ -102,8 +106,6 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     @Test
     void onlyTheResponsibleTrainerAddsSessions() {
         assertRejected(() -> sessionService.create(plan.getId(), req(monday, 1200, SessionIntensity.LIGHT), auth(otherTrainer)),
-                HttpStatus.FORBIDDEN, "phụ trách");
-        assertRejected(() -> sessionService.create(plan.getId(), req(monday, 1200, SessionIntensity.LIGHT), auth(manager)),
                 HttpStatus.FORBIDDEN, "phụ trách");
     }
 
@@ -276,7 +278,7 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     @Test
     void boardListsTheDayOrderedByTimeWithUntimedLast() {
         sessionService.create(plan.getId(), req(monday, "16:00", 1000, SessionIntensity.LIGHT, null), auth(trainer));
-        sessionService.create(plan.getId(), req(monday, null, 1000, SessionIntensity.LIGHT, null), auth(trainer));
+        session(plan, monday, null, 1000, SessionIntensity.LIGHT, SessionStatus.PLANNED); // buổi cũ chưa có giờ
         Horse second = horse("HF2030", "Cánh Gió", 5, HealthStatus.ELIGIBLE);
         TrainingPlan p2 = plan(second, TrainingPhase.BASE, today, today.plusDays(60));
         session(p2, monday, LocalTime.of(6, 0), 1000, SessionIntensity.LIGHT, SessionStatus.PLANNED);
@@ -359,6 +361,42 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         assertThat(r.trainerComment()).isEqualTo("Phi nước đại đều");
         assertThat(r.evaluatedAt()).isNotNull();
         assertThat(r.videoUrls()).containsExactly("https://v.test/1", "https://v.test/2");
+    }
+
+    @Test
+    void ownerIsNotifiedWithRatingAndLinkWhenSessionIsEvaluated() {
+        TrainingSession s = doneSession(5);
+        sessionService.evaluate(s.getId(), new EvaluateSessionRequest(4, null, null), auth(trainer));
+
+        var mine = notifications.findByUser_IdOrderByIdDesc(owner.getId(), org.springframework.data.domain.PageRequest.of(0, 10));
+        assertThat(mine).singleElement().satisfies(n -> {
+            assertThat(n.getTitle()).contains("đã được đánh giá");
+            assertThat(n.getContent()).contains("4/5");
+            assertThat(n.getLink()).isEqualTo("/owner/training-sessions/" + s.getId());
+        });
+        assertThat(titlesOf(otherTrainer)).isEmpty();
+    }
+
+    @Test
+    void otherOwnerIsNotNotifiedAndFailedEvaluationSendsNothing() {
+        User otherOwner = user("owner2@flow2.test", RoleCode.HORSE_OWNER);
+        TrainingSession s = doneSession(5);
+        sessionService.evaluate(s.getId(), new EvaluateSessionRequest(3, null, null), auth(trainer));
+        assertThat(titlesOf(otherOwner)).isEmpty();
+
+        TrainingSession late = doneSession(49);
+        int before = titlesOf(owner).size();
+        assertRejected(() -> sessionService.evaluate(late.getId(), new EvaluateSessionRequest(4, null, null), auth(trainer)),
+                HttpStatus.BAD_REQUEST, "quá 48 giờ");
+        assertThat(titlesOf(owner)).hasSize(before);
+    }
+
+    @Test
+    void horseWithoutOwnerStillEvaluates() {
+        horse.setOwner(null);
+        horses.save(horse);
+        TrainingSession s = doneSession(5);
+        assertThat(sessionService.evaluate(s.getId(), new EvaluateSessionRequest(4, null, null), auth(trainer)).rating()).isEqualTo(4);
     }
 
     @Test
