@@ -45,7 +45,7 @@ Groom nhận thông báo khi bác sĩ tiếp nhận. Lưu phiếu khám thành c
 | Nhóm trường | Cách hiển thị và kiểm tra |
 |---|---|
 | `symptoms`, `diagnosis`, `treatmentPlan` | Mỗi trường tối đa 1.000 ký tự. Luôn cần chẩn đoán. Khám sự cố cần thêm triệu chứng. |
-| `severity`, `injuryLocation` | Có chấn thương thì chọn cả mức độ và vị trí. Lấy danh mục từ `GET /api/treatment/injury-locations`. Khi bỏ chọn chấn thương, xóa cả hai giá trị. |
+| `severity`, `injuryLocations` | Cho chọn nhiều vị trí từ `GET /api/treatment/injury-locations` và một mức độ chung cho phiếu. Gửi mảng tên, ví dụ `["Chân trước bên trái","Vai"]`. Bỏ chọn chấn thương thì bỏ mức độ và gửi `[]`. |
 | `healthStatus` | Khám sự cố không có chấn thương mới cho chọn `ELIGIBLE` hoặc `MONITORING`. Nếu có mức độ, hiển thị kết quả do máy chủ tính. |
 | `weightKg`, `examFee`, `followUpDate` | Tùy chọn. Cân nặng 50–1.500 kg, tối đa một chữ số thập phân. Phí khám là số nguyên không âm theo VND. Ngày hẹn từ hôm nay, gửi dạng `YYYY-MM-DD`. |
 | `placeLock`, `lockReason` | Khi chủ động chọn khóa tập, bắt buộc nhập lý do từ 1 đến 500 ký tự. Mức `SEVERE` tự bật khóa, mặc định lý do là “Chấn thương nặng”. |
@@ -81,6 +81,8 @@ Trước khi lưu, hiển thị tác động để bác sĩ kiểm tra. Mức nh
 - [ ] Nút **Sửa** chỉ hiện cho bác sĩ lập phiếu khi `vetId === user.id` và chưa đủ 24 giờ từ `examDate`. Gửi các trường thay đổi qua `PATCH /api/medical-records/{recordId}`. Chỉ gửi triệu chứng, chẩn đoán, phác đồ, vị trí, mức độ hoặc ngày hẹn. Không sửa đơn đã xuất hoặc phí. Chỉ đổi mức độ trên phiếu mới nhất, có vị trí chấn thương, chưa hồi phục và không phải phiếu nhập chuồng.
 - [ ] **Thêm ghi chú** dùng `POST /api/medical-records/{recordId}/notes` với `{"note":"…"}`, tối đa 1.000 ký tự. Sau 24 giờ, giữ nguyên nội dung phiếu gốc và cho phép bác sĩ thêm ghi chú.
 
+- [ ] Khi xem lịch sử, hiển thị tất cả phần tử của `injuryLocations`. Nếu BE cũ chỉ có `injuryLocation`, hiển thị vị trí đơn đó. Khi sửa, chọn sẵn toàn bộ vị trí và chỉ gửi `injuryLocations` khi danh sách thay đổi. Xem [quy tắc API](API_FRONTEND.md#vị-trí-chấn-thương-trên-phiếu-khám).
+
 ## 3. Các màn hình liên quan
 
 | Màn hình | Nội dung cần làm |
@@ -88,7 +90,7 @@ Trước khi lưu, hiển thị tác động để bác sĩ kiểm tra. Mức nh
 | Khám nhập chuồng | Trong hàng chờ `GET /api/admissions/exam-queue`, phân biệt `WAITING_EXAM` với `WAITING_CONCLUSION`. Khi lập phiếu, gửi `POST /api/admissions/{admissionId}/exam` với cân nặng và bộ ba `heartRateBpm` (20–250), `respiratoryRate` (4–150), `temperatureC` (35–42, tối đa một chữ số thập phân). Thêm ba ngày gần nhất `lastVaccinationDate`, `lastDewormingDate`, `lastFarrierDate`, không chọn ngày tương lai. Ngày chưa biết để trống. Nếu đã có phiếu, chỉ gửi kết luận qua `/exam-decision`. |
 | Club Manager cấu hình lịch | Tải `GET /api/routine-exams/plans` và `GET /api/stable-areas`. Chọn khu nuôi ngựa, ngày áp dụng, chu kỳ tuần và ca theo từng ngày thứ Hai đến thứ Bảy. Lưu bằng `PUT /api/routine-exams/plans/{areaId}`. Cho phép dừng lặp bằng `DELETE` cùng đường dẫn. Hiện tất cả bác sĩ `onDuty` của mỗi lượt và cho bổ sung ca trực còn trống. |
 | Nhắc lịch định kỳ | Mở `GET /api/routine-exams/reminders` và lọc lịch theo cả khu lẫn ngày khi bấm thông báo. Tất cả bác sĩ trực ca đó nhận lịch trước một ngày. Khi nhận `409` do đồng nghiệp đã lưu phiếu, tải lại danh sách và hiển thị **Đã khám**. |
-| Khám định kỳ | Tải `GET /api/routine-exams/schedule`. Gửi `POST /api/horses/{horseId}/routine-exams` với `healthStatus`, `weightKg`, ghi chú `note` và `examFee` nếu có. Khi khám theo lịch, giữ đúng `scheduledFor` và `stallId`. Nếu đang điều trị, hướng bác sĩ sang tái khám để xác nhận hồi phục. |
+| Khám định kỳ | Tải `GET /api/routine-exams/schedule`. Gửi `POST /api/horses/{horseId}/routine-exams` với `healthStatus`, `weightKg` và các trường tùy chọn `note`, `examFee`, `injuryLocations`. Cho chọn nhiều vị trí như phiếu sự cố, không bắt buộc mức độ. Khi khám theo lịch, giữ đúng `scheduledFor` và `stallId`. Nếu đang điều trị, hướng bác sĩ sang tái khám để xác nhận hồi phục. |
 | Chỉ số sau tập | `GET /api/training-sessions/pending-vitals` trả các buổi Vừa/Nặng còn hạn. Hiển thị hạn `deadline` do API trả. Gửi `POST /api/training-sessions/{sessionId}/vital-signs` với nhịp tim và thân nhiệt bắt buộc, nhịp thở, tốc độ và cân nặng tùy chọn. Hiện `alerts[]` sau khi lưu. |
 | Bản đồ sức khỏe | `GET /api/treatment/health-map` trả mảng. Nhóm theo `area`, hiển thị `stall`, `name`, `code`, nhãn sức khỏe và trạng thái khóa. Dùng `horseId` để mở hồ sơ. Dùng chữ kèm màu để phân biệt tình trạng. |
 | Chăm sóc dự phòng | `GET /api/preventive-care` trả mảng, lọc theo `horseId` và `status`. Tạo ba nhóm `SCHEDULED`, `COMPLETED`, `CANCELED`. Đánh dấu đỏ kèm nhãn **Quá hạn** nếu `overdue=true`. Chỉ bác sĩ được tạo, sửa, hoàn tất và hủy. Chỉ hiện thao tác cập nhật với lịch `SCHEDULED`. Xem cách gửi dữ liệu trong [API Luồng 3](API_FRONTEND.md#flow-03). |

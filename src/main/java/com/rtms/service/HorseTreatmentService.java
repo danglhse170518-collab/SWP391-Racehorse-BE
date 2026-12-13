@@ -24,6 +24,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.List;
 import org.springframework.transaction.annotation.Isolation;
@@ -131,26 +133,26 @@ public class HorseTreatmentService {
         if (incidentId == null && request.careWarning() != null && !request.careWarning().isBlank()) {
             throw ApiException.badRequest("Chỉ gửi lưu ý cho người báo khi khám sự cố.");
         }
-        if (request.severity() != null && (request.injuryLocation() == null || request.injuryLocation().isBlank())) {
-            throw ApiException.badRequest("Vui lòng chọn vị trí chấn thương.");
-        }
-        validateLocation(request.injuryLocation());
+        List<String> locations = injuryLocations(request.injuryLocation(), request.injuryLocations());
         boolean recovered = Boolean.TRUE.equals(request.recovered());
-        if (recovered && (request.severity() != null || request.injuryLocation() != null || request.placeLock() || request.followUpDate() != null)) {
+        if (recovered && (request.severity() != null || !locations.isEmpty() || request.placeLock() || request.followUpDate() != null)) {
             throw ApiException.badRequest("Phiếu xác nhận hồi phục không được kèm chấn thương mới, khóa hoặc hẹn tái khám.");
         }
+        requireInjuryDetails(locations, request.severity());
         boolean placeLock = request.severity() == Severity.SEVERE || request.placeLock();
         String reason = placeLock ? lockReason(request) : null;
         HealthStatus status = conclusion(horse, request, incidentId != null, placeLock);
         var vet = users.findById(me.id()).orElseThrow();
         ExamType type = incidentId == null ? ExamType.FOLLOW_UP : ExamType.INCIDENT;
-        MedicalRecord exam = exams.save(MedicalRecord.builder()
+        MedicalRecord exam = MedicalRecord.builder()
                 .examType(type).incidentId(incidentId).horse(horse).vet(vet).examDate(LocalDateTime.now())
                 .diagnosis(request.diagnosis().strip()).prescription(request.prescription())
                 .treatmentPlan(request.treatmentPlan()).weightKg(request.weightKg()).examFee(request.examFee())
-                .symptoms(request.symptoms()).injuryLocation(request.injuryLocation())
+                .symptoms(request.symptoms())
                 .severity(request.severity()).followUpDate(request.followUpDate())
-                .recovered(type == ExamType.FOLLOW_UP ? recovered : null).healthStatusAfter(status).build());
+                .recovered(type == ExamType.FOLLOW_UP ? recovered : null).healthStatusAfter(status).build();
+        exam.setInjuryLocations(locations);
+        exams.save(exam);
         horse.setTreatmentFollowUp(!recovered && (status != HealthStatus.ELIGIBLE || request.followUpDate() != null));
         horse.setHealthStatus(status);
         if (request.weightKg() != null) horse.setWeightKg(request.weightKg());
@@ -174,9 +176,6 @@ public class HorseTreatmentService {
         if (request.severity() != null) {
             return request.severity() == Severity.MILD ? HealthStatus.MONITORING : HealthStatus.INJURED;
         }
-        if (request.injuryLocation() != null && !request.injuryLocation().isBlank()) {
-            throw ApiException.badRequest("Vui lòng chọn mức độ chấn thương.");
-        }
         if (initial && !needsFollowUp(horse) && !locks.isLocked(horse) && !placeLock) {
             if (request.healthStatus() == HealthStatus.ELIGIBLE || request.healthStatus() == HealthStatus.MONITORING) {
                 return request.healthStatus();
@@ -186,9 +185,29 @@ public class HorseTreatmentService {
         return horse.getHealthStatus() == HealthStatus.INJURED ? HealthStatus.INJURED : HealthStatus.MONITORING;
     }
 
-    private static void validateLocation(String location) {
-        if (location != null && !INJURY_LOCATIONS.contains(location)) {
-            throw ApiException.badRequest("Vui lòng chọn vị trí trong danh mục chấn thương.");
+    static List<String> injuryLocations(String first, List<String> locations) {
+        if (locations == null) locations = first == null ? List.of() : List.of(first);
+        if (first != null && (locations.isEmpty() || !first.equals(locations.getFirst()))) {
+            throw ApiException.badRequest("Vị trí chấn thương chính phải là vị trí đầu tiên trong danh sách.");
+        }
+        var seen = new HashSet<String>();
+        for (String location : locations) {
+            if (location == null || !INJURY_LOCATIONS.contains(location)) {
+                throw ApiException.badRequest("Vui lòng chọn vị trí trong danh mục chấn thương.");
+            }
+            if (!seen.add(location)) {
+                throw ApiException.badRequest("Không chọn trùng vị trí chấn thương.");
+            }
+        }
+        return locations;
+    }
+
+    private static void requireInjuryDetails(List<String> locations, Severity severity) {
+        if (severity != null && locations.isEmpty()) {
+            throw ApiException.badRequest("Vui lòng chọn vị trí chấn thương.");
+        }
+        if (severity == null && !locations.isEmpty()) {
+            throw ApiException.badRequest("Vui lòng chọn mức độ chấn thương.");
         }
     }
 
@@ -221,15 +240,26 @@ public class HorseTreatmentService {
                 horse.setTreatmentFollowUp(true);
             }
         }
-        if (request.injuryLocation() != null) {
-            validateLocation(request.injuryLocation());
-            exam.setInjuryLocation(request.injuryLocation());
+        if (request.injuryLocation() != null || request.injuryLocations() != null) {
+            var locations = injuryLocations(request.injuryLocation(), request.injuryLocations());
+            if (Boolean.TRUE.equals(exam.getRecovered()) && !locations.isEmpty()) {
+                throw ApiException.badRequest("Phiếu xác nhận hồi phục không được kèm chấn thương mới.");
+            }
+            if (request.injuryLocations() == null && exam.getInjuryLocation() != null) {
+                // FE cũ chỉ sửa vị trí đầu tiên, không làm mất các vị trí còn lại.
+                var current = new ArrayList<>(exam.getInjuryLocations());
+                current.removeFirst();
+                current.remove(request.injuryLocation());
+                current.addFirst(request.injuryLocation());
+                locations = current;
+            }
+            exam.setInjuryLocations(locations);
         }
         if (request.severity() != null && request.severity() != exam.getSeverity()) {
             updateSeverity(exam, request.severity());
         }
-        if (exam.getInjuryLocation() != null && exam.getSeverity() == null) {
-            throw ApiException.badRequest("Vui lòng chọn mức độ chấn thương.");
+        if (exam.getExamType() != ExamType.ROUTINE || exam.getSeverity() != null) {
+            requireInjuryDetails(exam.getInjuryLocations(), exam.getSeverity());
         }
         audit.log(exam.getVet(), "MEDICAL_RECORD_EDIT", "medical_records", id, exam.getDiagnosis());
         return HorseMedicalHistoryResponse.from(exam);

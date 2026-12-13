@@ -15,7 +15,7 @@ public record HorseMedicalHistoryResponse(
         Long id, ExamType examType, LocalDateTime examDate, String vetName,
         BigDecimal weightKg, HealthStatus healthStatus, Boolean fitForTraining,
         String diagnosis, String prescription, String treatmentPlan,
-        String symptoms, String injuryLocation, Severity severity, LocalDate followUpDate,
+        String symptoms, String injuryLocation, List<String> injuryLocations, Severity severity, LocalDate followUpDate,
         Long incidentId, Boolean recovered, BigDecimal examFee, Long vetId,
         List<Medicine> medicines, List<Note> notes, AdmissionHealth admissionHealth) {
 
@@ -42,7 +42,7 @@ public record HorseMedicalHistoryResponse(
         return new HorseMedicalHistoryResponse(exam.getId(), exam.getExamType(), exam.getExamDate(),
                 exam.getVet().getFullName(), exam.getWeightKg(), exam.getHealthStatusAfter(), exam.getFitForTraining(),
                 exam.getDiagnosis(), exam.getPrescription(), exam.getTreatmentPlan(), exam.getSymptoms(),
-                exam.getInjuryLocation(), exam.getSeverity(), exam.getFollowUpDate(), exam.getIncidentId(),
+                exam.getInjuryLocation(), exam.getInjuryLocations(), exam.getSeverity(), exam.getFollowUpDate(), exam.getIncidentId(),
                 exam.getRecovered(), exam.getExamFee(), exam.getVet().getId(), medicines, notes, AdmissionHealth.from(exam));
     }
 }

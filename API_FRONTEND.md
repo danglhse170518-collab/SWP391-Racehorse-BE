@@ -438,10 +438,19 @@ Bác sĩ thú y dùng `GET /api/horses?status=ACTIVE&page=0&size=20` để lấy
 
 | Method | Endpoint | Nội dung |
 |---|---|---|
-| `POST` | `/api/horses/{id}/routine-exams` | Lưu kết quả (201). Ví dụ `{"healthStatus":"MONITORING","weightKg":480.5,"note":"Theo dõi thêm"}` |
+| `POST` | `/api/horses/{id}/routine-exams` | Lưu kết quả (201). Ví dụ `{"healthStatus":"MONITORING","weightKg":480.5,"note":"Theo dõi thêm","injuryLocations":["Vai","Chân trước bên trái"]}` |
 | `GET` | `/api/horses/{id}/routine-exams` | Lịch sử kiểm tra định kỳ, mới nhất trước. Query `page` và `size` |
 
 Chỉ vai trò `VETERINARIAN` gọi được hai API kiểm tra. Ngựa phải ở trạng thái `ACTIVE` để ghi kết quả. Cân nặng bắt buộc từ 50 đến 1.500 kg, tối đa một chữ số thập phân. Ghi chú tùy chọn, tối đa 1.000 ký tự. Kết quả lưu ở `medical_records` với loại `ROUTINE` và cập nhật sức khỏe, cân nặng hiện tại trên `horses` trong cùng giao dịch.
+
+#### Vị trí chấn thương trên phiếu khám
+
+Áp dụng cho khám định kỳ, khám sự cố, tái khám và `PATCH /api/medical-records/{id}`. Lấy các lựa chọn từ `GET /api/treatment/injury-locations`. Gửi `injuryLocations` là mảng tên theo thứ tự chọn. API trả 400 nếu có tên rỗng, trùng, null hoặc ngoài danh mục.
+
+- Khám định kỳ cho phép bỏ qua vị trí và không bắt buộc mức độ. Vẫn gửi `healthStatus` và `weightKg` như trước.
+- Khám sự cố và tái khám dùng chung một `severity` cho tất cả vị trí trên phiếu. Nếu có vị trí thì phải gửi mức độ và ngược lại. Khi xác nhận hồi phục, bỏ mức độ và bỏ danh sách hoặc gửi `[]`.
+- Khi tạo và xem lịch sử, `injuryLocations` chứa đầy đủ vị trí hoặc `[]`. Trường `injuryLocation` trả vị trí đầu tiên hoặc null. Phiếu cũ có một vị trí cũng trả về mảng một phần tử. Với khám sự cố, đọc hai trường trong `exam`.
+- Khi sửa, bỏ qua cả hai trường để giữ nguyên. Gửi `injuryLocations` để thay toàn bộ danh sách. Có thể gửi `[]` để xóa vị trí nếu phiếu không có mức độ. FE cũ chỉ gửi `injuryLocation` sẽ thay vị trí đầu tiên, giữ các vị trí khác không trùng. Nếu gửi cả hai trường thì vị trí đơn phải khớp phần tử đầu tiên.
 
 #### Cấu hình lịch khám theo khu chuồng
 
@@ -613,7 +622,7 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 {
   "symptoms": "Đi khập khiễng",
   "diagnosis": "Chấn thương chân trước",
-  "injuryLocation": "Chân trước",
+  "injuryLocations": ["Chân trước bên trái", "Vai"],
   "severity": "MILD",
   "careWarning": "Báo lại nếu tình trạng thay đổi",
   "placeLock": true,
@@ -627,7 +636,7 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 }
 ```
 
-- Khi khám sự cố cần symptoms và diagnosis. Nếu có chấn thương, gửi cả severity và injuryLocation. MILD chuyển sang MONITORING, MODERATE và SEVERE chuyển sang INJURED. Ngựa đang cách ly vẫn được giữ cách ly. SEVERE tự khóa tập với lý do mặc định “Chấn thương nặng”. Nếu bác sĩ chủ động khóa bằng placeLock=true, lockReason phải có nội dung và tối đa 500 ký tự. Chỉ khi khám sự cố mới được gửi careWarning, tối đa 250 ký tự. Có thể gửi lưu ý này mà không khóa tập. Nếu không có chấn thương mới, gửi healthStatus là ELIGIBLE hoặc MONITORING. Chỉ tái khám mới được xác nhận hồi phục.
+- Khi khám sự cố cần symptoms và diagnosis. Nếu có chấn thương, gửi cả severity và injuryLocations. MILD chuyển sang MONITORING, MODERATE và SEVERE chuyển sang INJURED. Ngựa đang cách ly vẫn được giữ cách ly. SEVERE tự khóa tập với lý do mặc định “Chấn thương nặng”. Nếu bác sĩ chủ động khóa bằng placeLock=true, lockReason phải có nội dung và tối đa 500 ký tự. Chỉ khi khám sự cố mới được gửi careWarning, tối đa 250 ký tự. Có thể gửi lưu ý này mà không khóa tập. Nếu không có chấn thương mới, gửi healthStatus là ELIGIBLE hoặc MONITORING. Chỉ tái khám mới được xác nhận hồi phục.
 - Lấy thuốc từ GET /api/supplies?category=MEDICINE và số lượng từ GET /api/supplies/stocks. Mỗi thuốc chỉ xuất hiện một lần. Trường prescription cũ chỉ lưu văn bản. Mảng medicines mới tạo giao dịch kho và chi phí MEDICAL theo giá danh mục. Nếu thiếu tồn, API trả 409 và hoàn tác cả lần khám. Chỉ thức ăn được phép âm kho.
 - POST /api/horses/{id}/treatment-exams dùng cùng các trường khám và bắt buộc recovered. GET /api/horses/{id}/medical-history gồm cả lần khám sự cố, lần tái khám, thuốc, ghi chú, phí khám và chỉ số khi nhập chuồng. GET /api/horses/{id}/treatment-exams chỉ trả các lần tái khám.
 - Khi ngựa bị khóa, chấn thương hoặc cách ly, hệ thống hủy lượt đăng ký còn hiệu lực của giải chưa diễn ra, gỡ phí đăng ký chưa lập hóa đơn và báo chủ ngựa cùng HLV đã đăng ký. Gỡ khóa không phục hồi lượt đua.

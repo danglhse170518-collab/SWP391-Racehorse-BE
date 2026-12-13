@@ -60,7 +60,33 @@ public class MedicalRecord {
     private String diagnosis;
 
     @Column(name = "injury_location", length = 50)
+    @Setter(AccessLevel.NONE)
     private String injuryLocation;
+
+    // Vị trí đầu tiên vẫn ở cột cũ. Bảng con chỉ lưu các vị trí tiếp theo theo thứ tự chọn.
+    @ElementCollection
+    @CollectionTable(name = "medical_record_extra_locations", joinColumns = @JoinColumn(name = "record_id"))
+    @OrderColumn(name = "position_index", nullable = false)
+    @Column(name = "location_name", nullable = false, length = 50)
+    @BatchSize(size = 50)
+    @Builder.Default
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private List<String> extraLocations = new ArrayList<>();
+
+    public List<String> getInjuryLocations() {
+        if (injuryLocation == null) return List.of();
+        var locations = new ArrayList<String>();
+        locations.add(injuryLocation);
+        locations.addAll(extraLocations);
+        return List.copyOf(locations);
+    }
+
+    public void setInjuryLocations(List<String> locations) {
+        injuryLocation = locations.isEmpty() ? null : locations.getFirst();
+        extraLocations.clear();
+        if (locations.size() > 1) extraLocations.addAll(locations.subList(1, locations.size()));
+    }
 
     @Enumerated(EnumType.STRING)
     @Column(length = 10)

@@ -18,6 +18,7 @@ public record TreatmentExamRequest(
         Boolean recovered,
         @Size(max = 1000) String symptoms,
         @Size(max = 50) String injuryLocation,
+        List<@NotBlank @Size(max = 50) String> injuryLocations,
         Severity severity,
         @FutureOrPresent LocalDate followUpDate,
         HealthStatus healthStatus,
@@ -35,6 +36,7 @@ public record TreatmentExamRequest(
 
     public record Edit(@Size(max = 1000) String symptoms, @Size(max = 1000) String diagnosis,
                        @Size(max = 1000) String treatmentPlan, @Size(max = 50) String injuryLocation,
+                       List<@NotBlank @Size(max = 50) String> injuryLocations,
                        Severity severity, @FutureOrPresent LocalDate followUpDate) {}
 
     public record Note(@NotBlank @Size(max = 1000) String note) {}
