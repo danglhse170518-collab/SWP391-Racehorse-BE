@@ -5,6 +5,7 @@ import com.rtms.dto.request.AssignGroomRequest;
 import com.rtms.dto.request.EvaluateSessionRequest;
 import com.rtms.dto.request.ReasonRequest;
 import com.rtms.dto.request.SaveTrainingSessionRequest;
+import com.rtms.dto.response.GroomOptionResponse;
 import com.rtms.dto.response.TrainingSessionResponse;
 import com.rtms.service.TrainingSessionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,6 +43,13 @@ public class TrainingSessionController {
     public List<TrainingSessionResponse> board(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                                @AuthenticationPrincipal AuthUser user) {
         return sessionService.board(date, user);
+    }
+
+    @Operation(summary = "Danh sách Groom đang hoạt động để chọn khi giao việc (id, họ tên)")
+    @GetMapping("/api/training-sessions/grooms")
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public List<GroomOptionResponse> grooms() {
+        return sessionService.listGrooms();
     }
 
     @Operation(summary = "Chi tiết một buổi tập")

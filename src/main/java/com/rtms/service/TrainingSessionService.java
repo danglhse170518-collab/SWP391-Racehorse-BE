@@ -3,6 +3,7 @@ package com.rtms.service;
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.EvaluateSessionRequest;
 import com.rtms.dto.request.SaveTrainingSessionRequest;
+import com.rtms.dto.response.GroomOptionResponse;
 import com.rtms.dto.response.TrainingSessionResponse;
 import com.rtms.entity.Horse;
 import com.rtms.entity.SessionVideo;
@@ -155,6 +156,14 @@ public class TrainingSessionService {
                 .sorted(Comparator.comparing(TrainingSession::getStartTime, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(TrainingSession::getId))
                 .map(TrainingSessionResponse::from).toList();
+    }
+
+    /** Danh sách Groom đang hoạt động để Head Trainer chọn khi giao việc, xếp theo tên. */
+    @Transactional(readOnly = true)
+    public List<GroomOptionResponse> listGrooms() {
+        return users.findByRole_CodeAndActiveTrue(RoleCode.GROOM).stream()
+                .sorted(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER).thenComparing(User::getId))
+                .map(GroomOptionResponse::from).toList();
     }
 
     // ---- hoàn thành và đánh giá ---------------------------------------------------------------------

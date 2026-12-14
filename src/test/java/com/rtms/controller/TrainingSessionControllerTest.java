@@ -2,6 +2,8 @@ package com.rtms.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.rtms.entity.TrainingPlan;
+import com.rtms.entity.User;
+import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.TrainingPhase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -107,6 +109,38 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
         mvc.perform(get("/api/training-sessions").param("date", today.plusDays(1).toString()).with(as(otherGroom)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get("/api/training-sessions").with(as(owner))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void groomListIsForHeadTrainerAndHasOnlyActiveGroomsSortedByName() throws Exception {
+        groom.setFullName("Trần Minh Tuấn");
+        otherGroom.setFullName("Nguyễn Văn An");
+        users.save(groom);
+        users.save(otherGroom);
+        User gone = user("groom3@flow2.test", RoleCode.GROOM);
+        gone.setActive(false);
+        users.save(gone);
+
+        String body = mvc.perform(get("/api/training-sessions/grooms").with(as(trainer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].email").doesNotExist())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        List<Long> ids = new java.util.ArrayList<>();
+        List<String> names = new java.util.ArrayList<>();
+        json.readTree(body).forEach(n -> {
+            ids.add(n.get("id").asLong());
+            names.add(n.get("fullName").asText());
+        });
+        org.junit.jupiter.api.Assertions.assertTrue(ids.contains(groom.getId()) && ids.contains(otherGroom.getId()));
+        org.junit.jupiter.api.Assertions.assertFalse(ids.contains(gone.getId()), "Groom đã khoá không được xuất hiện");
+        org.junit.jupiter.api.Assertions.assertFalse(ids.contains(trainer.getId()), "chỉ trả Groom");
+        List<String> sorted = new java.util.ArrayList<>(names);
+        sorted.sort(String.CASE_INSENSITIVE_ORDER);
+        org.junit.jupiter.api.Assertions.assertEquals(sorted, names, "xếp theo tên");
+        for (var other : List.of(groom, vet, owner, manager)) {
+            mvc.perform(get("/api/training-sessions/grooms").with(as(other))).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/api/training-sessions/grooms")).andExpect(status().isUnauthorized());
     }
 
     @Test
