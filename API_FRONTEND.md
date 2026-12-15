@@ -655,3 +655,29 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 - Bác sĩ tạo lịch qua POST /api/preventive-care với {"horseId":12,"type":"VACCINATION","schedule":{"dueDate":"2030-02-10","repeatEveryDays":90,"note":"Tiêm nhắc"}}. Có ba loại VACCINATION, DEWORMING và FARRIER. Bỏ repeatEveryDays để tạo lịch thủ công một lần.
 - Bác sĩ và quản lý xem GET /api/preventive-care với horseId và status tùy chọn. Giao diện tô đỏ lịch có overdue bằng true. Bác sĩ sửa qua PUT /api/preventive-care/{id} với nội dung schedule, hoàn tất qua POST /api/preventive-care/{id}/complete hoặc hủy qua POST /api/preventive-care/{id}/cancel.
 - Hệ thống nhắc lúc 07:00 giờ Việt Nam trước hạn 7 ngày và 1 ngày. Lịch đến hạn chưa được nhắc lần cuối sẽ được nhắc bù một lần. Người nhận là bác sĩ phụ trách hoặc nhóm bác sĩ đang hoạt động nếu chưa có bác sĩ phù hợp. Chu kỳ kế tiếp tính từ ngày thực hiện.
+
+## Flow 02 · Kết quả buổi tập và phiên đăng nhập (change `flow2-evaluation-visibility`)
+
+### Trường mới trong phản hồi buổi tập
+Mọi API trả buổi tập (`GET /api/training-sessions`, `/{id}`, chi tiết giáo án, tạo/sửa/hoàn thành/đánh giá) có thêm:
+`heartRateBpm`, `temperatureC`, `speedKmh`, `vitalsRecordedAt` — lấy từ lần nhập mới nhất của bác sĩ, `null` khi chưa nhập.
+`distanceM` vẫn là **cự ly kế hoạch**, chưa có quãng đường thực tế.
+
+### Chủ ngựa xem lịch và kết quả
+`GET /api/owner/horses/{horseId}/training-sessions?page=0&size=20` (role `HORSE_OWNER`, `size` tối đa 50, `PageResponse`),
+sắp theo `sessionDate` giảm dần. Trả cả buổi sắp tới, đã tập và đã huỷ (kèm `cancelReason`). Ngựa của chủ khác: `403`.
+
+**Quy tắc che kết quả:** với chủ ngựa, buổi chưa được HLV đánh giá (`evaluatedAt == null`) có `rating`, `trainerComment` = `null`,
+`videoUrls` = `[]` và bốn trường chỉ số = `null`; trường lịch (ngày, giờ, cường độ, cự ly, trạng thái) vẫn hiện. Áp dụng cả ở
+`GET /api/training-sessions/{id}` và chi tiết giáo án. Sau khi đánh giá thì hiện đủ.
+
+### Thông báo bác sĩ
+Khi HLV lưu đánh giá, bác sĩ nhận thông báo (link `/vet/training-sessions/{id}`) ở mọi mức cường độ: bác sĩ phụ trách ngựa;
+chưa có thì bác sĩ trực ca của buổi; không ai trực thì mọi bác sĩ đang hoạt động. Không đổi hạn nhập chỉ số 24 giờ.
+
+### Phiên đăng nhập 24 giờ cố định
+`expiresAt` trong phản hồi đăng nhập cách lúc đăng nhập đúng 24 giờ (mặc định `app.jwt.expiration-minutes` = 1440), không gia hạn
+theo hoạt động; hết hạn thì mọi API trả `401`. **FE cần:** chuyển lưu token từ `sessionStorage` sang `localStorage`, tự đăng xuất khi
+`Date.now() >= expiresAt`, không lưu mật khẩu hay dữ liệu nhạy cảm khác.
+**Lưu ý BE:** `TokenBlacklist` nằm trong bộ nhớ, restart server làm mất danh sách thu hồi (token đã đăng xuất dùng lại được đến 24 giờ).
+Server deploy đã đặt biến `JWT_EXPIRATION_MINUTES` thì giá trị đó thắng mặc định mới: cần kiểm tra và bỏ/đổi thành 1440.

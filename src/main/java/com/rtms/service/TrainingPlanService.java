@@ -57,6 +57,7 @@ public class TrainingPlanService {
     private final TrainingSessionRepository sessions;
     private final TrainingLockRepository locks;
     private final EntityManager entityManager;
+    private final TrainingSessionPresenter presenter;
 
     /** Ngựa Đủ điều kiện nhưng chưa có giáo án, kèm ngày giáo án gần nhất kết thúc (null nếu chưa từng có). */
     public record Gap(Horse horse, LocalDate lastCovered) {
@@ -162,8 +163,8 @@ public class TrainingPlanService {
     public TrainingPlanResponse get(Long id, AuthUser user) {
         TrainingPlan plan = find(id);
         TrainingAccess.checkCanView(plan.getHorse(), user);
-        List<TrainingSessionResponse> list = sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(id).stream()
-                .map(TrainingSessionResponse::from).toList();
+        List<TrainingSessionResponse> list = presenter.many(
+                sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(id), user);
         return TrainingPlanResponse.from(plan, List.of(), list);
     }
 

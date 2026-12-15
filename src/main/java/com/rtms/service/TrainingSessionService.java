@@ -10,6 +10,8 @@ import com.rtms.entity.SessionVideo;
 import com.rtms.entity.TrainingPlan;
 import com.rtms.entity.TrainingSession;
 import com.rtms.entity.User;
+import com.rtms.entity.VetShift;
+import com.rtms.entity.enums.ShiftType;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.PlanStatus;
 import com.rtms.entity.enums.RoleCode;
@@ -18,7 +20,12 @@ import com.rtms.entity.enums.SessionIntensity;
 
 import jakarta.persistence.LockModeType;
 import com.rtms.exception.ApiException;
+import com.rtms.response.PageResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import com.rtms.repository.HorseRepository;
 import com.rtms.repository.TrainingSessionRepository;
+import com.rtms.repository.VetShiftRepository;
 import com.rtms.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -38,6 +45,8 @@ public class TrainingSessionService {
 
     /** Hạn Head Trainer ghi đánh giá kể từ lúc buổi tập xong (BR-18). */
     static final Duration EVALUATION_WINDOW = Duration.ofHours(48);
+    static final int MAX_PAGE_SIZE = 50;
+    private static final String LINK_VET_SESSION = "/vet/training-sessions/";
     private static final String LINK_SCHEDULE = "/training/schedule";
     private static final String LINK_OWNER_SESSION = "/owner/training-sessions/";
     private static final String LINK_PENDING_VITALS = "/training/pending-vitals";
@@ -51,6 +60,9 @@ public class TrainingSessionService {
     private final NotificationService notificationService;
     private final TrainingNotifier notifier;
     private final LoadAdjustmentService loadAdjustment;
+    private final TrainingSessionPresenter presenter;
+    private final VetShiftRepository vetShifts;
+    private final HorseRepository horses;
     private final jakarta.persistence.EntityManager entityManager;
 
     // ---- xếp lịch ------------------------------------------------------------------------------------
@@ -74,7 +86,7 @@ public class TrainingSessionService {
                 .startTime(request.startTime()).endTime(request.endTime()).distanceM(request.distanceM()).volume(blankToNull(request.volume()))
                 .surface(request.surface()).intensity(request.intensity()).groom(groom).status(SessionStatus.PLANNED).build());
         if (groom != null) notifyGroom(groom, session, "Bạn được giao chuẩn bị ngựa cho buổi tập");
-        return TrainingSessionResponse.from(session, warnings);
+        return presenter.one(session, user, warnings);
     }
 
     /** Dời hoặc sửa một buổi còn ở trạng thái Đã lên lịch; áp dụng lại đúng các giới hạn như khi tạo. */
@@ -106,7 +118,7 @@ public class TrainingSessionService {
         session.setIntensity(request.intensity());
         session.setGroom(groom);
         notifyGroomChange(oldGroom, groom, session);
-        return TrainingSessionResponse.from(session, warnings);
+        return presenter.one(session, user, warnings);
     }
 
     @Transactional
@@ -123,7 +135,7 @@ public class TrainingSessionService {
         if (session.getGroom() != null) {
             notifyGroom(session.getGroom(), session, "Buổi tập đã bị huỷ");
         }
-        return TrainingSessionResponse.from(session);
+        return presenter.one(session, user);
     }
 
     @Transactional
@@ -135,7 +147,7 @@ public class TrainingSessionService {
         User old = session.getGroom();
         session.setGroom(groom);
         notifyGroomChange(old, groom, session);
-        return TrainingSessionResponse.from(session);
+        return presenter.one(session, user);
     }
 
     // ---- đọc -----------------------------------------------------------------------------------------
@@ -144,18 +156,32 @@ public class TrainingSessionService {
     public TrainingSessionResponse get(Long id, AuthUser user) {
         TrainingSession session = find(id);
         TrainingAccess.checkCanView(session.getPlan().getHorse(), user);
-        return TrainingSessionResponse.from(session);
+        return presenter.one(session, user);
     }
 
     /** Bảng lịch tập một ngày theo giờ; Groom chỉ thấy buổi của ngựa trong ô chuồng mình chăm. */
     @Transactional(readOnly = true)
     public List<TrainingSessionResponse> board(LocalDate date, AuthUser user) {
         LocalDate day = date == null ? LocalDate.now() : date;
-        return sessions.findBoard(day).stream()
+        return presenter.many(sessions.findBoard(day).stream()
                 .filter(s -> user.role() != RoleCode.GROOM || caresFor(s.getPlan().getHorse(), user))
                 .sorted(Comparator.comparing(TrainingSession::getStartTime, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(TrainingSession::getId))
-                .map(TrainingSessionResponse::from).toList();
+                .toList(), user);
+    }
+
+    /**
+     * Lịch và kết quả buổi tập của một ngựa cho chủ ngựa: buổi sắp tới, đã tập, đã huỷ; mới nhất trước.
+     * Chủ ngựa khác nhận 403; kết quả chỉ hiện khi buổi đã được đánh giá (che trong {@link TrainingSessionPresenter}).
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<TrainingSessionResponse> listForOwner(Long horseId, int page, int size, AuthUser user) {
+        Horse horse = horses.findById(horseId).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        CareAccess.checkCanViewHorse(horse, user);
+        var pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
+        Page<TrainingSession> result = sessions.findOfHorsePaged(horseId, pageable);
+        List<TrainingSessionResponse> items = presenter.many(result.getContent(), user);
+        return new PageResponse<>(items, result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
     }
 
     /** Danh sách Groom đang hoạt động để Head Trainer chọn khi giao việc, xếp theo tên. */
@@ -179,7 +205,7 @@ public class TrainingSessionService {
         TrainingRules.checkCondition(horse, session.getIntensity(), lockService.isLocked(horse),
                 session.getSessionDate(), settings.minAgeHeavyYears());
         session.setStatus(SessionStatus.IN_PROGRESS);
-        return TrainingSessionResponse.from(session);
+        return presenter.one(session, user);
     }
 
     /** Head Trainer phụ trách hoặc Groom được giao đánh dấu Đã tập; không đánh dấu trước ngày tập. */
@@ -196,7 +222,7 @@ public class TrainingSessionService {
         session.setStatus(SessionStatus.DONE);
         session.setCompletedAt(LocalDateTime.now());
         notifyVetToRecordVitals(session);
-        return TrainingSessionResponse.from(session);
+        return presenter.one(session, user);
     }
 
     private TrainingSession findForExecution(Long id, AuthUser user) {
@@ -255,7 +281,8 @@ public class TrainingSessionService {
         }
         loadAdjustment.evaluate(session.getPlan().getHorse());
         notifyOwnerOfEvaluation(session);
-        return TrainingSessionResponse.from(session);
+        notifyVetsOfEvaluation(session);
+        return presenter.one(session, user);
     }
 
     /** Báo chủ ngựa khi buổi tập được đánh giá; ngựa chưa có chủ thì không có ai để báo. */
@@ -266,6 +293,28 @@ public class TrainingSessionService {
                 "Buổi tập ngày " + TrainingAccess.date(session.getSessionDate()) + " của " + horse.getName()
                         + " được Head Trainer chấm " + session.getRating() + "/5.",
                 LINK_OWNER_SESSION + session.getId());
+    }
+
+    /**
+     * Báo bác sĩ xem lại đánh giá, mọi mức cường độ: bác sĩ phụ trách ngựa; chưa có thì bác sĩ trực ca của buổi; không ai trực
+     * hoặc buổi chưa có giờ bắt đầu thì mọi bác sĩ đang hoạt động. Không kéo dài hạn 24 giờ nhập chỉ số.
+     */
+    private void notifyVetsOfEvaluation(TrainingSession session) {
+        Horse horse = session.getPlan().getHorse();
+        List<User> recipients;
+        if (horse.getVet() != null) {
+            recipients = List.of(horse.getVet());
+        } else {
+            recipients = session.getStartTime() == null ? List.of()
+                    : vetShifts.findByShiftDateAndShiftTypeAndVet_ActiveTrue(session.getSessionDate(),
+                            ShiftType.of(session.getStartTime())).stream().map(VetShift::getVet).distinct().toList();
+            if (recipients.isEmpty()) recipients = users.findByRole_CodeAndActiveTrue(RoleCode.VETERINARIAN);
+        }
+        String body = "Head Trainer đã đánh giá buổi tập ngày " + TrainingAccess.date(session.getSessionDate()) + " của "
+                + horse.getName() + " (" + session.getRating() + "/5). Vui lòng xem lại nhận xét và đối chiếu chỉ số sinh tồn. "
+                + "Thông báo này không thay đổi hạn nhập chỉ số 24 giờ.";
+        recipients.forEach(v -> notificationService.notify(v, "Buổi tập của " + horse.getName() + " vừa được đánh giá",
+                body, LINK_VET_SESSION + session.getId()));
     }
 
     // ---- job: buổi bỏ lỡ -----------------------------------------------------------------------------

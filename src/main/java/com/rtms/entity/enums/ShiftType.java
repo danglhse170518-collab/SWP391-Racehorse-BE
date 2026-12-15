@@ -14,6 +14,11 @@ public enum ShiftType {
         this.end = end;
     }
 
+    /** Ca của một giờ bắt đầu: trước 13:00 là sáng, từ 13:00 là chiều (buổi cũ chỉ có giờ, chưa có ca). */
+    public static ShiftType of(LocalTime startTime) {
+        return startTime.isBefore(AFTERNOON.start) ? MORNING : AFTERNOON;
+    }
+
     public LocalTime start() { return start; }
     public LocalTime end() { return end; }
 }

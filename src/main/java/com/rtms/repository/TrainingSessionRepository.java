@@ -31,6 +31,13 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
                                                  @Param("trainerId") Long trainerId,
                                                  @Param("statuses") Collection<SessionStatus> statuses);
 
+    /** Mọi buổi của một ngựa, ngày mới nhất trước (danh sách của chủ ngựa). */
+    @Query(value = "select s from TrainingSession s join fetch s.plan p join fetch p.horse h left join fetch s.groom "
+            + "where h.id = :horseId order by s.sessionDate desc, s.id desc",
+            countQuery = "select count(s) from TrainingSession s where s.plan.horse.id = :horseId")
+    org.springframework.data.domain.Page<TrainingSession> findOfHorsePaged(@Param("horseId") Long horseId,
+                                                                          org.springframework.data.domain.Pageable pageable);
+
     /** Bảng lịch tập trong ngày (cả ngựa, Groom và giáo án để không phát sinh truy vấn từng dòng). */
     @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h left join fetch s.groom "
             + "where s.sessionDate = :date order by s.startTime asc, s.id asc")
