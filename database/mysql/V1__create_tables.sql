@@ -596,6 +596,7 @@ CREATE TABLE `invoices` (
   `issued_by` BIGINT NULL,
   `issued_at` DATETIME(3) NULL,
   `due_date` DATE NOT NULL,
+  `last_reminder_day` INT NULL,
   CONSTRAINT `pk_invoices` PRIMARY KEY (`id`),
   CONSTRAINT `uq_invoices_invoice_no` UNIQUE (`invoice_no`),
   CONSTRAINT `ck_invoices_1` CHECK (status IN ('DRAFT','ISSUED','PARTLY_PAID','PAID','OVERDUE')),
