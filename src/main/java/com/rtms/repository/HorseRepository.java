@@ -87,12 +87,6 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
             order by h.id""")
     List<Horse> findChargeableBetween(@Param("from") java.time.LocalDate from, @Param("to") java.time.LocalDate to);
 
-    /** Số ngựa đang ở trong các ô chuồng của một Groom, không tính ngựa excludeId (BR-57). */
-    @Query("""
-            select count(h) from Horse h where h.stall.groom.id = :groomId
-              and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE and h.id <> :excludeId""")
-    long countInStallsOfGroom(@Param("groomId") Long groomId, @Param("excludeId") Long excludeId);
-
     /** Ngựa có ô chuồng theo trạng thái vòng đời (Flow 04: sinh việc chăm sóc hằng ngày). */
     @Query("""
             select h from Horse h join fetch h.stall s join fetch s.area left join fetch s.groom

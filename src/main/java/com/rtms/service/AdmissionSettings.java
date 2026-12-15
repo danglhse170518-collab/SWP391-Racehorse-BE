@@ -15,7 +15,7 @@ public class AdmissionSettings {
     private final JdbcTemplate jdbc;
 
     public int groomMaxHorses() {
-        return intValue("groom.max_horses", 8);
+        return intValue("groom.max_horses", 2);
     }
 
     public int trainerMaxHorses() {

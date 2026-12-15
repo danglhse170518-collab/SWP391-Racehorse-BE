@@ -35,13 +35,12 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Groom chính của từng ngựa và trực thay. Mỗi Groom chăm tối đa {@link #MAX_HORSES} ngựa, tính cả ngựa chính lẫn
+ * Groom chính của từng ngựa và trực thay. Mỗi Groom chăm tối đa groom.max_horses ngựa (mặc định 2), tính cả ngựa chính lẫn
  * ngựa trực thay trong cùng thời gian. Một ngựa chỉ có một người trực thay tại một thời điểm.
  */
 @Service
 @RequiredArgsConstructor
 public class GroomAssignmentService {
-    public static final int MAX_HORSES = 2;
     static final LocalDate OPEN_END = LocalDate.of(9999, 12, 31);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String LINK_GROOM = "/groom/care-tasks";
@@ -54,6 +53,7 @@ public class GroomAssignmentService {
     private final UserRepository users;
     private final CareTaskRepository careTasks;
     private final NotificationService notifications;
+    private final AdmissionSettings settings;
 
     @PostConstruct
     void register() {
@@ -105,12 +105,12 @@ public class GroomAssignmentService {
     void adoptStallGroom(Horse horse) {
         User groom = horse.getStall() == null ? null : horse.getStall().getGroom();
         if (groom == null || horse.getGroom() != null) return;
-        if (loadOf(groom.getId(), LocalDate.now(), OPEN_END, horse.getId()).size() < MAX_HORSES) {
+        if (loadOf(groom.getId(), LocalDate.now(), OPEN_END, horse.getId()).size() < limit()) {
             horse.setGroom(groom);
         } else {
             notifications.notifyRole(RoleCode.CLUB_MANAGER, "Groom đã đủ ngựa",
                     "Ngựa " + horse.getName() + " vào ô " + horse.getStall().getCode() + " nhưng " + groom.getFullName()
-                            + " đã chăm " + MAX_HORSES + " ngựa. Vui lòng giao Groom khác cho ngựa.", "/manager/horses");
+                            + " đã chăm " + limit() + " ngựa. Vui lòng giao Groom khác cho ngựa.", "/manager/horses");
         }
     }
 
@@ -173,7 +173,17 @@ public class GroomAssignmentService {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    // ---------- Giới hạn 2 ngựa ----------
+    // ---------- Giới hạn số ngựa mỗi Groom ----------
+
+    /** Số ngựa tối đa mỗi Groom (system_settings groom.max_horses), dùng chung cho tiếp nhận và trực thay. */
+    public int limit() {
+        return settings.groomMaxHorses();
+    }
+
+    /** Số ngựa Groom đang chăm từ hôm nay: ngựa chính và ngựa trực thay, không tính excludeHorseId. */
+    public int loadToday(Long groomId, Long excludeHorseId) {
+        return loadOf(groomId, LocalDate.now(), OPEN_END, excludeHorseId).size();
+    }
 
     /** Các ngựa Groom chăm trong [from, to]: ngựa chính và ngựa trực thay, bỏ excludeHorseId. */
     Set<Long> loadOf(Long groomId, LocalDate from, LocalDate to, Long excludeHorseId) {
@@ -214,7 +224,7 @@ public class GroomAssignmentService {
         }
         LocalDate today = LocalDate.now();
         Set<Long> load = loadOf(groom.getId(), today, OPEN_END, horse.getId());
-        if (load.size() >= MAX_HORSES) {
+        if (load.size() >= limit()) {
             throw limit(groom, load.size());
         }
         horse.setGroom(groom);
@@ -282,7 +292,7 @@ public class GroomAssignmentService {
             throw ApiException.conflict("SUBSTITUTE_ON_LEAVE", substitute.getFullName() + " đang nghỉ trong thời gian này.");
         }
         Set<Long> load = loadOf(substitute.getId(), from, end, horse.getId());
-        if (load.size() >= MAX_HORSES) throw limit(substitute, load.size());
+        if (load.size() >= limit()) throw limit(substitute, load.size());
 
         GroomCoverage c = coverages.save(GroomCoverage.builder().horse(horse).primaryGroom(primary)
                 .substitute(substitute).startDate(from).endDate(to).mode(mode).reason(reason).approvedBy(approver)
@@ -351,9 +361,9 @@ public class GroomAssignmentService {
         return moved;
     }
 
-    private static ApiException limit(User groom, int current) {
+    private ApiException limit(User groom, int current) {
         return ApiException.conflict("GROOM_LIMIT", groom.getFullName() + " đã chăm " + current
-                + " ngựa trong thời gian này (tối đa " + MAX_HORSES + ", tính cả ngựa chính và ngựa trực thay).");
+                + " ngựa trong thời gian này (tối đa " + limit() + ", tính cả ngựa chính và ngựa trực thay).");
     }
 
     static String period(LocalDate from, LocalDate to) {
@@ -399,12 +409,12 @@ public class GroomAssignmentService {
             Set<Long> all = new LinkedHashSet<>();
             mine.forEach(h -> all.add(h.getId()));
             covering.forEach(h -> all.add(h.getId()));
-            boolean over = all.size() > MAX_HORSES;
+            boolean over = all.size() > limit();
             if (overLimitOnly && !over) continue;
             boolean onLeave = !leaves.findOverlapping(g.getId(), List.of(GroomLeaveStatus.APPROVED), today, today).isEmpty();
             result.add(new GroomWorkloadResponse(g.getId(), g.getFullName(), g.getEmail(), g.isActive(), onLeave,
                     mine.stream().map(HorseBrief::from).toList(), covering.stream().map(HorseBrief::from).toList(),
-                    all.size(), MAX_HORSES, over));
+                    all.size(), limit(), over));
         }
         result.sort(Comparator.comparing(GroomWorkloadResponse::overLimit).reversed()
                 .thenComparing(GroomWorkloadResponse::total).thenComparing(GroomWorkloadResponse::groomName));

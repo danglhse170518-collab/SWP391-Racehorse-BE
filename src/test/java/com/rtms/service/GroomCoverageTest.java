@@ -80,6 +80,10 @@ class GroomCoverageTest extends TrainingTestBase {
         assertThat(pending.getGroom().getId()).isEqualTo(otherGroom.getId());
         assertThat(titlesOf(otherGroom)).contains("Bạn được phân công trực thay");
         CareAccess.checkCanViewHorse(horse, auth(otherGroom)); // Groom trực thay xem và báo sự cố được
+        // Tiếp nhận dùng cùng giới hạn (mặc định 2) và đếm cả ngựa đang trực thay.
+        assertThat(assignments.limit()).isEqualTo(2);
+        assertThat(assignments.loadToday(otherGroom.getId(), null)).isEqualTo(assignments.loadOf(otherGroom.getId(), today, GroomAssignmentService.OPEN_END, null).size());
+        assertThat(assignments.loadOf(otherGroom.getId(), today, GroomAssignmentService.OPEN_END, null)).contains(horse.getId());
         assertThat(incidents.reportableHorses(otherGroom.getId())).extracting(h -> h.id()).contains(horse.getId());
         assertThat(incidents.reportableHorses(groom.getId())).extracting(h -> h.id()).doesNotContain(horse.getId());
         // Groom trực thay báo bác sĩ được, và sự cố hiện trong hộp thư của người trực thay.

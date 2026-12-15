@@ -38,6 +38,7 @@ public class ResponsibleStaffService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final AdmissionSettings settings;
+    private final GroomAssignmentService groomAssignments;
     private final org.springframework.context.ApplicationEventPublisher events;
 
     /** Số ngựa đang phụ trách của từng HLV và bác sĩ đang hoạt động, ít nhất trước (người đầu danh sách là gợi ý). */
@@ -69,7 +70,7 @@ public class ResponsibleStaffService {
             return;
         }
         int max = settings.groomMaxHorses();
-        if (horseRepository.countInStallsOfGroom(groom.getId(), horse.getId()) < max) return;
+        if (groomAssignments.loadToday(groom.getId(), horse.getId()) < max) return;
         boolean anyFree = load(RoleCode.GROOM, horse.getId()).stream().anyMatch(s -> !s.full());
         if (!anyFree) {
             throw ApiException.conflict("Mọi Groom đã chăm đủ " + max + " ngựa. Hãy đưa hồ sơ vào hàng chờ (Thiếu nhân sự).");
@@ -161,7 +162,7 @@ public class ResponsibleStaffService {
                     long horses = switch (role) {
                         case HEAD_TRAINER -> horseRepository.countByTrainer_IdAndLifeStatusIn(u.getId(), IN_CARE);
                         case VETERINARIAN -> horseRepository.countByVet_IdAndLifeStatusIn(u.getId(), IN_CARE);
-                        default -> horseRepository.countInStallsOfGroom(u.getId(), exclude);
+                        default -> groomAssignments.loadToday(u.getId(), exclude);
                     };
                     long plans = role == RoleCode.HEAD_TRAINER
                             ? planRepository.countByTrainer_IdAndStatus(u.getId(), PlanStatus.ACTIVE) : 0;

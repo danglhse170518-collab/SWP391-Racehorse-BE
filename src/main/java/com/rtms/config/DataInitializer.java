@@ -115,6 +115,18 @@ public class DataInitializer implements ApplicationRunner {
             seedDemo();
         }
         lowerPackageFeesForDemo();
+        groomLimitTwo();
+    }
+
+    /** Mỗi Groom tối đa 2 ngựa (Flow 04); chỉ đổi khi DB còn số cũ 8, không ghi đè số đã tự chỉnh. */
+    private void groomLimitTwo() {
+        try {
+            int n = jdbc.update("UPDATE system_settings SET setting_value = '2', description = 'Most horses one Groom cares for, primary and covering' "
+                    + "WHERE setting_key = 'groom.max_horses' AND setting_value = '8'");
+            if (n > 0) log.info("Groom limit set to 2 horses");
+        } catch (RuntimeException e) {
+            log.warn("Could not update groom limit: {}", e.getMessage());
+        }
     }
 
     /** Phí gói nhỏ để demo thanh toán PayOS; chỉ đổi khi DB còn đúng số cũ, không ghi đè số đã tự chỉnh. */

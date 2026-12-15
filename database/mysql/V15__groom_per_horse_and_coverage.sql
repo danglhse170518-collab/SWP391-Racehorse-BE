@@ -53,3 +53,7 @@ CREATE TABLE groom_coverages (
     CONSTRAINT fk_groom_coverage_ended_by FOREIGN KEY (ended_by) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 -- Trùng thời gian trên cùng một ngựa và giới hạn 2 ngựa mỗi Groom được kiểm tra ở backend (GroomAssignmentService).
+
+-- Một giới hạn cho tiếp nhận và trực thay: mỗi Groom tối đa 2 ngựa (ngựa chính và ngựa trực thay).
+UPDATE system_settings SET setting_value = '2', description = 'Most horses one Groom cares for, primary and covering'
+ WHERE setting_key = 'groom.max_horses' AND setting_value = '8';
