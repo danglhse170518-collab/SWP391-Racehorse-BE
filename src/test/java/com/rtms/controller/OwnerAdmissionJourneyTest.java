@@ -282,7 +282,10 @@ class OwnerAdmissionJourneyTest {
         assertThat(shifts.calendar(workday, workday, vet.getId())).isEmpty();
     }
 
+    /** Bác sĩ thứ hai: vet2 của dữ liệu demo nếu có (lịch trực chia đều cho mọi bác sĩ), không thì tạo mới. */
     private User otherVet(User vet) {
+        var demo = users.findByEmailIgnoreCase("vet2@rtms.local");
+        if (demo.isPresent()) return demo.get();
         return users.saveAndFlush(User.builder().role(vet.getRole()).email("second-vet@journey.test")
                 .fullName("Bác sĩ thứ hai").passwordHash("unused").active(true).emailVerified(true).build());
     }
