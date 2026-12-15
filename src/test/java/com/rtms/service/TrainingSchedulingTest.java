@@ -40,6 +40,7 @@ class TrainingSchedulingTest extends TrainingTestBase {
     @Autowired HorseService horseService;
     @Autowired RoutineExamRoundRepository rounds;
     @Autowired TrainingSettings settings;
+    @Autowired TrainingShiftService shiftService;
 
     private TrainingPlan plan;
 
@@ -449,5 +450,123 @@ class TrainingSchedulingTest extends TrainingTestBase {
         staffService.change(horse.getId(), null, newVet.getId(), manager);
         assertThat(sessions.findById(a.id()).orElseThrow().getStatus()).isEqualTo(SessionStatus.PLANNED);
         assertThat(held(THURSDAY, ShiftType.MORNING)).isTrue();
+    }
+
+    // ---- flow2-backend-fixes: một Groom không bị giao hai buổi trùng ngày và ca (training-groom-booking) --------
+
+    private SaveTrainingSessionRequest reqWithGroom(LocalDate date, ShiftType shift, User g) {
+        return new SaveTrainingSessionRequest(date, shift, 1200, null, Surface.TURF, SessionIntensity.LIGHT, g == null ? null : g.getId());
+    }
+
+    private TrainingSessionResponse bookWithGroom(TrainingPlan p, LocalDate date, ShiftType shift, User g) {
+        return sessionService.create(p.getId(), reqWithGroom(date, shift, g), auth(trainer));
+    }
+
+    private long sessionCount() {
+        return sessions.count();
+    }
+
+    /** Buổi lưu thẳng (bỏ qua luật tạo) với trạng thái và Groom cho trước, ở ca sáng. */
+    private TrainingSession stored(TrainingPlan p, LocalDate date, ShiftType shift, User g, SessionStatus status) {
+        TrainingSession s = session(p, date, shift.start(), 1200, SessionIntensity.LIGHT, status);
+        s.setShift(shift);
+        s.setEndTime(shift.end());
+        s.setGroom(g);
+        return sessions.save(s);
+    }
+
+    @Test
+    void createWithABusyGroomInTheSameShiftIs409AndNothingIsSaved() {
+        TrainingPlan p2 = extraHorse("HF2002", trainer);
+        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        long before = sessionCount();
+        assertRejected(() -> bookWithGroom(p2, THURSDAY, ShiftType.MORNING, groom), HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
+        assertThat(sessionCount()).isEqualTo(before);
+    }
+
+    @Test
+    void sameGroomInADifferentShiftOrOnADifferentDayIsFine() {
+        TrainingPlan p2 = extraHorse("HF2002", trainer);
+        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        assertThat(bookWithGroom(p2, THURSDAY, ShiftType.AFTERNOON, groom).groomId()).isEqualTo(groom.getId());
+        assertThat(bookWithGroom(p2, FRIDAY, ShiftType.MORNING, groom).groomId()).isEqualTo(groom.getId());
+    }
+
+    @Test
+    void anotherGroomInTheSameShiftIsFine() {
+        TrainingPlan p2 = extraHorse("HF2002", trainer);
+        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        assertThat(bookWithGroom(p2, THURSDAY, ShiftType.MORNING, otherGroom).groomId()).isEqualTo(otherGroom.getId());
+    }
+
+    @Test
+    void editingWithoutMovingDoesNotConflictWithItself() {
+        TrainingSessionResponse s = bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        TrainingSessionResponse edited = sessionService.update(s.id(), new SaveTrainingSessionRequest(THURSDAY, ShiftType.MORNING,
+                1500, null, Surface.TURF, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
+        assertThat(edited.distanceM()).isEqualTo(1500);
+        assertThat(edited.groomId()).isEqualTo(groom.getId());
+    }
+
+    @Test
+    void movingOrEditingIntoAShiftWhereTheGroomIsBusyIs409() {
+        TrainingPlan p2 = extraHorse("HF2002", trainer);
+        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        TrainingSessionResponse other = bookWithGroom(p2, THURSDAY, ShiftType.AFTERNOON, groom);
+        // dời sang ca đã có buổi của Groom
+        assertRejected(() -> sessionService.update(other.id(), reqWithGroom(THURSDAY, ShiftType.MORNING, groom), auth(trainer)),
+                HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
+        // đổi Groom trong lúc sửa sang người đang bận ca đó
+        TrainingSessionResponse free = bookWithGroom(p2, FRIDAY, ShiftType.MORNING, otherGroom);
+        bookWithGroom(plan, FRIDAY, ShiftType.MORNING, groom);
+        assertRejected(() -> sessionService.update(free.id(), reqWithGroom(FRIDAY, ShiftType.MORNING, groom), auth(trainer)),
+                HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
+        assertThat(sessions.findById(free.id()).orElseThrow().getGroom().getId()).isEqualTo(otherGroom.getId());
+    }
+
+    @Test
+    void canceledAndMissedSessionsDoNotBlockTheGroom() {
+        TrainingPlan p2 = extraHorse("HF2002", trainer);
+        TrainingSessionResponse first = bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        sessionService.cancel(first.id(), "Mưa", auth(trainer));
+        assertThat(bookWithGroom(p2, THURSDAY, ShiftType.MORNING, groom).status()).isEqualTo(SessionStatus.PLANNED);
+
+        stored(plan, FRIDAY, ShiftType.AFTERNOON, groom, SessionStatus.MISSED);
+        assertThat(bookWithGroom(p2, FRIDAY, ShiftType.AFTERNOON, groom).status()).isEqualTo(SessionStatus.PLANNED);
+    }
+
+    @Test
+    void aBlockedSessionStillBlocksTheGroom() {
+        TrainingPlan p2 = extraHorse("HF2002", trainer);
+        stored(plan, THURSDAY, ShiftType.MORNING, groom, SessionStatus.BLOCKED);
+        assertRejected(() -> bookWithGroom(p2, THURSDAY, ShiftType.MORNING, groom), HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
+    }
+
+    @Test
+    void changingToABusyGroomIs409AndKeepsThePreviousGroom() {
+        TrainingPlan p2 = extraHorse("HF2002", trainer);
+        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        TrainingSessionResponse mine = bookWithGroom(p2, THURSDAY, ShiftType.MORNING, otherGroom);
+        assertRejected(() -> sessionService.assignGroom(mine.id(), groom.getId(), auth(trainer)),
+                HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
+        assertThat(sessions.findById(mine.id()).orElseThrow().getGroom().getId()).isEqualTo(otherGroom.getId());
+    }
+
+    @Test
+    void changingToAFreeGroomOrKeepingTheSameGroomWorks() {
+        TrainingSessionResponse mine = bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        assertThat(sessionService.assignGroom(mine.id(), groom.getId(), auth(trainer)).groomId()).isEqualTo(groom.getId());
+        assertThat(sessionService.assignGroom(mine.id(), otherGroom.getId(), auth(trainer)).groomId()).isEqualTo(otherGroom.getId());
+    }
+
+    @Test
+    void groomHasSessionSeesActiveSessionsAndHonoursTheExcludedOne() {
+        TrainingSessionResponse a = bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
+        assertThat(shiftService.groomHasSession(groom.getId(), THURSDAY, ShiftType.MORNING, null)).isTrue();
+        assertThat(shiftService.groomHasSession(groom.getId(), THURSDAY, ShiftType.MORNING, a.id())).isFalse();
+        assertThat(shiftService.groomHasSession(groom.getId(), THURSDAY, ShiftType.AFTERNOON, null)).isFalse();
+        assertThat(shiftService.groomHasSession(otherGroom.getId(), THURSDAY, ShiftType.MORNING, null)).isFalse();
+        sessionService.cancel(a.id(), "Mưa", auth(trainer));
+        assertThat(shiftService.groomHasSession(groom.getId(), THURSDAY, ShiftType.MORNING, null)).isFalse();
     }
 }

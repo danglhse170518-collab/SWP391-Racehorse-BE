@@ -88,6 +88,7 @@ public class TrainingSessionService {
         List<String> warnings = new java.util.ArrayList<>(checkRules(plan, horse, request, null));
         requireHorseFreeInShift(horse, request, null);
         shifts.claim(request.sessionDate(), request.shift(), horse.getTrainer(), null);
+        if (groom != null) requireGroomFree(groom, request.sessionDate(), request.shift(), null);
         routineExamWarning(horse, request).ifPresent(warnings::add);
         TrainingSession session = sessions.save(TrainingSession.builder().plan(plan).sessionDate(request.sessionDate())
                 .shift(request.shift()).startTime(request.shift().start()).endTime(request.shift().end())
@@ -119,6 +120,7 @@ public class TrainingSessionService {
         LocalDate oldDate = session.getSessionDate();
         ShiftType oldShift = TrainingShiftService.shiftOf(session);
         claimInOrder(oldDate, oldShift, request, horse.getTrainer(), session.getId());
+        if (groom != null) requireGroomFree(groom, request.sessionDate(), request.shift(), session.getId());
         routineExamWarning(horse, request).ifPresent(warnings::add);
         User oldGroom = session.getGroom();
         session.setSessionDate(request.sessionDate());
@@ -142,7 +144,8 @@ public class TrainingSessionService {
         TrainingSession session = findAndLockHorse(id);
         Horse horse = session.getPlan().getHorse();
         TrainingAccess.requireResponsibleTrainer(horse, user);
-        boolean healthException = lockService.isLocked(horse) || isUnfit(horse);
+        boolean healthException = lockService.isLocked(horse) || isUnfit(horse)
+                || (horse.getHealthStatus() == HealthStatus.MONITORING && session.getIntensity().isDemanding());
         boolean stoppedForLock = session.getStatus() == SessionStatus.IN_PROGRESS && healthException;
         if (session.getStatus() != SessionStatus.BLOCKED && !stoppedForLock) {
             requirePlanned(session, "Chỉ huỷ buổi Đã lên lịch, Tạm chặn hoặc buổi đang tập khi ngựa bị khoá.");
@@ -172,7 +175,17 @@ public class TrainingSessionService {
         TrainingSession session = findAndLockHorse(id);
         TrainingAccess.requireResponsibleTrainer(session.getPlan().getHorse(), user);
         requirePlanned(session, "Chỉ giao Groom cho buổi tập đang ở trạng thái Đã lên lịch.");
+        if (session.getSessionDate().isBefore(today())) {
+            throw ApiException.badRequest("Buổi tập đã qua ngày (" + TrainingAccess.date(session.getSessionDate())
+                    + "), không thể đổi Groom.");
+        }
         User groom = activeGroom(groomId);
+        ShiftType shift = TrainingShiftService.shiftOf(session);
+        if (shift != null) {
+            // Ngựa đã khoá, nay khoá ca trước khi kiểm tra để hai yêu cầu cùng giao một Groom xếp hàng.
+            shifts.lock(session.getSessionDate(), shift);
+            requireGroomFree(groom, session.getSessionDate(), shift, session.getId());
+        }
         User old = session.getGroom();
         session.setGroom(groom);
         notifyGroomChange(old, groom, session);
@@ -244,6 +257,10 @@ public class TrainingSessionService {
         if (session.getStatus() != SessionStatus.IN_PROGRESS) {
             requirePlanned(session, "Chỉ hoàn thành được buổi tập ở trạng thái Đã lên lịch hoặc Đang thực hiện.");
         }
+        if (isUnfit(session.getPlan().getHorse())) {
+            throw ApiException.conflict("Ngựa đang chấn thương hoặc cách ly, không thể đánh dấu Đã tập. "
+                    + "Hãy huỷ buổi tập với lý do sức khoẻ.");
+        }
         if (session.getSessionDate().isAfter(today())) {
             throw ApiException.badRequest("Chưa đến ngày tập (" + TrainingAccess.date(session.getSessionDate())
                     + "), chưa thể đánh dấu Đã tập.");
@@ -278,9 +295,15 @@ public class TrainingSessionService {
                 LINK_PENDING_VITALS);
     }
 
-    @Transactional
-    public TrainingSessionResponse evaluate(Long id, EvaluateSessionRequest request, AuthUser user) {
+    /** Kiểm tra sớm (quyền, Đã tập, chưa đánh giá, trong 48 giờ) trước khi tải video lên; không khoá, evaluate kiểm tra lại. */
+    @Transactional(readOnly = true)
+    public void precheckEvaluate(Long id, AuthUser user) {
         TrainingSession session = find(id);
+        requireEvaluable(session, user);
+        requireInEvaluationWindow(session);
+    }
+
+    private void requireEvaluable(TrainingSession session, AuthUser user) {
         TrainingAccess.requireResponsibleTrainer(session.getPlan().getHorse(), user);
         if (session.getStatus() != SessionStatus.DONE) {
             throw ApiException.badRequest("Chỉ đánh giá được buổi tập đã tập xong.");
@@ -288,6 +311,28 @@ public class TrainingSessionService {
         if (session.getEvaluatedAt() != null) {
             throw ApiException.badRequest("Buổi tập này đã được đánh giá.");
         }
+    }
+
+    private void requireInEvaluationWindow(TrainingSession session) {
+        LocalDateTime doneAt = session.getCompletedAt() != null ? session.getCompletedAt()
+                : session.getSessionDate().plusDays(1).atStartOfDay();
+        if (LocalDateTime.now().isAfter(doneAt.plus(EVALUATION_WINDOW))) {
+            throw ApiException.badRequest("Đã quá 48 giờ kể từ khi buổi tập kết thúc, không thể ghi đánh giá nữa.");
+        }
+    }
+
+    @Transactional
+    public TrainingSessionResponse evaluate(Long id, EvaluateSessionRequest request, AuthUser user) {
+        return evaluate(id, request, user, List.of());
+    }
+
+    /** Đánh giá; {@code storedVideoUrls} là URL video đã tải lên kho lưu trữ (đặt sau link JSON, giữ thứ tự). */
+    @Transactional
+    public TrainingSessionResponse evaluate(Long id, EvaluateSessionRequest request, AuthUser user, List<String> storedVideoUrls) {
+        TrainingSession session = findAndLockHorse(id);
+        // Đọc lại có khoá: sau khi chờ khoá ngựa, đọc thường vẫn thấy ảnh chụp cũ (REPEATABLE READ).
+        entityManager.refresh(session, LockModeType.PESSIMISTIC_WRITE);
+        requireEvaluable(session, user);
         if (request.rating() == null || request.rating() < 1 || request.rating() > 5) {
             throw ApiException.badRequest("Điểm đánh giá từ 1 đến 5.");
         }
@@ -295,11 +340,7 @@ public class TrainingSessionService {
                 .filter(u -> !u.isEmpty()).anyMatch(u -> !VIDEO_URL.matcher(u).matches())) {
             throw ApiException.badRequest("Link video phải bắt đầu bằng http:// hoặc https://.");
         }
-        LocalDateTime doneAt = session.getCompletedAt() != null ? session.getCompletedAt()
-                : session.getSessionDate().plusDays(1).atStartOfDay();
-        if (LocalDateTime.now().isAfter(doneAt.plus(EVALUATION_WINDOW))) {
-            throw ApiException.badRequest("Đã quá 48 giờ kể từ khi buổi tập kết thúc, không thể ghi đánh giá nữa.");
-        }
+        requireInEvaluationWindow(session);
 
         session.setRating(request.rating());
         session.setTrainerComment(blankToNull(request.comment()));
@@ -307,6 +348,9 @@ public class TrainingSessionService {
         if (request.videoUrls() != null) {
             request.videoUrls().stream().map(String::trim).filter(u -> !u.isEmpty()).distinct()
                     .forEach(u -> session.getVideos().add(SessionVideo.builder().session(session).videoUrl(u).build()));
+        }
+        if (storedVideoUrls != null) {
+            storedVideoUrls.forEach(u -> session.getVideos().add(SessionVideo.builder().session(session).videoUrl(u).build()));
         }
         loadAdjustment.evaluate(session.getPlan().getHorse());
         notifyOwnerOfEvaluation(session);
@@ -479,6 +523,13 @@ public class TrainingSessionService {
         if (shifts.horseHasSession(horse, r.sessionDate(), r.shift(), excludeId)) {
             throw ApiException.conflict("SHIFT_ALREADY_BOOKED_FOR_HORSE", "Ngựa " + horse.getName() + " đã có buổi tập ca "
                     + TrainingShiftService.label(r.shift()) + " ngày " + TrainingAccess.date(r.sessionDate()) + ".");
+        }
+    }
+
+    private void requireGroomFree(User groom, LocalDate date, ShiftType shift, Long excludeId) {
+        if (shifts.groomHasSession(groom.getId(), date, shift, excludeId)) {
+            throw ApiException.conflict("GROOM_ALREADY_BOOKED", "Groom " + groom.getFullName() + " đã có buổi tập ca "
+                    + TrainingShiftService.label(shift) + " ngày " + TrainingAccess.date(date) + ".");
         }
     }
 

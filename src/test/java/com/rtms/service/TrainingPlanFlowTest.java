@@ -393,4 +393,32 @@ class TrainingPlanFlowTest extends TrainingTestBase {
                 .liftedAt(LocalDateTime.now().minusDays(1)).build());
         horse = horses.findById(horse.getId()).orElseThrow();
     }
+
+    // ---- flow2-backend-fixes: ngày bắt đầu không trong quá khứ (F2-08) -----------------------------------------
+
+    @Test
+    void planStartingYesterdayIsRejectedAndNothingIsCreated() {
+        long before = plans.count();
+        var past = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(), today.minusDays(1),
+                today.plusDays(10), null);
+        assertRejected(() -> planService.create(past, auth(trainer)), HttpStatus.BAD_REQUEST, "");
+        assertThat(plans.count()).isEqualTo(before);
+    }
+
+    @Test
+    void planStartingTodayIsActive() {
+        var now = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(), today, today.plusDays(6), null);
+        assertThat(planService.create(now, auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+    }
+
+    @Test
+    void futureNonOverlappingPlanIsAcceptedAndAnOverlappingOneIs409() {
+        planService.create(request(TrainingPhase.BASE), auth(trainer)); // today .. today+28
+        var later = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BUILD).getId(), today.plusDays(40),
+                today.plusDays(60), null);
+        assertThat(planService.create(later, auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+        var overlap = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BUILD).getId(), today.plusDays(20),
+                today.plusDays(45), null);
+        assertRejected(() -> planService.create(overlap, auth(trainer)), HttpStatus.CONFLICT, "");
+    }
 }

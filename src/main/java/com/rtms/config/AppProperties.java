@@ -21,7 +21,7 @@ public record AppProperties(Jwt jwt, Security security, Cors cors, Seed seed, Ve
                                int maxWrongAttempts, int unverifiedRetentionDays) {}
 
     /** Thư mục lưu file upload và dung lượng tối đa mỗi file giấy tờ (BR-53: 10 MB). */
-    public record Upload(String dir, long maxDocumentBytes) {}
+    public record Upload(String dir, long maxDocumentBytes, long maxVideoBytes) {}
 
     /** Gửi email thật khi spring.mail.host được cấu hình; nếu không chỉ ghi mã vào log. */
     public record Mail(String from) {}

@@ -376,7 +376,10 @@ public class DataInitializer implements ApplicationRunner {
         }
         for (int i = 1; i <= 5; i++) {
             String code = String.format("DEMO-%02d", i);
-            optional("demo work " + code, () -> seedDemoHorseWork(code, today, days));
+            // DEMO-02 cùng Groom và cùng ca với DEMO-01: lệch một ngày để không trùng Groom trong ca (GROOM_ALREADY_BOOKED).
+            List<LocalDate> horseDays = i == 2 ? days.stream().map(d -> d.plusDays(1))
+                    .map(d -> d.getDayOfWeek() == java.time.DayOfWeek.SUNDAY ? d.plusDays(1) : d).toList() : days;
+            optional("demo work " + code, () -> seedDemoHorseWork(code, today, horseDays));
             // DEMO-05 để khẩu phần ở trạng thái chờ duyệt cho bác sĩ thử duyệt.
             boolean approve = i != 5;
             optional("demo diet " + code, () -> seedDemoDiet(code, approve));

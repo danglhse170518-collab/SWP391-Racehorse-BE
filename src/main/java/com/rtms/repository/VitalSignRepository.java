@@ -13,6 +13,8 @@ public interface VitalSignRepository extends JpaRepository<VitalSign, Long> {
 
     List<VitalSign> findBySession_IdOrderByRecordedAtDescIdDesc(Long sessionId);
 
+    boolean existsBySession_Id(Long sessionId);
+
     List<VitalSign> findBySession_IdIn(Collection<Long> sessionIds);
 
     /** Các chỉ số sau buổi tập của một ngựa có ghi cân nặng, mới nhất trước (dùng để hiển thị cân nặng ở Flow 02). */

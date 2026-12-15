@@ -40,6 +40,7 @@ public class VitalSignService {
     static final int MIN_HEART_RATE = 20, MAX_HEART_RATE = 250;
     static final int MIN_RESPIRATORY = 4, MAX_RESPIRATORY = 150;
     static final BigDecimal MIN_TEMPERATURE = new BigDecimal("35.0"), MAX_TEMPERATURE = new BigDecimal("42.0");
+    static final BigDecimal MAX_SPEED = new BigDecimal("90"), MAX_WEIGHT = new BigDecimal("1500");
     /** Hạn nhập chỉ số sau buổi Vừa/Nặng (BR-16). */
     static final Duration ENTRY_WINDOW = Duration.ofHours(24);
     /** Nhắc lần hai khi còn ít hơn khoảng này là hết hạn nhập. */
@@ -60,10 +61,13 @@ public class VitalSignService {
         if (user.role() != RoleCode.VETERINARIAN) {
             throw ApiException.forbidden("Chỉ bác sĩ thú y mới nhập được chỉ số sinh tồn.");
         }
-        TrainingSession session = sessions.findById(sessionId)
+        TrainingSession session = sessions.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy buổi tập."));
         if (session.getStatus() != SessionStatus.DONE) {
             throw ApiException.badRequest("Chỉ nhập chỉ số cho buổi tập đã tập xong.");
+        }
+        if (vitalSigns.existsBySession_Id(sessionId)) {
+            throw ApiException.conflict("VITALS_ALREADY_RECORDED", "Buổi tập này đã có chỉ số sinh tồn, không nhập lại được.");
         }
         checkEntryWindow(session);
         validate(request);
@@ -129,11 +133,11 @@ public class VitalSignService {
         if (r.temperatureC().compareTo(MIN_TEMPERATURE) < 0 || r.temperatureC().compareTo(MAX_TEMPERATURE) > 0) {
             throw ApiException.badRequest("Thân nhiệt phải từ 35,0 đến 42,0 °C.");
         }
-        if (r.speedKmh() != null && r.speedKmh().signum() <= 0) {
-            throw ApiException.badRequest("Tốc độ phải lớn hơn 0.");
+        if (r.speedKmh() != null && (r.speedKmh().signum() <= 0 || r.speedKmh().compareTo(MAX_SPEED) > 0)) {
+            throw ApiException.badRequest("Tốc độ phải lớn hơn 0 và không quá " + MAX_SPEED + " km/h.");
         }
-        if (r.weightKg() != null && r.weightKg().signum() <= 0) {
-            throw ApiException.badRequest("Cân nặng phải lớn hơn 0.");
+        if (r.weightKg() != null && (r.weightKg().signum() <= 0 || r.weightKg().compareTo(MAX_WEIGHT) > 0)) {
+            throw ApiException.badRequest("Cân nặng phải lớn hơn 0 và không quá " + MAX_WEIGHT + " kg.");
         }
     }
 

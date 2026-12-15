@@ -40,6 +40,8 @@ public class CloudinaryServiceImpl implements CloudinaryService {
     private final String key;
     private final String secret;
     private final RestClient client;
+    /** Video lớn cần thời gian đọc dài hơn ảnh. */
+    private final RestClient videoClient;
     private final UploadPolicyService uploadPolicy;
 
     public CloudinaryServiceImpl(@Value("${cloudinary.cloud-name:}") String cloud,
@@ -54,6 +56,12 @@ public class CloudinaryServiceImpl implements CloudinaryService {
         factory.setConnectTimeout(10000);
         factory.setReadTimeout(30000);
         this.client = RestClient.builder().requestFactory(factory).build();
+        var videoFactory = new SimpleClientHttpRequestFactory();
+        videoFactory.setConnectTimeout(10000);
+        videoFactory.setReadTimeout(300000);
+        // Không gom cả video vào bộ nhớ (Render Free chỉ có 512 MB).
+        videoFactory.setBufferRequestBody(false);
+        this.videoClient = RestClient.builder().requestFactory(videoFactory).build();
     }
 
     @Override
@@ -134,6 +142,62 @@ public class CloudinaryServiceImpl implements CloudinaryService {
             log.warn("Cloudinary upload failed ({})", e.getClass().getSimpleName());
             throw new ApiException(HttpStatus.BAD_GATEWAY,
                     "Không tải được file lên Cloudinary. Hãy kiểm tra kết nối mạng, cấu hình và thử lại.");
+        }
+    }
+
+    @Override
+    public Asset uploadVideo(MultipartFile file) {
+        if (cloud.isBlank() || key.isBlank() || secret.isBlank()
+                || cloud.equals("your-cloud-name") || key.equals("your-api-key") || secret.equals("your-api-secret")) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Cloudinary chưa được cấu hình bằng thông tin thật. Hãy kiểm tra mục cloudinary trong application-local.yml và khởi động lại backend.");
+        }
+        try {
+            String type = file.getContentType() == null ? "video/mp4" : file.getContentType().split(";")[0].trim();
+            String folder = "rtms/training/videos";
+            String publicId = java.util.UUID.randomUUID().toString();
+            String timestamp = Long.toString(Instant.now().getEpochSecond());
+            var fileHeaders = new HttpHeaders();
+            fileHeaders.setContentType(MediaType.parseMediaType(type));
+            fileHeaders.setContentDisposition(ContentDisposition.formData().name("file").filename(publicId).build());
+            var body = new LinkedMultiValueMap<String, Object>();
+            body.add("file", new HttpEntity<>(file.getResource(), fileHeaders));
+            body.add("folder", folder);
+            body.add("public_id", publicId);
+            body.add("timestamp", timestamp);
+            body.add("api_key", key);
+            body.add("signature", sign("folder=" + folder + "&public_id=" + publicId + "&timestamp=" + timestamp));
+            Map<?, ?> result = videoClient.post()
+                    .uri("https://api.cloudinary.com/v1_1/{cloud}/video/upload", cloud)
+                    .contentType(MediaType.MULTIPART_FORM_DATA)
+                    .body(body)
+                    .retrieve()
+                    .body(Map.class);
+            if (result == null
+                    || !(result.get("secure_url") instanceof String url) || !url.startsWith("https://")
+                    || !(result.get("public_id") instanceof String id)) {
+                throw new IllegalStateException("Missing upload result");
+            }
+            return new Asset(url, id, "video");
+        } catch (ApiException e) {
+            throw e;
+        } catch (RestClientResponseException e) {
+            log.warn("Cloudinary video upload rejected with HTTP {}", e.getStatusCode().value());
+            if (providerFileTooLarge(e)) {
+                throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE,
+                        "Cloudinary từ chối video vì vượt giới hạn dung lượng của tài khoản. Hãy kiểm tra gói Cloudinary hoặc chọn video nhỏ hơn.");
+            }
+            String message = switch (e.getStatusCode().value()) {
+                case 401 -> "Cloudinary từ chối xác thực. Hãy kiểm tra Cloud name, API key và API secret của cùng một tài khoản.";
+                case 403 -> "API key Cloudinary không có quyền tải video lên. Hãy cấp quyền tạo (create/upload) và quyền truy cập thư mục rtms/training cho key trong Cloudinary.";
+                case 404 -> "Không tìm thấy dịch vụ upload Cloudinary. Hãy kiểm tra Cloud name.";
+                default -> "Cloudinary từ chối tải video (HTTP " + e.getStatusCode().value() + "). Hãy kiểm tra cấu hình và file tải lên.";
+            };
+            throw new ApiException(HttpStatus.BAD_GATEWAY, message);
+        } catch (Exception e) {
+            log.warn("Cloudinary video upload failed ({})", e.getClass().getSimpleName());
+            throw new ApiException(HttpStatus.BAD_GATEWAY,
+                    "Không tải được video lên Cloudinary. Hãy kiểm tra kết nối mạng, cấu hình và thử lại.");
         }
     }
 

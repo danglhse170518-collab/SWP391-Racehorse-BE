@@ -7,6 +7,7 @@ import com.rtms.dto.request.ReasonRequest;
 import com.rtms.dto.request.SaveTrainingSessionRequest;
 import com.rtms.dto.response.GroomOptionResponse;
 import com.rtms.dto.response.TrainingSessionResponse;
+import com.rtms.service.TrainingEvaluationVideoService;
 import com.rtms.service.TrainingSessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +15,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -27,6 +30,7 @@ import java.util.List;
 public class TrainingSessionController {
 
     private final TrainingSessionService sessionService;
+    private final TrainingEvaluationVideoService evaluationVideos;
 
     @Operation(summary = "Thêm buổi tập vào giáo án (kiểm tra ngày, cự ly, giới hạn ngày/nghỉ 48h/tải tuần/tuổi); lệch giáo án mẫu thì trả warnings")
     @PostMapping("/api/training-plans/{planId}/sessions")
@@ -97,11 +101,22 @@ public class TrainingSessionController {
         return sessionService.complete(id, user);
     }
 
-    @Operation(summary = "Head Trainer đánh giá buổi tập trong 48 giờ: điểm 1-5, nhận xét, link video")
-    @PostMapping("/api/training-sessions/{id}/evaluate")
+    @Operation(summary = "Head Trainer đánh giá buổi tập trong 48 giờ: điểm 1-5, nhận xét, link video (JSON)")
+    @PostMapping(value = "/api/training-sessions/{id}/evaluate", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('HEAD_TRAINER')")
     public TrainingSessionResponse evaluate(@PathVariable Long id, @Valid @RequestBody EvaluateSessionRequest request,
                                             @AuthenticationPrincipal AuthUser user) {
         return sessionService.evaluate(id, request, user);
+    }
+
+    @Operation(summary = "Head Trainer đánh giá buổi tập kèm 1-10 file video MP4/WebM/MOV (multipart: rating, comment, videos)")
+    @PostMapping(value = "/api/training-sessions/{id}/evaluate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public TrainingSessionResponse evaluateWithVideos(@PathVariable Long id,
+                                                      @RequestParam(value = "rating", required = false) Integer rating,
+                                                      @RequestParam(value = "comment", required = false) String comment,
+                                                      @RequestPart(value = "videos", required = false) List<MultipartFile> videos,
+                                                      @AuthenticationPrincipal AuthUser user) {
+        return evaluationVideos.evaluate(id, rating, comment, videos, user);
     }
 }

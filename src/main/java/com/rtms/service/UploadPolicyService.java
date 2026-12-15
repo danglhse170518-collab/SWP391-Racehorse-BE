@@ -1,6 +1,8 @@
 package com.rtms.service;
 
+import com.rtms.config.AppProperties;
 import com.rtms.exception.ApiException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.web.servlet.MultipartProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -12,10 +14,25 @@ import java.util.List;
 @Service
 public class UploadPolicyService {
     private static final long MAX_HORSE_DOCUMENT_BYTES = 50L * 1024 * 1024;
+    public static final long DEFAULT_MAX_VIDEO_BYTES = 100L * 1024 * 1024;
+    public static final int MAX_VIDEO_FILES = 10;
+    public static final List<String> VIDEO_TYPES = List.of("video/mp4", "video/webm", "video/quicktime");
     private final long maxFileBytes;
     private final long maxRequestBytes;
+    private final long maxVideoFileBytes;
 
     public UploadPolicyService(MultipartProperties properties) {
+        this(properties, null);
+    }
+
+    @Autowired
+    public UploadPolicyService(MultipartProperties properties, AppProperties app) {
+        long video = app == null || app.upload() == null ? 0 : app.upload().maxVideoBytes();
+        // 0 = chưa cấu hình: dùng mặc định; -1 = không giới hạn.
+        maxVideoFileBytes = video == 0 ? DEFAULT_MAX_VIDEO_BYTES : video;
+        if (maxVideoFileBytes < -1) {
+            throw new IllegalArgumentException("Giới hạn video phải là -1 hoặc số dương.");
+        }
         maxFileBytes = properties.getMaxFileSize().toBytes();
         maxRequestBytes = properties.getMaxRequestSize().toBytes();
         if (maxFileBytes < -1 || maxFileBytes == 0 || maxRequestBytes < -1 || maxRequestBytes == 0
@@ -24,10 +41,20 @@ public class UploadPolicyService {
         }
     }
 
-    public record Limits(long maxFileBytes, long maxRequestBytes, List<String> photoTypes) {}
+    public record Limits(long maxFileBytes, long maxRequestBytes, List<String> photoTypes,
+                         long maxVideoFileBytes, int maxVideoFiles, List<String> videoTypes) {}
+
+    public long maxVideoFileBytes() {
+        return maxVideoFileBytes;
+    }
+
+    public String videoLimitLabel() {
+        return limitLabel(maxVideoFileBytes);
+    }
 
     public Limits limits() {
-        return new Limits(maxFileBytes, maxRequestBytes, List.of("image/jpeg", "image/png", "image/webp"));
+        return new Limits(maxFileBytes, maxRequestBytes, List.of("image/jpeg", "image/png", "image/webp"),
+                maxVideoFileBytes, MAX_VIDEO_FILES, VIDEO_TYPES);
     }
 
     public String fileLimitLabel() {

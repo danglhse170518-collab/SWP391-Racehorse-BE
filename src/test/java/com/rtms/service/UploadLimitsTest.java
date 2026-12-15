@@ -70,4 +70,21 @@ class UploadLimitsTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().message()).contains("2 MB", "3 MB").doesNotContain("10 MB");
     }
+
+    @Test
+    void videoLimitsAreAddedAndOldFieldsKeepTheirValues() {
+        var limits = policy(2L * 1024 * 1024, 3L * 1024 * 1024).limits();
+        assertThat(limits.maxFileBytes()).isEqualTo(2L * 1024 * 1024);
+        assertThat(limits.maxRequestBytes()).isEqualTo(3L * 1024 * 1024);
+        assertThat(limits.photoTypes()).containsExactly("image/jpeg", "image/png", "image/webp");
+        assertThat(limits.maxVideoFileBytes()).isEqualTo(100L * 1024 * 1024);
+        assertThat(limits.maxVideoFiles()).isEqualTo(10);
+        assertThat(limits.videoTypes()).containsExactlyInAnyOrder("video/mp4", "video/webm", "video/quicktime");
+    }
+
+    @Test
+    void videoLimitDoesNotFollowThePhotoLimit() {
+        assertThat(policy(1024, 4096).limits().maxVideoFileBytes()).isEqualTo(100L * 1024 * 1024);
+        assertThat(policy(-1, -1).limits().maxVideoFileBytes()).isEqualTo(100L * 1024 * 1024);
+    }
 }
