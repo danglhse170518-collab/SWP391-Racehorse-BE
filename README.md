@@ -204,6 +204,22 @@ hoá đơn), đóng giáo án, khẩu phần và lịch chăm sóc phòng ngừa
 ngựa đã rời không hoạt động lại (quay lại phải làm hồ sơ nhập chuồng mới). Ngừng tính phí và hoá đơn cuối làm ở Flow 06
 dựa vào `horses.departed_at`.
 
+## Gói dịch vụ (Cơ bản / Nâng cao)
+
+| Gói | Gồm | Phí mặc định / tháng |
+|---|---|---|
+| `BASIC` Cơ bản | Ô chuồng, chăm sóc, huấn luyện tối đa 3 buổi/tuần, **không** đăng ký đua | 6.000.000 đ |
+| `ADVANCED` Nâng cao | Ô chuồng, chăm sóc, huấn luyện đầy đủ theo giáo án, đăng ký đua | 10.000.000 đ |
+
+Trọn gói: chủ ngựa chỉ trả phí gói và phí đăng ký đua; thức ăn, thuốc, phí khám, vật tư dùng chung vẫn được ghi để
+theo dõi chi phí nội bộ (`CostCategory.billedUnderPackage()`). Giá và số buổi lấy từ `system_settings`
+(`fee.package.basic_monthly_vnd`, `fee.package.advanced_monthly_vnd`, `package.basic.max_sessions_per_week`).
+
+- Chủ ngựa chọn gói khi tạo hồ sơ (`servicePackage` trong `POST /api/admissions`, mặc định `BASIC`).
+- Club Manager đổi gói: `PUT /api/horses/{id}/service-package` `{ servicePackage }`.
+- Phí gói mỗi tháng tính theo số ngày ngựa ở trung tâm (từ ngày nhập chuồng tới ngày rời): job 05:45 ngày 1,
+  hoặc `POST /api/package-fees/charge?month=2026-11`; chạy lại không ghi trùng. Ngựa nhận trước khi có gói = Nâng cao.
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,

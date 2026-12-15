@@ -77,6 +77,19 @@ final class TrainingRules {
         return warnings(c, planSessions);
     }
 
+    /** Gói cơ bản: tối đa max buổi (chưa huỷ) trong tuần của buổi mới. */
+    static void checkPackageWeekly(Candidate c, List<TrainingSession> horseSessions, int max) {
+        LocalDate start = weekStart(c.date());
+        long inWeek = horseSessions.stream()
+                .filter(s -> COUNTED.contains(s.getStatus()))
+                .filter(s -> c.excludeId() == null || !c.excludeId().equals(s.getId()))
+                .filter(s -> !s.getSessionDate().isBefore(start) && s.getSessionDate().isBefore(start.plusDays(7)))
+                .count();
+        if (inWeek >= max) {
+            throw ApiException.badRequest("Gói cơ bản tối đa " + max + " buổi tập mỗi tuần. Nâng lên gói nâng cao để tập thêm.");
+        }
+    }
+
     // ---- từng luật -----------------------------------------------------------------------------------
 
     static void checkDate(TrainingPlan plan, LocalDate date, LocalDate today) {

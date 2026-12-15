@@ -45,7 +45,10 @@ public record DossierRequest(
 
         /** Các cuộc đua trước khi vào trung tâm; null = giữ nguyên danh sách cũ khi sửa, [] = xoá hết. */
         @Valid @Size(max = 50, message = "Tối đa 50 cuộc đua trước.")
-        java.util.List<PreviousRaceRequest> previousRaces
+        java.util.List<PreviousRaceRequest> previousRaces,
+
+        /** Gói dịch vụ chủ ngựa chọn; để trống = Gói cơ bản. */
+        com.rtms.entity.enums.ServicePackage servicePackage
 ) {
     public DossierRequest {
         microchipId = HorseIdentifiers.optional(microchipId);

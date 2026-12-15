@@ -48,6 +48,7 @@ public class DossierHorseService {
                 .owner(owner)
                 .lifeStatus(LifeStatus.PENDING_ADMISSION)
                 .registrationStatus(HorseRegistrationStatus.DRAFT)
+                .servicePackage(req.servicePackage() == null ? com.rtms.entity.enums.ServicePackage.BASIC : req.servicePackage())
                 .build();
         applyProfile(horse, req);
         horse = horseRepository.save(horse);
@@ -94,6 +95,7 @@ public class DossierHorseService {
         horse.setMicrochipId(req.microchipId());
         horse.setRegistrationNo(req.registrationNo());
         horse.setBreed(req.breed());
+        if (req.servicePackage() != null) horse.setServicePackage(req.servicePackage());
         horse.setDeclaredMedicalHistory(trimToNull(req.declaredMedicalHistory()));
     }
 

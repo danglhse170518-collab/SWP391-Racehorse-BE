@@ -59,6 +59,7 @@ public class TrainingSessionService {
     private final TrainingSessionRepository sessions;
     private final UserRepository users;
     private final TrainingSettings settings;
+    private final PackageSettings packageSettings;
     private final NotificationService notificationService;
     private final TrainingNotifier notifier;
     private final LoadAdjustmentService loadAdjustment;
@@ -446,6 +447,9 @@ public class TrainingSessionService {
         List<TrainingSession> planSessions = sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(plan.getId());
         var candidate = new TrainingRules.Candidate(plan, r.sessionDate(), r.shift().start(), r.distanceM(), r.intensity(), excludeId);
         var limits = new TrainingRules.Limits(settings.maxWeeklyIncreasePct(), settings.minAgeHeavyYears());
+        if (horse.effectivePackage() == com.rtms.entity.enums.ServicePackage.BASIC) {
+            TrainingRules.checkPackageWeekly(candidate, horseSessions, packageSettings.basicMaxSessionsPerWeek());
+        }
         return TrainingRules.check(candidate, horse, lockService.isLocked(horse), horseSessions, planSessions, limits,
                 today());
     }

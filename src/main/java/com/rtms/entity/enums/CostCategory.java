@@ -11,6 +11,14 @@ public enum CostCategory {
         this.displayName = displayName;
     }
 
+    /**
+     * Trọn gói: hoá đơn chủ ngựa chỉ gồm phí gói (ghi ở TRAINING, sourceType PACKAGE_FEE) và phí đăng ký đua.
+     * Thức ăn, thuốc, phí khám, vật tư dùng chung vẫn được ghi để theo dõi chi phí nội bộ nhưng không thu chủ ngựa.
+     */
+    public boolean billedUnderPackage() {
+        return this == TRAINING || this == ENTRY;
+    }
+
     public String getDisplayName() {
         return displayName;
     }

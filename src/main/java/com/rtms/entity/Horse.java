@@ -6,6 +6,7 @@ import com.rtms.entity.enums.HorseBreed;
 import com.rtms.entity.enums.HorseSex;
 import com.rtms.entity.enums.HorseRegistrationStatus;
 import com.rtms.entity.enums.LifeStatus;
+import com.rtms.entity.enums.ServicePackage;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -145,4 +146,13 @@ public class Horse extends BaseEntity {
 
     @Column(name = "departure_note", length = 500)
     private String departureNote;
+
+    /** Gói dịch vụ (Cơ bản / Nâng cao); null ở ngựa nhận trước khi có gói = Nâng cao. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "service_package", length = 20)
+    private ServicePackage servicePackage;
+
+    public ServicePackage effectivePackage() {
+        return servicePackage == null ? ServicePackage.ADVANCED : servicePackage;
+    }
 }

@@ -199,6 +199,7 @@ CREATE TABLE `horses` (
   `departed_at` DATE NULL,
   `departure_type` VARCHAR(20) NULL,
   `departure_note` VARCHAR(500) NULL,
+  `service_package` VARCHAR(20) NULL,
   `created_at` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
   CONSTRAINT `pk_horses` PRIMARY KEY (`id`),
   CONSTRAINT `uq_horses_code` UNIQUE (`code`),

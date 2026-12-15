@@ -75,6 +75,16 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
 
     List<Horse> findByStall_Area_IdAndLifeStatus(Integer areaId, LifeStatus status);
 
+    /** Ngựa đã nhận vào trung tâm và còn ở đó trong khoảng [from, to] (tính phí gói theo ngày). */
+    @Query("""
+            select h from Horse h where h.admittedAt is not null and h.admittedAt <= :to
+              and (h.departedAt is null or h.departedAt >= :from)
+              and h.lifeStatus in (com.rtms.entity.enums.LifeStatus.ACTIVE, com.rtms.entity.enums.LifeStatus.RETIRED,
+                  com.rtms.entity.enums.LifeStatus.SOLD, com.rtms.entity.enums.LifeStatus.WITHDRAWN,
+                  com.rtms.entity.enums.LifeStatus.DECEASED)
+            order by h.id""")
+    List<Horse> findChargeableBetween(@Param("from") java.time.LocalDate from, @Param("to") java.time.LocalDate to);
+
     /** Số ngựa đang ở trong các ô chuồng của một Groom, không tính ngựa excludeId (BR-57). */
     @Query("""
             select count(h) from Horse h where h.stall.groom.id = :groomId
