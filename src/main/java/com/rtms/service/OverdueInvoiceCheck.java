@@ -1,21 +1,16 @@
 package com.rtms.service;
 
-import com.rtms.entity.enums.InvoiceStatus;
-import com.rtms.repository.InvoiceRepository;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDate;
-
-/** BR-50: chủ ngựa có hoá đơn quá hạn hơn overdueDays ngày thì không đăng ký đua mới; trả đủ là gỡ chặn ngay. */
+/**
+ * BR-50: chủ ngựa có hoá đơn quá hạn quá số ngày cho phép thì ngựa của họ không được đăng ký đua mới.
+ * Hoá đơn thuộc Flow 06 (chưa làm) nên tạm thời chưa chặn ai. Khi có InvoiceService, thay thân hàm bằng
+ * truy vấn hoá đơn OVERDUE có due_date trước (hôm nay - overdueDays) của chủ ngựa.
+ */
 @Component
-@RequiredArgsConstructor
 public class OverdueInvoiceCheck {
 
-    private final InvoiceRepository invoiceRepository;
-
     public boolean blocksNewRaceEntries(Long ownerId, int overdueDays) {
-        return invoiceRepository.existsByOwner_IdAndStatusAndDueDateBefore(ownerId, InvoiceStatus.OVERDUE,
-                LocalDate.now().minusDays(overdueDays));
+        return false;
     }
 }

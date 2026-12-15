@@ -21,11 +21,6 @@ public class PackageSettings {
                 : new BigDecimal(value("fee.package.advanced_monthly_vnd", 10_000_000));
     }
 
-    /** BR-48: số ngày trả tiền sau khi phát hành hoá đơn. */
-    public int invoiceDueDays() {
-        return value("invoice.due_days", 15);
-    }
-
     public int basicMaxSessionsPerWeek() {
         return value("package.basic.max_sessions_per_week", 3);
     }

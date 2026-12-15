@@ -46,9 +46,7 @@ public class NotificationService {
             "Ngựa đã được nhận vào câu lạc bộ", "Đã hẹn ngày đưa ngựa đến", "Đã đổi ngày đưa ngựa đến", "Đã giữ chỗ ô chuồng",
             // Nhắc việc
             "Việc chăm sóc quá hạn", "Lịch chăm sóc dự phòng", "Lịch khám định kỳ", "Cần nhập chỉ số sinh tồn",
-            "Kho bị lệch", "Sắp hết ", "Hao hụt vượt mức",
-            // Hoá đơn
-            "Hoá đơn tháng", "Hoá đơn quá hạn", "Hoá đơn đã thanh toán");
+            "Kho bị lệch", "Sắp hết ", "Hao hụt vượt mức");
     static final List<String> EMAIL_TITLE_PARTS = List.of(
             " được đăng ký giải ", "sắp hết hạn", "bỏ lỡ buổi tập", "chưa có giáo án");
 

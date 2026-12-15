@@ -220,23 +220,6 @@ theo dõi chi phí nội bộ (`CostCategory.billedUnderPackage()`). Giá và s�
 - Phí gói mỗi tháng tính theo số ngày ngựa ở trung tâm (từ ngày nhập chuồng tới ngày rời): job 05:45 ngày 1,
   hoặc `POST /api/package-fees/charge?month=2026-11`; chạy lại không ghi trùng. Ngựa nhận trước khi có gói = Nâng cao.
 
-## Flow 06 – Hoá đơn và thanh toán (trọn gói)
-
-| Ai | Method | Path | Việc |
-|---|---|---|---|
-| Quản lý | POST | `/api/invoices/generate?month=2026-11` | Tạo hoá đơn nháp của tháng (job tự chạy 06:00 ngày 1), mỗi chủ ngựa một hoá đơn; không tạo trùng |
-| Quản lý | GET | `/api/invoices?status=&period=2026-11` | Danh sách hoá đơn |
-| Quản lý | POST | `/api/invoices/{id}/adjustments` | `{ amount, reason }` dòng điều chỉnh hoá đơn nháp (số âm = giảm trừ) |
-| Quản lý | POST | `/api/invoices/{id}/issue` | Phát hành, hạn trả = hôm nay + `invoice.due_days` (15); báo và email chủ ngựa |
-| Quản lý | POST | `/api/invoices/{id}/payments` | `{ amount, method: CASH | TRANSFER, reference? }` ghi nhận tiền; trả đủ = Đã thanh toán |
-| Chủ ngựa | GET | `/api/invoices/my` | Hoá đơn đã phát hành của tôi |
-| Quản lý, Chủ ngựa | GET | `/api/invoices/{id}` | Chi tiết: dòng theo ngựa, các lần trả tiền |
-
-Hoá đơn gồm các khoản chưa vào hoá đơn nào và được thu theo trọn gói: phí gói (chia theo ngày) và phí đăng ký đua.
-Mỗi khoản chỉ nằm trong một hoá đơn. 08:00 hằng ngày: quá hạn thì chuyển Quá hạn, báo Club Manager, nhắc chủ ngựa
-sau 3 và 7 ngày; quá hạn trên `invoice.block_after_overdue_days` (30) ngày thì chặn đăng ký đua mới, trả đủ là gỡ chặn.
-Thanh toán QR PayOS (bảng `payment_orders`, `method = PAYOS`) làm sau.
-
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,
