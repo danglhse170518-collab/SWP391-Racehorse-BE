@@ -134,11 +134,11 @@ public class DataInitializer implements ApplicationRunner {
     /** Phí gói nhỏ để demo thanh toán PayOS; chỉ đổi khi DB còn đúng số cũ, không ghi đè số đã tự chỉnh. */
     private void lowerPackageFeesForDemo() {
         try {
-            int n = jdbc.update("UPDATE system_settings SET setting_value = '10000' "
-                    + "WHERE setting_key = 'fee.package.basic_monthly_vnd' AND setting_value IN ('6000000', '60000')")
-                    + jdbc.update("UPDATE system_settings SET setting_value = '15000' "
-                    + "WHERE setting_key = 'fee.package.advanced_monthly_vnd' AND setting_value IN ('10000000', '100000')");
-            if (n > 0) log.info("Package fees set to 10000 / 15000 VND ({} rows)", n);
+            int n = jdbc.update("UPDATE system_settings SET setting_value = '12000' "
+                    + "WHERE setting_key = 'fee.package.basic_monthly_vnd' AND setting_value IN ('6000000', '60000', '10000')")
+                    + jdbc.update("UPDATE system_settings SET setting_value = '20000' "
+                    + "WHERE setting_key = 'fee.package.advanced_monthly_vnd' AND setting_value IN ('10000000', '100000', '15000')");
+            if (n > 0) log.info("Package fees set to 12000 / 20000 VND ({} rows)", n);
             log.info("Package settings in DB: {}", jdbc.queryForList("SELECT setting_key, setting_value FROM system_settings"
                     + " WHERE setting_key LIKE 'fee.package.%' OR setting_key LIKE 'package.%'"));
         } catch (RuntimeException e) {

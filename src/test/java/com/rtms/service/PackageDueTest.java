@@ -44,7 +44,7 @@ class PackageDueTest extends TrainingTestBase {
     void bothPackagesRaceAndManagerSetsLowPrices() {
         var catalog = packages.catalog();
         assertThat(catalog.packages()).allSatisfy(p -> assertThat(p.raceEntry()).isTrue());
-        assertThat(catalog.packages()).extracting(p -> p.monthlyFee().intValue()).containsExactly(10_000, 15_000);
+        assertThat(catalog.packages()).extracting(p -> p.monthlyFee().intValue()).containsExactly(12_000, 20_000);
         assertThat(catalog.packages().get(0).maxSessionsPerWeek()).isEqualTo(3);
         assertThat(catalog.packages().get(1).maxSessionsPerWeek()).isNull();
         assertThat(catalog.packages()).extracting(p -> p.heavyTraining()).containsExactly(false, true);
@@ -74,7 +74,7 @@ class PackageDueTest extends TrainingTestBase {
         horse.setOwner(owner);
 
         var first = due.choose(horse.getId(), ServicePackage.ADVANCED, auth(owner));
-        assertThat(first.amount().intValue()).isEqualTo(15_000);
+        assertThat(first.amount().intValue()).isEqualTo(20_000);
         assertThat(due.due(auth(owner))).singleElement().satisfies(d -> {
             assertThat(d.dueDate()).isEqualTo(today.plusDays(3));
             assertThat(d.servicePackage()).isEqualTo("ADVANCED");
@@ -82,15 +82,15 @@ class PackageDueTest extends TrainingTestBase {
         });
         // Đổi sang gói cơ bản: lệnh mới với giá mới.
         var second = due.choose(horse.getId(), ServicePackage.BASIC, auth(owner));
-        assertThat(second.amount().intValue()).isEqualTo(10_000);
+        assertThat(second.amount().intValue()).isEqualTo(12_000);
         assertThat(second.orderCode()).isNotEqualTo(first.orderCode());
-        verify(payOs, times(1)).createLink(anyLong(), eq(10_000L), anyString(), anyString(), anyString(), anyLong());
+        verify(payOs, times(1)).createLink(anyLong(), eq(12_000L), anyString(), anyString(), anyString(), anyLong());
 
         var stranger = user("stranger.owner@rtms.test", RoleCode.HORSE_OWNER);
         assertThatThrownBy(() -> due.choose(horse.getId(), ServicePackage.BASIC, auth(stranger)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
 
-        when(payOs.getStatus(second.orderCode())).thenReturn(new PayOsClient.Status("PAID", 10_000, "FT1"));
+        when(payOs.getStatus(second.orderCode())).thenReturn(new PayOsClient.Status("PAID", 12_000, "FT1"));
         assertThat(payments.sync(second.orderCode(), auth(owner)).status()).isEqualTo("PAID");
         assertThat(horse.getPackageDueDate()).isNull();
         assertThat(horse.getServicePackage()).isEqualTo(ServicePackage.BASIC);
