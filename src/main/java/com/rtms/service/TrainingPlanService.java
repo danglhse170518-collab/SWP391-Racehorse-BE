@@ -82,6 +82,9 @@ public class TrainingPlanService {
         if (request.endDate().isBefore(request.startDate())) {
             throw ApiException.badRequest("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.");
         }
+        if (request.startDate().isBefore(LocalDate.now(clock))) {
+            throw ApiException.badRequest("Ngày bắt đầu giáo án không được trước hôm nay.");
+        }
         if (ChronoUnit.DAYS.between(request.startDate(), request.endDate()) + 1 < MIN_PLAN_DAYS) {
             throw ApiException.badRequest("Giáo án phải kéo dài tối thiểu " + MIN_PLAN_DAYS
                     + " ngày (tính cả ngày bắt đầu và ngày kết thúc).");

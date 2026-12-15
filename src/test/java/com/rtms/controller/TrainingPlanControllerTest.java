@@ -130,4 +130,14 @@ class TrainingPlanControllerTest extends TrainingControllerTestBase {
                 .andExpect(jsonPath("$[?(@.horseId == " + horse.getId() + ")]").isEmpty());
         mvc.perform(get("/api/training-plans/uncovered-horses").with(as(groom))).andExpect(status().isForbidden());
     }
+
+    @Test
+    void planStartingInThePastGives400AndStartingTodayGives201() throws Exception {
+        Map<String, Object> past = planBody(TrainingPhase.BASE);
+        past.put("startDate", today.minusDays(1).toString());
+        mvc.perform(withBody(post("/api/training-plans").with(as(trainer)), past))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").exists());
+        mvc.perform(withBody(post("/api/training-plans").with(as(trainer)), planBody(TrainingPhase.BASE)))
+                .andExpect(status().isCreated());
+    }
 }
