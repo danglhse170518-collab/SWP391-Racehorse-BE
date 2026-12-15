@@ -139,6 +139,8 @@ public class DataInitializer implements ApplicationRunner {
                     + jdbc.update("UPDATE system_settings SET setting_value = '15000' "
                     + "WHERE setting_key = 'fee.package.advanced_monthly_vnd' AND setting_value IN ('10000000', '100000')");
             if (n > 0) log.info("Package fees set to 10000 / 15000 VND ({} rows)", n);
+            log.info("Package settings in DB: {}", jdbc.queryForList("SELECT setting_key, setting_value FROM system_settings"
+                    + " WHERE setting_key LIKE 'fee.package.%' OR setting_key LIKE 'package.%'"));
         } catch (RuntimeException e) {
             log.warn("Could not update package fees: {}", e.getMessage());
         }
