@@ -59,6 +59,43 @@ public class PackageService {
         return horse;
     }
 
+    /** Hai gói với giá hiện tại và quyền lợi; cả hai đều đăng ký đua được, khác nhau ở số buổi tập mỗi tuần. */
+    public com.rtms.dto.response.PackageCatalogResponse catalog() {
+        int basicSessions = settings.basicMaxSessionsPerWeek();
+        java.util.List<String> common = java.util.List.of("Ô chuồng riêng và Groom chăm sóc hằng ngày",
+                "Khẩu phần do HLV đề xuất, bác sĩ duyệt", "Khám định kỳ và xử lý sự cố sức khoẻ", "Đăng ký thi đấu các giải đua");
+        var basic = new com.rtms.dto.response.PackageCatalogResponse.PackageOption(ServicePackage.BASIC.name(),
+                ServicePackage.BASIC.label(), settings.monthlyFee(ServicePackage.BASIC), basicSessions, true,
+                concat(common, "Huấn luyện tối đa " + basicSessions + " buổi mỗi tuần"));
+        var advanced = new com.rtms.dto.response.PackageCatalogResponse.PackageOption(ServicePackage.ADVANCED.name(),
+                ServicePackage.ADVANCED.label(), settings.monthlyFee(ServicePackage.ADVANCED), null, true,
+                concat(common, "Huấn luyện không giới hạn số buổi theo giáo án của HLV"));
+        return new com.rtms.dto.response.PackageCatalogResponse(java.util.List.of(basic, advanced), settings.paymentDueDays());
+    }
+
+    /** Club Manager chỉnh giá và quy định gói; Gói nâng cao phải đắt hơn Gói cơ bản để hai gói phân biệt rõ. */
+    @Transactional
+    public com.rtms.dto.response.PackageCatalogResponse updateSettings(com.rtms.dto.request.UpdatePackageSettingsRequest req,
+                                                                       AuthUser actor) {
+        if (req.advancedMonthlyFee() <= req.basicMonthlyFee()) {
+            throw ApiException.badRequest("Giá Gói nâng cao phải cao hơn Gói cơ bản.");
+        }
+        settings.save(PackageSettings.BASIC_FEE, req.basicMonthlyFee(), "Basic package monthly fee (VND)");
+        settings.save(PackageSettings.ADVANCED_FEE, req.advancedMonthlyFee(), "Advanced package monthly fee (VND)");
+        settings.save(PackageSettings.BASIC_SESSIONS, req.basicMaxSessionsPerWeek(), "Most training sessions a week for a Basic package horse");
+        settings.save(PackageSettings.PAYMENT_DUE_DAYS, req.paymentDueDays(), "Days an owner has to choose a package and pay the first month");
+        auditLogService.log(userRepository.getReferenceById(actor.id()), "PACKAGE_SETTINGS", "system_settings", null,
+                "Cơ bản " + req.basicMonthlyFee() + "đ/tháng, tối đa " + req.basicMaxSessionsPerWeek() + " buổi/tuần; Nâng cao "
+                        + req.advancedMonthlyFee() + "đ/tháng; hạn thanh toán " + req.paymentDueDays() + " ngày");
+        return catalog();
+    }
+
+    private static java.util.List<String> concat(java.util.List<String> common, String extra) {
+        var all = new java.util.ArrayList<>(common);
+        all.add(extra);
+        return all;
+    }
+
     public record Charge(int horses, BigDecimal total) {}
 
     /** Ghi phí gói của một tháng; chạy lại không ghi trùng. Tháng không ở đủ thì tính theo số ngày. */

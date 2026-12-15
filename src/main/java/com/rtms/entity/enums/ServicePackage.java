@@ -1,8 +1,9 @@
 package com.rtms.entity.enums;
 
 /**
- * Gói dịch vụ trọn gói của ngựa: cả hai đều gồm ô chuồng, chăm sóc và huấn luyện.
- * Cơ bản: tối đa vài buổi tập mỗi tuần (cài đặt), không đăng ký đua. Nâng cao: huấn luyện đầy đủ và đăng ký đua.
+ * Gói dịch vụ trọn gói của ngựa: cả hai đều gồm ô chuồng, chăm sóc, khẩu phần, khám định kỳ và đăng ký đua.
+ * Khác nhau ở huấn luyện: Cơ bản tối đa package.basic.max_sessions_per_week buổi mỗi tuần, Nâng cao không giới hạn.
+ * Giá mỗi tháng do Club Manager chỉnh (fee.package.*_monthly_vnd).
  */
 public enum ServicePackage {
     BASIC("Gói cơ bản"), ADVANCED("Gói nâng cao");

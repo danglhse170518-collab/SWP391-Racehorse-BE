@@ -103,9 +103,6 @@ public class RaceEntryService {
             reasons.add("Ngựa không ở trung tâm (" + horse.getLifeStatus().label() + ").");
         }
         if (horse.getOwner() == null) reasons.add("Ngựa chưa có chủ.");
-        if (horse.effectivePackage() == ServicePackage.BASIC) {
-            reasons.add("Ngựa dùng gói cơ bản, không đăng ký đua được. Nâng lên gói nâng cao để đăng ký.");
-        }
         if (horse.getHealthStatus() != HealthStatus.ELIGIBLE) {
             reasons.add(horse.getHealthStatus() == null ? "Ngựa chưa có kết quả khám sức khoẻ."
                     : "Tình trạng sức khoẻ là " + horse.getHealthStatus().label() + ", cần Đủ điều kiện.");

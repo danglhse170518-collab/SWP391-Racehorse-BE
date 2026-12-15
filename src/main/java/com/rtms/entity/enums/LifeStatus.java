@@ -9,6 +9,7 @@ public enum LifeStatus {
     SOLD("Đã bán"),
     WITHDRAWN("Chủ rút ngựa"),
     DECEASED("Đã chết"),
+    UNPAID("Hủy do chưa thanh toán"),
     EXTERNAL("Ngựa ngoài");
 
     private final String label;

@@ -77,6 +77,7 @@ public class AdmissionService {
     private final VetShiftService vetShifts;
     private final PreventiveCareService preventiveCare;
     private final CostEntryService costs;
+    private final PackageSettings packageSettings;
     private final com.rtms.repository.PreviousRaceRecordRepository previousRaceRepository;
 
     // ------------------------------------------------------------------ Chủ ngựa
@@ -391,6 +392,7 @@ public class AdmissionService {
         notifyOwner(a, "Ngựa đã được nhận vào câu lạc bộ",
                 "Ngựa " + horse.getName() + " (" + horse.getCode() + ") đã được nhận vào ô chuồng " + stall.getCode() + ".");
         GroomAssignmentService.onAdmission(horse);
+        PackageDueService.startOnAdmission(horse, packageSettings, notificationService);
         if (stall.getGroom() != null) {
             notificationService.notify(stall.getGroom(), "Ngựa mới trong chuồng của bạn",
                     "Ngựa " + horse.getName() + " được xếp vào ô chuồng " + stall.getCode() + ".",

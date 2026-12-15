@@ -157,6 +157,13 @@ public class Horse extends BaseEntity {
     @Column(name = "service_package", length = 20)
     private ServicePackage servicePackage;
 
+    /**
+     * Hạn chủ ngựa chọn gói và thanh toán tháng đầu sau khi được nhận vào CLB; null khi đã trả hoặc ngựa nhận trước
+     * khi có quy định này. Quá hạn chưa trả thì hệ thống hủy ngựa khỏi CLB (DepartureType.UNPAID).
+     */
+    @Column(name = "package_due_date")
+    private java.time.LocalDate packageDueDate;
+
     public ServicePackage effectivePackage() {
         return servicePackage == null ? ServicePackage.ADVANCED : servicePackage;
     }

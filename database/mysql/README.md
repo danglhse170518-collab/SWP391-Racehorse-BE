@@ -54,3 +54,5 @@ Kết quả cuối là `ALL CHECKS PASSED` nếu mọi thứ đúng.
 
 Áp dụng V7__vet_shift_assignment.sql sau V6 để thêm lịch trực, ngày lễ và bác sĩ được giao. V7 lấy bác sĩ từ phiếu khám đã ghi để giữ quyền chốt kết luận của bác sĩ đó. Với lịch hẹn cũ chưa có phiếu, quản lý dùng reschedule để bổ sung buổi hẹn và phân công từ lịch trực.
 - [V14](V14__training_shift_booking.sql) thêm `training_sessions.shift`, `canceled_by`, `canceled_at` và bảng `training_shift_slots` (đặt buổi tập theo ca). Chạy sau V13; các cột nullable nên buổi cũ giữ nguyên, không backfill. Sức chứa mỗi ca đặt bằng `system_settings.training.max_horses_per_shift` (mặc định 3).
+- [V15](V15__groom_per_horse_and_coverage.sql) thêm `horses.groom_id`, bảng `groom_leave_requests`, `groom_coverages` (Groom theo từng ngựa, báo nghỉ, trực thay) và đặt `groom.max_horses` = 2.
+- [V16](V16__package_payment_after_admission.sql) thêm `horses.package_due_date` (hạn chọn gói và thanh toán tháng đầu), giá gói demo 10.000đ / 15.000đ và `package.payment_due_days` = 3.

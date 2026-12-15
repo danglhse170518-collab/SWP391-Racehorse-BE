@@ -129,6 +129,7 @@ public class PackagePaymentService {
         }
         p.setStatus(PackagePaymentStatus.PAID);
         p.setPaidAt(LocalDateTime.now());
+        p.getHorse().setPackageDueDate(null); // Đã trả tháng đầu: ngựa ở lại CLB.
         p.setReference(reference);
         String money = CareAccess.money(p.getAmount());
         notificationService.notify(p.getOwner(), "Đã nhận thanh toán phí gói",

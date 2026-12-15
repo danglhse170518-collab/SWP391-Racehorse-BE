@@ -77,9 +77,21 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
 
     List<Horse> findByStall_Area_IdAndLifeStatus(Integer areaId, LifeStatus status);
 
-    /** Ngựa đã nhận vào trung tâm và còn ở đó trong khoảng [from, to] (tính phí gói theo ngày). */
+    /** Ngựa đang chờ chủ chọn gói và thanh toán tháng đầu, đã quá hạn (trước ngày day). */
     @Query("""
-            select h from Horse h where h.admittedAt is not null and h.admittedAt <= :to
+            select h from Horse h where h.packageDueDate is not null and h.packageDueDate < :day
+              and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE order by h.id""")
+    List<Horse> findPackageOverdue(@Param("day") java.time.LocalDate day);
+
+    /** Ngựa của chủ đang chờ chọn gói và thanh toán tháng đầu. */
+    @Query("""
+            select h from Horse h where h.packageDueDate is not null and h.owner.id = :ownerId
+              and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE order by h.packageDueDate, h.id""")
+    List<Horse> findPackageDueOfOwner(@Param("ownerId") Long ownerId);
+
+    /** Ngựa đã nhận vào trung tâm và còn ở đó trong khoảng [from, to] (tính phí gói theo ngày); ngựa chưa trả tháng đầu thì chưa tính. */
+    @Query("""
+            select h from Horse h where h.admittedAt is not null and h.admittedAt <= :to and h.packageDueDate is null
               and (h.departedAt is null or h.departedAt >= :from)
               and h.lifeStatus in (com.rtms.entity.enums.LifeStatus.ACTIVE, com.rtms.entity.enums.LifeStatus.RETIRED,
                   com.rtms.entity.enums.LifeStatus.SOLD, com.rtms.entity.enums.LifeStatus.WITHDRAWN,

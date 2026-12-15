@@ -41,6 +41,17 @@ public class HorseDepartureService {
 
     @Transactional
     public HorseDepartureResponse depart(Long horseId, RecordDepartureRequest req, AuthUser actor) {
+        return depart(horseId, req, userRepository.findById(actor.id()).orElseThrow());
+    }
+
+    /** Hệ thống tự ghi ngựa rời trung tâm (ví dụ quá hạn thanh toán tháng đầu); người ghi là một Club Manager đang hoạt động. */
+    @Transactional
+    public HorseDepartureResponse departBySystem(Long horseId, DepartureType type, String note) {
+        User manager = userRepository.findByRole_CodeAndActiveTrue(RoleCode.CLUB_MANAGER).stream().findFirst().orElse(null);
+        return depart(horseId, new RecordDepartureRequest(type, LocalDate.now(), note), manager);
+    }
+
+    private HorseDepartureResponse depart(Long horseId, RecordDepartureRequest req, User manager) {
         Horse horse = horseRepository.findForUpdate(horseId).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         if (horse.getLifeStatus() != LifeStatus.ACTIVE) {
             throw ApiException.conflict("Chỉ ghi rời trung tâm cho ngựa đang ở trung tâm (hiện: "
@@ -51,7 +62,6 @@ public class HorseDepartureService {
         if (horse.getAdmittedAt() != null && day.isBefore(horse.getAdmittedAt())) {
             throw ApiException.badRequest("Ngày rời không được trước ngày nhập chuồng (" + CareAccess.date(horse.getAdmittedAt()) + ").");
         }
-        User manager = userRepository.findById(actor.id()).orElseThrow();
         String reason = "Ngựa rời trung tâm (" + req.type().label() + ").";
         LocalDateTime now = LocalDateTime.now();
 

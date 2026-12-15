@@ -9,20 +9,41 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** Giá gói mỗi tháng và giới hạn buổi tập của Gói cơ bản (system_settings, có mặc định). */
+/**
+ * Giá gói mỗi tháng, giới hạn buổi tập của Gói cơ bản và hạn thanh toán tháng đầu (system_settings, có mặc định).
+ * Club Manager chỉnh qua PUT /api/packages/settings.
+ */
 @Component
 @RequiredArgsConstructor
 public class PackageSettings {
 
+    static final String BASIC_FEE = "fee.package.basic_monthly_vnd";
+    static final String ADVANCED_FEE = "fee.package.advanced_monthly_vnd";
+    static final String BASIC_SESSIONS = "package.basic.max_sessions_per_week";
+    static final String PAYMENT_DUE_DAYS = "package.payment_due_days";
+
     private final JdbcTemplate jdbc;
 
     public BigDecimal monthlyFee(ServicePackage p) {
-        return p == ServicePackage.BASIC ? new BigDecimal(value("fee.package.basic_monthly_vnd", 60_000))
-                : new BigDecimal(value("fee.package.advanced_monthly_vnd", 100_000));
+        return p == ServicePackage.BASIC ? new BigDecimal(value(BASIC_FEE, 10_000))
+                : new BigDecimal(value(ADVANCED_FEE, 15_000));
     }
 
     public int basicMaxSessionsPerWeek() {
-        return value("package.basic.max_sessions_per_week", 3);
+        return value(BASIC_SESSIONS, 3);
+    }
+
+    /** Số ngày chủ ngựa có để chọn gói và thanh toán tháng đầu, tính từ ngày ngựa được nhận. */
+    public int paymentDueDays() {
+        return Math.max(1, value(PAYMENT_DUE_DAYS, 3));
+    }
+
+    void save(String key, int value, String description) {
+        int n = jdbc.update("update system_settings set setting_value = ? where setting_key = ?", String.valueOf(value), key);
+        if (n == 0) {
+            jdbc.update("insert into system_settings (setting_key, setting_value, description) values (?, ?, ?)",
+                    key, String.valueOf(value), description);
+        }
     }
 
     private int value(String key, int fallback) {
