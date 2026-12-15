@@ -10,6 +10,7 @@ import com.rtms.entity.*;
 import com.rtms.entity.enums.*;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.CareTaskRepository;
+import com.rtms.repository.PrescriptionRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
@@ -46,13 +47,14 @@ public class CareTaskService {
     private final NotificationService notificationService;
     private final IncidentService incidents;
     private final CareTaskSettings settings;
+    private final PrescriptionRepository prescriptionRepository;
 
     // ---------- Sinh việc (00:05) ----------
 
     /**
      * Sinh việc của một ngày cho mọi ngựa đang ở trung tâm: một việc cho ăn mỗi bữa của khẩu phần đang áp dụng
      * và một việc dọn chuồng. Chạy lại nhiều lần không tạo trùng. Trả về số việc mới.
-     * Việc cho thuốc theo đơn sẽ thêm khi có module Prescription (Flow 03).
+     * Cùng với mỗi liều của đơn thuốc còn hiệu lực thành một việc cho thuốc (BR-26).
      */
     @Transactional
     public int generateFor(LocalDate date) {
@@ -88,6 +90,12 @@ public class CareTaskService {
                 created++;
             }
         }
+        Map<Long, Horse> inStalls = horseService.activeInStalls().stream()
+                .collect(Collectors.toMap(Horse::getId, h -> h, (a, b) -> a));
+        for (Prescription p : prescriptionRepository.findActiveOn(date)) {
+            Horse horse = inStalls.get(p.getRecord().getHorse().getId());
+            if (horse != null) created += createDoseTasks(p, horse, date, null, existing);
+        }
         if (!horsesWithoutGroom.isEmpty()) {
             notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Có ô chuồng chưa có người chăm ngựa",
                     "Việc chăm sóc ngày " + CareAccess.date(date) + " của các ngựa sau chưa có người nhận: "
@@ -107,7 +115,64 @@ public class CareTaskService {
                 .status(CareTaskStatus.PENDING).build();
     }
 
+    /** Đơn vừa kê: các liều còn lại của hôm nay thành việc cho Groom ngay, không chờ 00:05. */
+    @Transactional
+    public int addTodayDoses(Prescription p) {
+        LocalDate today = LocalDate.now();
+        Horse horse = p.getRecord().getHorse();
+        if (p.getDosesPerDay() == null || horse.getStall() == null || horse.getLifeStatus() != LifeStatus.ACTIVE
+                || today.isBefore(p.getStartDate()) || today.isAfter(p.getEndDate())) {
+            return 0;
+        }
+        Set<String> existing = careTaskRepository.findByTaskDate(today).stream().map(CareTaskService::key)
+                .collect(Collectors.toSet());
+        int created = createDoseTasks(p, horse, today, java.time.LocalTime.now(), existing);
+        if (created > 0 && horse.getStall().getGroom() != null) {
+            notificationService.notify(horse.getStall().getGroom(), "Việc cho thuốc mới",
+                    "Ngựa " + horse.getName() + ": " + p.getSupply().getName() + " " + CareAccess.qty(p.getDoseQuantity())
+                            + " " + p.getSupply().getUnit() + ", " + created + " liều hôm nay.", LINK_GROOM);
+        }
+        return created;
+    }
+
+    /** Một việc cho thuốc cho mỗi liều trong ngày; notBefore: bỏ các liều đã qua giờ (đơn kê giữa ngày). */
+    private int createDoseTasks(Prescription p, Horse horse, LocalDate date, java.time.LocalTime notBefore,
+                                Set<String> existing) {
+        int created = 0;
+        for (java.time.LocalTime due : doseTimes(p.getDosesPerDay())) {
+            if (notBefore != null && due.isBefore(notBefore)) continue;
+            String k = medicationKey(horse.getId(), p.getId(), due);
+            if (!existing.add(k)) continue;
+            CareTask t = newTask(horse, horse.getStall().getGroom(), CareTaskType.MEDICATION, date);
+            t.setDueTime(due);
+            t.setPrescriptionId(p.getId());
+            t.getItems().add(CareTaskItem.builder().careTask(t).supply(p.getSupply())
+                    .plannedQuantity(p.getDoseQuantity()).build());
+            careTaskRepository.save(t);
+            created++;
+        }
+        return created;
+    }
+
+    /** Giờ uống theo số liều mỗi ngày. */
+    static List<java.time.LocalTime> doseTimes(int perDay) {
+        return switch (perDay) {
+            case 1 -> List.of(java.time.LocalTime.of(8, 0));
+            case 2 -> List.of(java.time.LocalTime.of(8, 0), java.time.LocalTime.of(20, 0));
+            case 3 -> List.of(java.time.LocalTime.of(8, 0), java.time.LocalTime.of(14, 0), java.time.LocalTime.of(20, 0));
+            default -> List.of(java.time.LocalTime.of(6, 0), java.time.LocalTime.of(12, 0),
+                    java.time.LocalTime.of(18, 0), java.time.LocalTime.of(22, 0));
+        };
+    }
+
+    private static String medicationKey(Long horseId, Long prescriptionId, java.time.LocalTime due) {
+        return horseId + "|MEDICATION|" + prescriptionId + "|" + due;
+    }
+
     private static String key(CareTask t) {
+        if (t.getTaskType() == CareTaskType.MEDICATION && t.getPrescriptionId() != null) {
+            return medicationKey(t.getHorse().getId(), t.getPrescriptionId(), t.getDueTime());
+        }
         return key(t.getHorse().getId(), t.getTaskType(), t.getMeal(), t.getPrescriptionId());
     }
 
@@ -202,7 +267,8 @@ public class CareTaskService {
 
         if (!t.getItems().isEmpty()) {
             applyActualQuantities(t, req.items(), reason);
-            consumeStock(t, horse, groom, today);
+            // Thuốc theo đơn đã được trừ kho và tính chi phí lúc kê đơn (PrescriptionService), không trừ lần nữa.
+            if (t.getPrescriptionId() == null) consumeStock(t, horse, groom, today);
         }
         t.setStatus(CareTaskStatus.DONE);
         t.setDoneAt(LocalDateTime.now());

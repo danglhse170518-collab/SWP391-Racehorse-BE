@@ -34,4 +34,17 @@ public class Prescription {
 
     @Column(length = 500)
     private String instructions;
+
+    /** Số liều mỗi ngày (1-4); mỗi liều thành một việc cho thuốc của Groom (BR-21, BR-26). */
+    @Column(name = "doses_per_day")
+    private Integer dosesPerDay;
+
+    @Column(name = "dose_quantity", precision = 10, scale = 2)
+    private java.math.BigDecimal doseQuantity;
+
+    @Column(name = "start_date")
+    private java.time.LocalDate startDate;
+
+    @Column(name = "end_date")
+    private java.time.LocalDate endDate;
 }

@@ -24,6 +24,7 @@ public class PrescriptionService {
     private final StallService stalls;
     private final CostEntryService costs;
     private final EntityManager entityManager;
+    private final CareTaskService careTasks;
 
     /** Cấp thuốc ngay trong giao dịch lưu bệnh án. Khóa các dòng tồn theo cùng thứ tự cho mọi đơn. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -35,8 +36,19 @@ public class PrescriptionService {
         var store = stalls.getMedicineStore();
         for (Medicine item : medicines.stream().sorted(Comparator.comparing(Medicine::supplyId)).toList()) {
             var supply = supplies.getActiveSupply(item.supplyId(), SupplyCategory.MEDICINE);
+            int perDay = item.dosesPerDay() == null ? 1 : item.dosesPerDay();
+            var doses = java.math.BigDecimal.valueOf((long) perDay * item.durationDays());
+            var dose = item.doseQuantity() != null ? item.doseQuantity()
+                    : item.quantity().divide(doses, 2, RoundingMode.HALF_UP);
+            if (dose.multiply(doses).compareTo(item.quantity()) > 0) {
+                throw ApiException.badRequest("Tổng lượng thuốc " + supply.getName() + " không đủ cho "
+                        + perDay + " liều/ngày trong " + item.durationDays() + " ngày.");
+            }
+            var start = exam.getExamDate().toLocalDate();
             var line = Prescription.builder().record(exam).supply(supply).quantity(item.quantity())
-                    .dosage(item.dosage().strip()).durationDays(item.durationDays()).instructions(item.instructions()).build();
+                    .dosage(item.dosage().strip()).durationDays(item.durationDays()).instructions(item.instructions())
+                    .dosesPerDay(perDay).doseQuantity(dose).startDate(start)
+                    .endDate(start.plusDays(item.durationDays() - 1L)).build();
             entityManager.persist(line);
             exam.getMedicines().add(line);
             supplies.move(supply, store, item.quantity().negate(), SupplyTxType.PRESCRIPTION, exam.getHorse(),
@@ -44,6 +56,7 @@ public class PrescriptionService {
             var amount = item.quantity().multiply(supply.getUnitPrice()).setScale(0, RoundingMode.HALF_UP);
             costs.record(exam.getHorse(), CostCategory.MEDICAL, amount, "PRESCRIPTION", line.getId(),
                     "Thuốc " + supply.getName(), exam.getExamDate().toLocalDate());
+            careTasks.addTodayDoses(line); // BR-21: các liều còn lại của hôm nay thành việc cho Groom
         }
     }
 }

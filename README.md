@@ -177,6 +177,14 @@ Groom gửi báo cáo trực tiếp cho ngựa trong ô mình chăm. Khi xác nh
 
 Bác sĩ phụ trách ngựa nhận thông báo trong ứng dụng. Nếu chưa có bác sĩ phụ trách đang hoạt động, hệ thống báo cho tất cả bác sĩ đang hoạt động. Nếu không có người nhận, hệ thống trả lỗi 409 và không lưu báo cáo hay xác nhận việc kèm báo cáo. Đau bụng và sốt có tiêu đề KHẨN. Ảnh lưu trên Cloudinary.
 
+## Việc cho thuốc theo đơn (BR-21, BR-26)
+
+Mỗi dòng thuốc trong đơn (`medicines[]` khi bác sĩ khám) nhận thêm `dosesPerDay` (1-4, mặc định 1) và `doseQuantity`
+(để trống = tổng lượng chia đều cho số liều). Mỗi liều thành một việc `MEDICATION` cho Groom của ô chuồng:
+giờ uống 08:00 / 08:00, 20:00 / 08:00, 14:00, 20:00 / 06:00, 12:00, 18:00, 22:00. Các liều còn lại của hôm nay
+được tạo ngay khi kê đơn, các ngày sau do job 00:05 tạo cho tới hết `durationDays`. Thuốc trừ kho và tính chi phí
+lúc kê đơn, nên khi Groom xác nhận đã cho thuốc thì không trừ kho lần nữa.
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,

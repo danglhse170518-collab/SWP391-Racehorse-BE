@@ -370,6 +370,10 @@ CREATE TABLE `prescriptions` (
   `dosage` VARCHAR(100) NULL,
   `duration_days` INT NULL,
   `instructions` VARCHAR(500) NULL,
+  `doses_per_day` INT NULL,
+  `dose_quantity` DECIMAL(10,2) NULL,
+  `start_date` DATE NULL,
+  `end_date` DATE NULL,
   CONSTRAINT `pk_prescriptions` PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Medicines prescribed in an examination: medicine, dosage, duration and instructions.';
 

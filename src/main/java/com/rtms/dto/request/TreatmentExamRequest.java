@@ -32,7 +32,16 @@ public record TreatmentExamRequest(
                            @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal quantity,
                            @NotBlank @Size(max = 100) String dosage,
                            @NotNull @Positive Integer durationDays,
-                           @Size(max = 500) String instructions) {}
+                           @Size(max = 500) String instructions,
+                           /** Số liều mỗi ngày, 1-4 (mặc định 1). */
+                           @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(4) Integer dosesPerDay,
+                           /** Lượng mỗi liều; để trống = tổng lượng chia đều cho số liều. */
+                           @Positive @Digits(integer = 8, fraction = 2) BigDecimal doseQuantity) {
+
+        public Medicine(Integer supplyId, BigDecimal quantity, String dosage, Integer durationDays, String instructions) {
+            this(supplyId, quantity, dosage, durationDays, instructions, null, null);
+        }
+    }
 
     public record Edit(@Size(max = 1000) String symptoms, @Size(max = 1000) String diagnosis,
                        @Size(max = 1000) String treatmentPlan, @Size(max = 50) String injuryLocation,
