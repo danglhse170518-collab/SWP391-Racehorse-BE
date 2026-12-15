@@ -30,4 +30,8 @@ public interface ThresholdAlertRepository extends JpaRepository<ThresholdAlert, 
     /** Số cảnh báo của ngựa kể từ một thời điểm (tính theo lúc nhập chỉ số): điều kiện đề xuất hạ phase (BR-62). */
     @Query("select count(a) from ThresholdAlert a where a.horse.id = :horseId and a.vitalSign.recordedAt >= :since")
     long countSince(@Param("horseId") Long horseId, @Param("since") LocalDateTime since);
+
+    /** Cảnh báo vượt ngưỡng của ngựa trong khoảng thời gian (báo cáo tuần). */
+    @Query("select count(a) from ThresholdAlert a where a.horse.id = :horseId and a.vitalSign.recordedAt >= :from and a.vitalSign.recordedAt < :to")
+    long countBetween(@Param("horseId") Long horseId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 }

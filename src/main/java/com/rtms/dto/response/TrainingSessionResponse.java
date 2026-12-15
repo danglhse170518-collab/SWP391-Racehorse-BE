@@ -27,13 +27,22 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
                                       LocalDateTime completedAt, String cancelReason, List<String> videoUrls,
                                       List<String> warnings, Integer heartRateBpm, BigDecimal temperatureC,
                                       BigDecimal speedKmh, LocalDateTime vitalsRecordedAt, ShiftType shift,
-                                      LocalDateTime canceledAt, String canceledByName) {
+                                      LocalDateTime canceledAt, String canceledByName, boolean videosLocked) {
 
     /**
      * Dựng phản hồi. {@code hideResults} che điểm, nhận xét, video và chỉ số (dùng cho chủ ngựa khi buổi chưa được đánh giá);
      * nên gọi qua {@code TrainingSessionPresenter} để quy tắc che chỉ nằm một chỗ.
      */
     public static TrainingSessionResponse of(TrainingSession s, List<String> warnings, VitalSign vitals, boolean hideResults) {
+        return of(s, warnings, vitals, hideResults, false);
+    }
+
+    /**
+     * videosLocked: chủ ngựa gói cơ bản không xem video đánh giá (quyền lợi gói nâng cao); videoUrls rỗng, cờ này cho
+     * giao diện biết buổi có video nhưng cần nâng gói.
+     */
+    public static TrainingSessionResponse of(TrainingSession s, List<String> warnings, VitalSign vitals, boolean hideResults,
+                                             boolean videosLocked) {
         var horse = s.getPlan().getHorse();
         boolean hasVitals = vitals != null && !hideResults;
         return new TrainingSessionResponse(s.getId(), s.getPlan().getId(), horse.getId(), horse.getCode(), horse.getName(),
@@ -43,10 +52,10 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
                 s.getStatus(), s.getStatus().label(), hideResults ? null : s.getRating(),
                 hideResults ? null : s.getTrainerComment(), s.getEvaluatedAt(),
                 s.getCompletedAt(), s.getCancelReason(),
-                hideResults ? List.of() : s.getVideos().stream().map(SessionVideo::getVideoUrl).toList(), warnings,
+                hideResults || videosLocked ? List.of() : s.getVideos().stream().map(SessionVideo::getVideoUrl).toList(), warnings,
                 hasVitals ? vitals.getHeartRateBpm() : null, hasVitals ? vitals.getTemperatureC() : null,
                 hasVitals ? vitals.getSpeedKmh() : null, hasVitals ? vitals.getRecordedAt() : null,
-                s.getShift(), s.getCanceledAt(), canceledByName(s));
+                s.getShift(), s.getCanceledAt(), canceledByName(s), videosLocked && !hideResults && !s.getVideos().isEmpty());
     }
 
     /** Người huỷ: tên người dùng, hoặc "Hệ thống" khi huỷ tự động; buổi huỷ trước khi có cột này thì không rõ (null). */

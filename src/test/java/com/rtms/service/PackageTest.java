@@ -1,5 +1,8 @@
 package com.rtms.service;
 
+import com.rtms.entity.enums.SessionIntensity;
+import com.rtms.entity.enums.SessionStatus;
+import com.rtms.entity.enums.TrainingPhase;
 import com.rtms.entity.CostEntry;
 import com.rtms.entity.Horse;
 import com.rtms.entity.TrainingPlan;
@@ -46,17 +49,70 @@ class PackageTest extends TrainingTestBase {
     @Autowired RoutineExamService routineExams;
 
     @Test
-    void routineExamFeeIsIncludedInAdvancedButChargedForBasic() {
+    void routineExamFeeIsTrackedInternallyAndNotBilledToTheOwnerUnderEitherPackage() {
         var request = new com.rtms.dto.request.RoutineExamRequest(HealthStatus.ELIGIBLE, new BigDecimal("450"), null, null, null,
                 new BigDecimal("50000"), null, null);
-        horse.setServicePackage(ServicePackage.ADVANCED);
-        var advanced = routineExams.record(horse.getId(), auth(vet), request);
-        assertThat(costs.findBySourceTypeAndSourceId("EXAM", advanced.id())).isEmpty();
+        for (ServicePackage pkg : ServicePackage.values()) {
+            horse.setServicePackage(pkg);
+            var exam = routineExams.record(horse.getId(), auth(vet), request);
+            assertThat(costs.findBySourceTypeAndSourceId("EXAM", exam.id())).singleElement()
+                    .satisfies(c -> assertThat(c.getCategory().billedUnderPackage()).isFalse());
+        }
+    }
+
+    @Autowired TrainingSessionPresenter presenter;
+    @Autowired WeeklyReportService weeklyReports;
+    @Autowired com.rtms.repository.SessionVideoRepository videos;
+
+    @Test
+    void evaluationVideosAreForAdvancedOwnersOnlyWhileStaffAlwaysSeeThem() {
+        horse.setOwner(owner);
+        var plan = plan(horse, TrainingPhase.BUILD, LocalDate.now().minusDays(3), LocalDate.now().plusDays(10));
+        var s = session(plan, LocalDate.now().minusDays(1), java.time.LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.DONE);
+        s.setEvaluatedAt(java.time.LocalDateTime.now());
+        s.setRating(4);
+        s.getVideos().add(videos.save(com.rtms.entity.SessionVideo.builder().session(s).videoUrl("https://v.test/a.mp4")
+                .uploadedAt(java.time.LocalDateTime.now()).build()));
 
         horse.setServicePackage(ServicePackage.BASIC);
-        var basic = routineExams.record(horse.getId(), auth(vet), request);
-        assertThat(costs.findBySourceTypeAndSourceId("EXAM", basic.id())).singleElement()
-                .satisfies(c -> assertThat(c.getAmount()).isEqualByComparingTo("50000"));
+        var basicView = presenter.one(s, auth(owner));
+        assertThat(basicView.videoUrls()).isEmpty();
+        assertThat(basicView.videosLocked()).isTrue();
+        assertThat(basicView.rating()).isEqualTo(4);
+        assertThat(presenter.one(s, auth(trainer)).videoUrls()).containsExactly("https://v.test/a.mp4");
+
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        var advancedView = presenter.one(s, auth(owner));
+        assertThat(advancedView.videoUrls()).containsExactly("https://v.test/a.mp4");
+        assertThat(advancedView.videosLocked()).isFalse();
+    }
+
+    @Test
+    void weeklyReportIsForAdvancedOwnersAndSumsTheWeek() {
+        horse.setOwner(owner);
+        LocalDate monday = TrainingRules.weekStart(LocalDate.now());
+        var plan = plan(horse, TrainingPhase.BUILD, monday.minusDays(1), monday.plusDays(10));
+        var a = session(plan, monday, java.time.LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.DONE);
+        a.setRating(4);
+        var b = session(plan, monday.plusDays(2), java.time.LocalTime.of(6, 0), 1600, SessionIntensity.MEDIUM, SessionStatus.DONE);
+        b.setRating(2);
+        session(plan, monday.plusDays(4), java.time.LocalTime.of(6, 0), 1000, SessionIntensity.LIGHT, SessionStatus.CANCELED);
+
+        horse.setServicePackage(ServicePackage.BASIC);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> weeklyReports.report(horse.getId(), monday, auth(owner)))
+                .isInstanceOf(com.rtms.exception.ApiException.class).hasMessageContaining("gói nâng cao")
+                .satisfies(e -> assertThat(((com.rtms.exception.ApiException) e).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThat(weeklyReports.report(horse.getId(), monday, auth(manager)).sessionsDone()).isEqualTo(2);
+
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        var report = weeklyReports.report(horse.getId(), monday.plusDays(3), auth(owner));
+        assertThat(report.weekStart()).isEqualTo(monday);
+        assertThat(report.sessionsDone()).isEqualTo(2);
+        assertThat(report.sessionsCanceled()).isEqualTo(1);
+        assertThat(report.distanceDoneM()).isEqualTo(2800);
+        assertThat(report.lightDone()).isEqualTo(1);
+        assertThat(report.mediumDone()).isEqualTo(1);
+        assertThat(report.averageRating()).isEqualTo(3.0);
     }
 
     @Autowired RoutineExamScheduleService routineSchedule;

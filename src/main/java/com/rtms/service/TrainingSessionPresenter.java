@@ -17,7 +17,8 @@ import java.util.Map;
 
 /**
  * Dựng {@link TrainingSessionResponse} kèm chỉ số mới nhất và quyết định chỗ duy nhất việc che kết quả với chủ ngựa:
- * buổi chưa được đánh giá thì chủ ngựa chỉ thấy lịch, không thấy điểm, nhận xét, video, chỉ số.
+ * buổi chưa được đánh giá thì chủ ngựa chỉ thấy lịch, không thấy điểm, nhận xét, video, chỉ số; chủ ngựa gói cơ bản
+ * không xem video đánh giá.
  * Mọi đường trả buổi tập (chi tiết, bảng lịch, giáo án, danh sách chủ ngựa) đều đi qua đây để không có đường vòng.
  */
 @Component
@@ -34,7 +35,7 @@ public class TrainingSessionPresenter {
         boolean hide = hides(s, viewer);
         VitalSign latest = hide || s.getId() == null ? null
                 : vitals.findBySession_IdOrderByRecordedAtDescIdDesc(s.getId()).stream().findFirst().orElse(null);
-        return TrainingSessionResponse.of(s, warnings, latest, hide);
+        return TrainingSessionResponse.of(s, warnings, latest, hide, videosLocked(s, viewer));
     }
 
     /** Nạp chỉ số của cả danh sách bằng một truy vấn, lấy bản ghi mới nhất theo từng buổi. */
@@ -46,7 +47,14 @@ public class TrainingSessionPresenter {
                     .sorted(Comparator.comparing(VitalSign::getRecordedAt).thenComparing(VitalSign::getId))
                     .forEach(v -> latest.put(v.getSession().getId(), v));
         }
-        return list.stream().map(s -> TrainingSessionResponse.of(s, List.of(), latest.get(s.getId()), hides(s, viewer))).toList();
+        return list.stream().map(s -> TrainingSessionResponse.of(s, List.of(), latest.get(s.getId()), hides(s, viewer),
+                videosLocked(s, viewer))).toList();
+    }
+
+    /** Video đánh giá là quyền lợi gói nâng cao: chủ ngựa gói cơ bản không xem được (nhân viên vẫn xem). */
+    private static boolean videosLocked(TrainingSession s, AuthUser viewer) {
+        return viewer != null && viewer.role() == RoleCode.HORSE_OWNER
+                && s.getPlan().getHorse().effectivePackage() == com.rtms.entity.enums.ServicePackage.BASIC;
     }
 
     private static boolean hides(TrainingSession s, AuthUser viewer) {

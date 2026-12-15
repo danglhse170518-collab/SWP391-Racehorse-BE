@@ -81,21 +81,23 @@ public class PackageService {
         int basicRaces = settings.basicMaxRacesPerMonth();
         int examGap = settings.basicRoutineExamGapDays();
         java.util.List<String> common = java.util.List.of("Ô chuồng riêng và Groom chăm sóc hằng ngày",
-                "Khẩu phần do HLV đề xuất, bác sĩ duyệt", "Bác sĩ xử lý sự cố sức khoẻ");
+                "Khẩu phần do HLV đề xuất, bác sĩ duyệt", "Bác sĩ xử lý sự cố sức khoẻ",
+                "Thức ăn, thuốc, phí khám và vật tư đã gồm trong phí gói", "Xem lịch, điểm và nhận xét buổi tập");
         var basic = new com.rtms.dto.response.PackageCatalogResponse.PackageOption(ServicePackage.BASIC.name(),
                 ServicePackage.BASIC.label(), settings.monthlyFee(ServicePackage.BASIC), basicSessions, false, true, basicRaces,
-                examGap, false, false,
+                examGap, true, false, false, false,
                 concat(common, "Huấn luyện tối đa " + basicSessions + " buổi mỗi tuần, cường độ Nhẹ hoặc Vừa",
                         "Đăng ký tối đa " + basicRaces + " giải đua mỗi tháng",
-                        "Khám định kỳ tối đa 1 lần mỗi " + examGap + " ngày, tính phí khám",
+                        "Khám định kỳ tối đa 1 lần mỗi " + examGap + " ngày",
                         "Bác sĩ nhập sinh hiệu sau buổi tập cường độ Vừa"));
         var advanced = new com.rtms.dto.response.PackageCatalogResponse.PackageOption(ServicePackage.ADVANCED.name(),
                 ServicePackage.ADVANCED.label(), settings.monthlyFee(ServicePackage.ADVANCED), null, true, true, null,
-                null, true, true,
+                null, true, true, true, true,
                 concat(common, "Huấn luyện không giới hạn số buổi theo giáo án của HLV",
                         "Tập cả cường độ Nặng (tốc độ, chuẩn bị đua)", "Đăng ký giải đua không giới hạn",
-                        "Khám định kỳ mọi đợt theo lịch của khu chuồng, đã gồm phí khám",
-                        "Bác sĩ nhập sinh hiệu sau mọi buổi tập, vượt ngưỡng thì cảnh báo ngay"));
+                        "Khám định kỳ mọi đợt theo lịch của khu chuồng",
+                        "Bác sĩ nhập sinh hiệu sau mọi buổi tập, vượt ngưỡng thì cảnh báo ngay",
+                        "Xem video đánh giá buổi tập", "Báo cáo tuần: cự ly, điểm, sinh hiệu, cảnh báo, cân nặng"));
         return new com.rtms.dto.response.PackageCatalogResponse(java.util.List.of(basic, advanced), settings.paymentDueDays());
     }
 
