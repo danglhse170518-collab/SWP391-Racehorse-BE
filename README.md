@@ -208,8 +208,8 @@ dựa vào `horses.departed_at`.
 
 | Gói | Gồm | Phí mặc định / tháng |
 |---|---|---|
-| `BASIC` Cơ bản | Ô chuồng, chăm sóc, huấn luyện tối đa 3 buổi/tuần, **không** đăng ký đua | 6.000.000 đ |
-| `ADVANCED` Nâng cao | Ô chuồng, chăm sóc, huấn luyện đầy đủ theo giáo án, đăng ký đua | 10.000.000 đ |
+| `BASIC` Cơ bản | Ô chuồng, chăm sóc, huấn luyện tối đa 3 buổi/tuần, **không** đăng ký đua | 60.000 đ |
+| `ADVANCED` Nâng cao | Ô chuồng, chăm sóc, huấn luyện đầy đủ theo giáo án, đăng ký đua | 100.000 đ |
 
 Trọn gói: chủ ngựa chỉ trả phí gói và phí đăng ký đua; thức ăn, thuốc, phí khám, vật tư dùng chung vẫn được ghi để
 theo dõi chi phí nội bộ (`CostCategory.billedUnderPackage()`). Giá và số buổi lấy từ `system_settings`

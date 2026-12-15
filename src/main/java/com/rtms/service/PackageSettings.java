@@ -17,8 +17,8 @@ public class PackageSettings {
     private final JdbcTemplate jdbc;
 
     public BigDecimal monthlyFee(ServicePackage p) {
-        return p == ServicePackage.BASIC ? new BigDecimal(value("fee.package.basic_monthly_vnd", 6_000_000))
-                : new BigDecimal(value("fee.package.advanced_monthly_vnd", 10_000_000));
+        return p == ServicePackage.BASIC ? new BigDecimal(value("fee.package.basic_monthly_vnd", 60_000))
+                : new BigDecimal(value("fee.package.advanced_monthly_vnd", 100_000));
     }
 
     public int basicMaxSessionsPerWeek() {

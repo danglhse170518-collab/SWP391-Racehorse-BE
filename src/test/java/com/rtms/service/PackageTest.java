@@ -64,9 +64,9 @@ class PackageTest extends TrainingTestBase {
         leaving.setLifeStatus(LifeStatus.SOLD);
 
         packages.charge(month);
-        BigDecimal basic = new BigDecimal("6000000").multiply(BigDecimal.valueOf(len - 9))
+        BigDecimal basic = new BigDecimal("60000").multiply(BigDecimal.valueOf(len - 9))
                 .divide(BigDecimal.valueOf(len), 0, RoundingMode.HALF_UP);
-        BigDecimal advanced = new BigDecimal("10000000").multiply(BigDecimal.valueOf(5))
+        BigDecimal advanced = new BigDecimal("100000").multiply(BigDecimal.valueOf(5))
                 .divide(BigDecimal.valueOf(len), 0, RoundingMode.HALF_UP);
         assertThat(costs.findBySourceTypeAndSourceId(PackageService.SOURCE, horse.getId()))
                 .singleElement().satisfies(c -> {
