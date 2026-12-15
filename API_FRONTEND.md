@@ -681,3 +681,43 @@ theo hoạt động; hết hạn thì mọi API trả `401`. **FE cần:** chuy�
 `Date.now() >= expiresAt`, không lưu mật khẩu hay dữ liệu nhạy cảm khác.
 **Lưu ý BE:** `TokenBlacklist` nằm trong bộ nhớ, restart server làm mất danh sách thu hồi (token đã đăng xuất dùng lại được đến 24 giờ).
 Server deploy đã đặt biến `JWT_EXPIRATION_MINUTES` thì giá trị đó thắng mặc định mới: cần kiểm tra và bỏ/đổi thành 1440.
+
+## Flow 02 · Đặt buổi tập theo ca (change `flow2-shift-booking`) — **BREAKING**
+
+> BE và FE phải phát hành cùng lúc: request tạo/sửa buổi tập đổi hợp đồng (lần thứ hai liên tiếp sau khi thêm `endTime`).
+
+### Request tạo/sửa buổi tập
+`POST /api/training-plans/{planId}/sessions` và `PUT /api/training-sessions/{id}`:
+```json
+{ "sessionDate": "2026-12-17", "shift": "MORNING", "distanceM": 1400, "volume": "3 vòng",
+  "surface": "TURF", "intensity": "LIGHT", "groomId": 12 }
+```
+- **Bỏ** `startTime`, `endTime` (gửi lên sẽ bị bỏ qua). **Bắt buộc** `shift`: `MORNING` (08:00-12:00) hoặc `AFTERNOON` (13:00-17:00); thiếu thì `400` với `errors.shift`.
+- Response vẫn trả `startTime`, `endTime` (suy từ ca; buổi cũ trả giờ đã lưu và `shift = null`), thêm `shift`, `canceledAt`, `canceledByName` ("Hệ thống" khi tự huỷ; `null` ở buổi huỷ trước đây).
+
+### Luật cho FE chặn trước (BE vẫn kiểm tra)
+- Không chọn **Chủ nhật** (`400`, ngày nghỉ). Chỉ đặt từ **ngày mai** theo giờ Việt Nam (`400` khi đặt cho hôm nay, bất kể giờ).
+- **Sửa, dời, huỷ** được đến hết 23:59 hôm trước; từ 00:00 ngày tập: `409`, `code = TRAINING_DAY_LOCKED`. Ẩn nút sửa/huỷ từ ngày tập.
+  Ngoại lệ: **huỷ** vẫn được khi ngựa bị khoá huấn luyện, Chấn thương hoặc Cách ly; **đổi Groom** vẫn được trong ngày khi buổi còn "Đã lên lịch".
+- Mỗi ca: **một Head Trainer giữ ca** (người đặt đầu tiên), tối đa **3 ngựa** (cấu hình `training.max_horses_per_shift`). Huỷ buổi cuối thì ca được trả.
+
+### Mã lỗi mới trong body lỗi
+Body lỗi có thêm trường `code` (chỉ khi lỗi mang mã; lỗi thường không có trường này nên FE cũ không vỡ):
+
+| `code` | HTTP | Khi nào |
+| --- | --- | --- |
+| `SHIFT_HELD` | 409 | Ca đã có Head Trainer khác giữ |
+| `SHIFT_FULL` | 409 | Ca đã đủ 3 ngựa |
+| `SHIFT_ALREADY_BOOKED_FOR_HORSE` | 409 | Ngựa đã có buổi trong ca này |
+| `TRAINING_DAY_LOCKED` | 409 | Sửa/dời/huỷ từ ngày tập |
+
+### Tự động huỷ (hiển thị "Hệ thống")
+- Ngựa bị khoá huấn luyện: huỷ buổi Vừa/Nặng sắp tới; nếu ngựa **Chấn thương hoặc Cách ly** thì huỷ cả buổi **Nhẹ**. Ngựa khác trong ca vẫn tập.
+- **Đổi Head Trainer phụ trách** (một ngựa, hoặc chuyển hàng loạt khi vô hiệu hoá HLV): buổi Đã lên lịch/Tạm chặn từ hôm nay của ngựa bị huỷ, ca được trả, HLV mới nhận thông báo để đặt lại. Buổi Đang tập/Đã tập giữ nguyên.
+- Đóng giáo án: huỷ buổi sau hôm nay, ghi người đóng làm người huỷ.
+
+### Cảnh báo (không chặn)
+`warnings` có thêm dòng khi ca tập trùng ca khám định kỳ của khu chuồng của ngựa; buổi vẫn được lưu.
+
+### Vận hành
+JVM chạy `-Duser.timezone=Asia/Ho_Chi_Minh` (Dockerfile đã đặt). Chạy `database/mysql/V14__training_shift_booking.sql` (cột `shift`, `canceled_by`, `canceled_at`, bảng `training_shift_slots`); DB đang dùng `ddl-auto=update` tự có.

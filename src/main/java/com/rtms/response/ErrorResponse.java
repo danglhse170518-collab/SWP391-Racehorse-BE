@@ -6,13 +6,17 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record ErrorResponse(int status, String message, Map<String, String> errors, LocalDateTime timestamp) {
+public record ErrorResponse(int status, String message, Map<String, String> errors, LocalDateTime timestamp, String code) {
 
     public static ErrorResponse of(int status, String message) {
-        return new ErrorResponse(status, message, null, LocalDateTime.now());
+        return new ErrorResponse(status, message, null, LocalDateTime.now(), null);
     }
 
     public static ErrorResponse of(int status, String message, Map<String, String> errors) {
-        return new ErrorResponse(status, message, errors, LocalDateTime.now());
+        return new ErrorResponse(status, message, errors, LocalDateTime.now(), null);
+    }
+
+    public static ErrorResponse of(int status, String message, String code) {
+        return new ErrorResponse(status, message, null, LocalDateTime.now(), code);
     }
 }

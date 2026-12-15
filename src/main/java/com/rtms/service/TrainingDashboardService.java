@@ -41,10 +41,11 @@ public class TrainingDashboardService {
     private final VitalSignRepository vitalSigns;
     private final HorseService horseService;
     private final HorseWeightService weightService;
+    private final java.time.Clock clock;
 
     @Transactional(readOnly = true)
     public TrainingDashboardResponse dashboard(AuthUser user) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         Set<Long> lockedIds = new HashSet<>(locks.openLockedHorseIds());
         // Danh sách rỗng trong mệnh đề IN không hợp lệ trên mọi CSDL: dùng id không tồn tại.
         List<Long> idsParam = lockedIds.isEmpty() ? List.of(-1L) : List.copyOf(lockedIds);

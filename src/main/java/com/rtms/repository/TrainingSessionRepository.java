@@ -20,16 +20,18 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
     List<TrainingSession> findOfHorse(@Param("horseId") Long horseId, @Param("from") LocalDate from,
                                       @Param("to") LocalDate to, @Param("statuses") Collection<SessionStatus> statuses);
 
+    /** Buổi còn hiệu lực trong một ngày (mọi ngựa) để đếm chỗ và tìm người giữ ca. */
+    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h left join fetch h.trainer "
+            + "where s.sessionDate = :date and s.status in :statuses")
+    List<TrainingSession> findOccupying(@Param("date") LocalDate date, @Param("statuses") Collection<SessionStatus> statuses);
+
     /**
-     * Buổi cùng ngày, có giờ kết thúc, của một ngựa hoặc của Head Trainer phụ trách ngựa, theo các trạng thái đưa vào:
-     * nguồn để kiểm tra trùng lịch (service lọc phần giao nhau về giờ).
+     * Như {@link #findOccupying} nhưng đọc có khoá (FOR UPDATE) và không fetch join, để sau khi khoá dòng ca vẫn đếm đúng
+     * dữ liệu mới nhất ở mức cô lập REPEATABLE READ và không khoá thêm dòng ngựa của người khác.
      */
-    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h "
-            + "where s.sessionDate = :date and s.endTime is not null and s.status in :statuses "
-            + "and (h.id = :horseId or h.trainer.id = :trainerId)")
-    List<TrainingSession> findSameDayForConflict(@Param("date") LocalDate date, @Param("horseId") Long horseId,
-                                                 @Param("trainerId") Long trainerId,
-                                                 @Param("statuses") Collection<SessionStatus> statuses);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from TrainingSession s where s.sessionDate = :date and s.status in :statuses")
+    List<TrainingSession> findOccupyingForUpdate(@Param("date") LocalDate date, @Param("statuses") Collection<SessionStatus> statuses);
 
     /** Mọi buổi của một ngựa, ngày mới nhất trước (danh sách của chủ ngựa). */
     @Query(value = "select s from TrainingSession s join fetch s.plan p join fetch p.horse h left join fetch s.groom "
@@ -48,17 +50,22 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
             + "where s.status = com.rtms.entity.enums.SessionStatus.PLANNED and s.sessionDate <= :date")
     List<TrainingSession> findPlannedUpTo(@Param("date") LocalDate date);
 
-    /** Buổi Vừa/Nặng còn lên lịch từ một ngày trở đi của một ngựa: khi bị khoá huấn luyện thì huỷ (BR-14). */
+    /** Buổi Đã lên lịch hoặc Tạm chặn từ một ngày trở đi của một ngựa: huỷ khi đổi Head Trainer phụ trách. */
+    @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h left join fetch s.groom "
+            + "where h.id = :horseId and s.sessionDate >= :from "
+            + "and s.status in (com.rtms.entity.enums.SessionStatus.PLANNED, com.rtms.entity.enums.SessionStatus.BLOCKED)")
+    List<TrainingSession> findFutureOpenOfHorse(@Param("horseId") Long horseId, @Param("from") LocalDate from);
+
+    /** Buổi còn lên lịch từ một ngày trở đi của một ngựa: khi bị khoá huấn luyện thì huỷ (BR-14); service lọc theo cường độ và sức khoẻ. */
     @Query("select s from TrainingSession s join fetch s.plan p where p.horse.id = :horseId "
-            + "and s.status in (com.rtms.entity.enums.SessionStatus.PLANNED, com.rtms.entity.enums.SessionStatus.BLOCKED) and s.sessionDate >= :from "
-            + "and s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY)")
+            + "and s.status in (com.rtms.entity.enums.SessionStatus.PLANNED, com.rtms.entity.enums.SessionStatus.BLOCKED) and s.sessionDate >= :from")
     List<TrainingSession> findFutureDemanding(@Param("horseId") Long horseId, @Param("from") LocalDate from);
 
     /** Như {@link #findFutureDemanding} nhưng cho mọi ngựa đang bị khoá (cờ trên ngựa hoặc có id trong danh sách khoá mở). */
     @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h "
             + "where s.status in (com.rtms.entity.enums.SessionStatus.PLANNED, com.rtms.entity.enums.SessionStatus.BLOCKED) and s.sessionDate >= :from "
-            + "and s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY) "
-            + "and (h.trainingLocked = true or h.id in :lockedIds)")
+            + "and (h.trainingLocked = true or h.id in :lockedIds or h.healthStatus in "
+            + "(com.rtms.entity.enums.HealthStatus.INJURED, com.rtms.entity.enums.HealthStatus.QUARANTINE))")
     List<TrainingSession> findFutureDemandingOfLocked(@Param("from") LocalDate from, @Param("lockedIds") Collection<Long> lockedIds);
 
     List<TrainingSession> findByPlan_Horse_IdAndStatus(Long horseId, SessionStatus status);

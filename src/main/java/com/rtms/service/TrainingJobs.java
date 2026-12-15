@@ -20,11 +20,12 @@ public class TrainingJobs {
     private final TrainingSessionService sessionService;
     private final TrainingCoverageService coverageService;
     private final VitalSignService vitalSignService;
+    private final java.time.Clock clock;
 
     /** 07:00 mỗi ngày: độ phủ giáo án và nhắc gia hạn (BR-60), quét huỷ buổi Vừa/Nặng của ngựa bị khoá (BR-14). */
     @Scheduled(cron = "0 0 7 * * *", zone = ZONE)
     public void checkCoverage() {
-        var result = coverageService.check(LocalDate.now());
+        var result = coverageService.check(LocalDate.now(clock));
         int canceled = sessionService.cancelDemandingSessionsOfLockedHorses();
         log.info("Training coverage: {} horses without plan, {} plans ending soon, {} sessions canceled by locks",
                 result.horsesWithoutPlan(), result.plansEndingSoon(), canceled);
@@ -33,7 +34,7 @@ public class TrainingJobs {
     /** 23:59 mỗi ngày: buổi chưa tập trong ngày thành Bỏ lỡ, nhắc lên lịch lại khi bỏ lỡ liên tiếp (BR-60). */
     @Scheduled(cron = "0 59 23 * * *", zone = ZONE)
     public void markMissed() {
-        int n = sessionService.markMissed(LocalDate.now());
+        int n = sessionService.markMissed(LocalDate.now(clock));
         if (n > 0) log.info("Marked {} training sessions as missed", n);
     }
 
@@ -48,7 +49,7 @@ public class TrainingJobs {
     @EventListener(ApplicationReadyEvent.class)
     public void catchUp() {
         try {
-            sessionService.markMissed(LocalDate.now().minusDays(1));
+            sessionService.markMissed(LocalDate.now(clock).minusDays(1));
         } catch (RuntimeException e) {
             log.warn("Training catch-up failed: {}", e.getMessage());
         }

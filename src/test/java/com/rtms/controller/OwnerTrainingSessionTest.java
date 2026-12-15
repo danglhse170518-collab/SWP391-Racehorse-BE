@@ -26,7 +26,7 @@ class OwnerTrainingSessionTest extends TrainingControllerTestBase {
     @Autowired com.rtms.repository.VetShiftRepository shifts;
     @Autowired jakarta.persistence.EntityManagerFactory emf;
 
-    private final LocalDate today = LocalDate.now();
+    private final LocalDate today = TODAY;
     private TrainingPlan plan;
 
     @BeforeEach

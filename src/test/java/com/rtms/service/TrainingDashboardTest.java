@@ -28,7 +28,7 @@ class TrainingDashboardTest extends TrainingTestBase {
 
     @Autowired TrainingDashboardService dashboardService;
 
-    private final LocalDate today = LocalDate.now();
+    private final LocalDate today = TODAY;
     private TrainingPlan plan;
 
     @BeforeEach

@@ -5,6 +5,7 @@ import com.rtms.entity.TrainingSession;
 import com.rtms.entity.VitalSign;
 import com.rtms.entity.enums.SessionIntensity;
 import com.rtms.entity.enums.SessionStatus;
+import com.rtms.entity.enums.ShiftType;
 import com.rtms.entity.enums.Surface;
 
 import java.math.BigDecimal;
@@ -25,7 +26,8 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
                                       Integer rating, String trainerComment, LocalDateTime evaluatedAt,
                                       LocalDateTime completedAt, String cancelReason, List<String> videoUrls,
                                       List<String> warnings, Integer heartRateBpm, BigDecimal temperatureC,
-                                      BigDecimal speedKmh, LocalDateTime vitalsRecordedAt) {
+                                      BigDecimal speedKmh, LocalDateTime vitalsRecordedAt, ShiftType shift,
+                                      LocalDateTime canceledAt, String canceledByName) {
 
     /**
      * Dựng phản hồi. {@code hideResults} che điểm, nhận xét, video và chỉ số (dùng cho chủ ngựa khi buổi chưa được đánh giá);
@@ -43,6 +45,13 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
                 s.getCompletedAt(), s.getCancelReason(),
                 hideResults ? List.of() : s.getVideos().stream().map(SessionVideo::getVideoUrl).toList(), warnings,
                 hasVitals ? vitals.getHeartRateBpm() : null, hasVitals ? vitals.getTemperatureC() : null,
-                hasVitals ? vitals.getSpeedKmh() : null, hasVitals ? vitals.getRecordedAt() : null);
+                hasVitals ? vitals.getSpeedKmh() : null, hasVitals ? vitals.getRecordedAt() : null,
+                s.getShift(), s.getCanceledAt(), canceledByName(s));
+    }
+
+    /** Người huỷ: tên người dùng, hoặc "Hệ thống" khi huỷ tự động; buổi huỷ trước khi có cột này thì không rõ (null). */
+    private static String canceledByName(TrainingSession s) {
+        if (s.getStatus() != SessionStatus.CANCELED || s.getCanceledAt() == null) return null;
+        return s.getCanceledBy() == null ? "Hệ thống" : s.getCanceledBy().getFullName();
     }
 }

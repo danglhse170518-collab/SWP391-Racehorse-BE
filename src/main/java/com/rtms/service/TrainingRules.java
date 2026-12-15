@@ -63,6 +63,7 @@ final class TrainingRules {
     static List<String> check(Candidate c, Horse horse, boolean locked, List<TrainingSession> horseSessions,
                               List<TrainingSession> planSessions, Limits limits, LocalDate today) {
         checkDate(c.plan(), c.date(), today);
+        requireBookableDate(c.date(), today);
         checkDistance(c.distanceM());
         checkCondition(horse, c.intensity(), locked, c.date(), limits.minAgeHeavyYears());
 
@@ -86,6 +87,25 @@ final class TrainingRules {
         }
         if (date.isBefore(today)) {
             throw ApiException.badRequest("Không thể xếp buổi tập vào ngày đã qua.");
+        }
+    }
+
+    /** Chỉ đặt từ ngày mai (ngày Việt Nam, bất kể giờ trong ngày) và không đặt vào Chủ nhật. */
+    static void requireBookableDate(LocalDate date, LocalDate today) {
+        if (!date.isAfter(today)) {
+            throw ApiException.badRequest("Buổi tập phải được đặt trước ít nhất một ngày, chỉ đặt được từ ngày "
+                    + TrainingAccess.date(today.plusDays(1)) + " trở đi.");
+        }
+        if (date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            throw ApiException.badRequest("Chủ nhật là ngày nghỉ, không xếp buổi tập vào Chủ nhật.");
+        }
+    }
+
+    /** Sửa hoặc dời được đến hết 23:59 hôm trước; từ 00:00 ngày tập thì khoá. */
+    static void requireEditable(TrainingSession session, LocalDate today) {
+        if (!session.getSessionDate().isAfter(today)) {
+            throw ApiException.conflict("TRAINING_DAY_LOCKED", "Buổi tập đã khoá từ ngày tập ("
+                    + TrainingAccess.date(session.getSessionDate()) + "), không thể sửa hoặc dời.");
         }
     }
 

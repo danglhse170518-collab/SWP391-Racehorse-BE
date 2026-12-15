@@ -29,7 +29,7 @@ class TrainingVitalsPendingTest extends TrainingTestBase {
     @Autowired VitalSignService vitalService;
     @Autowired Validator validator;
 
-    private final LocalDate today = LocalDate.now();
+    private final LocalDate today = TODAY;
     private TrainingPlan plan;
 
     @BeforeEach
