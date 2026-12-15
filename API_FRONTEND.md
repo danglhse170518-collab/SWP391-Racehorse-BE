@@ -12,7 +12,7 @@
   - Headers: `Authorization, Content-Type`
 - **Xác thực JWT:**
   - Truyền header: `Authorization: Bearer <accessToken>`
-  - Thời hạn token mặc định: `480` phút (`app.jwt.expiration-minutes`)
+  - Thời hạn token mặc định: `1440` phút (24 giờ cố định, không gia hạn theo hoạt động) (`app.jwt.expiration-minutes`)
 - **Format phân trang (`PageResponse<T>`):** `page` bắt đầu từ `0`
   ```json
   {
