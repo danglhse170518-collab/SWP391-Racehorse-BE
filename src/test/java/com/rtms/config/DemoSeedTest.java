@@ -27,6 +27,7 @@ class DemoSeedTest {
     @Autowired TrainingSessionRepository sessions;
     @Autowired CareTaskRepository careTasks;
     @Autowired com.rtms.repository.DietPlanRepository diets;
+    @Autowired com.rtms.repository.StallRepository stalls;
 
     @Test
     void demoOwnerHasAdmittedHorsesAndSuppliesAreStockedInTheRightPlaces() {
@@ -47,6 +48,10 @@ class DemoSeedTest {
                 java.util.stream.Collectors.counting())).values()).allSatisfy(n -> assertThat(n).isLessThanOrEqualTo(2L));
         assertThat(demo).filteredOn(h -> h.getCode().equals("DEMO-05"))
                 .allSatisfy(h -> assertThat(h.getGroom().getEmail()).isEqualTo("groom3@rtms.local"));
+        // Ô trống thuộc groom4 (Khu A) và groom5 (Khu B), để tiếp nhận ngựa mới có Groom còn nhận được.
+        var free = stalls.findAvailableForAdmission().stream().filter(st -> st.getCode().matches("[AB]-0[1-5]")).toList();
+        assertThat(free).isNotEmpty().allSatisfy(st -> assertThat(st.getGroom().getEmail())
+                .isEqualTo(st.getCode().startsWith("A") ? "groom4@rtms.local" : "groom5@rtms.local"));
         assertThat(demo).extracting(h -> h.getServicePackage()).contains(ServicePackage.ADVANCED, ServicePackage.BASIC);
 
         // Phân công việc: mỗi ngựa một giáo án, buổi tập có giao Groom, và việc chăm sóc hôm nay.

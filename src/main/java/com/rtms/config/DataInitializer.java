@@ -94,6 +94,7 @@ public class DataInitializer implements ApplicationRunner {
             optional("demo horses", () -> seedDemoHorses(manager));
             optional("demo supplies", () -> seedDemoSupplies(manager));
             optional("demo groom limit", this::rebalanceDemoGrooms);
+            optional("demo free stalls", this::giveFreeDemoStallsToNewGrooms);
             if (demoHorses) seedDemoWork();
         }
     }
@@ -153,6 +154,8 @@ public class DataInitializer implements ApplicationRunner {
         staffProfile(createDemoUser(RoleCode.HEAD_TRAINER, "HLV Demo 2", "trainer2@rtms.local", "0900000005"), null, "Đua cự ly ngắn");
         staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 2", "groom2@rtms.local", "0900000006"), null, null);
         staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 3", "groom3@rtms.local", "0900000008"), null, null);
+        staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 4", "groom4@rtms.local", "0900000009"), null, null);
+        staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 5", "groom5@rtms.local", "0900000010"), null, null);
         ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Chủ ngựa Demo", "owner.demo@rtms.local", "0900000007"),
                 "1 Lê Lợi, Quận 1, TP.HCM", "0312345678");
         ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Nguyễn Văn An", "owner1@rtms.local", "0900000011"),
@@ -291,6 +294,26 @@ public class DataInitializer implements ApplicationRunner {
             }
         }
         if (moved > 0) log.info("Moved Groom from stall to {} horses", moved);
+    }
+
+    /**
+     * Mỗi Groom tối đa 2 ngựa: ô trống của Groom Demo (đã đủ 2 ngựa) giao cho groom4 (Khu A) và groom5 (Khu B)
+     * để tiếp nhận ngựa mới có Groom nhận. Chỉ đổi ô trống còn của groom@rtms.local, không ghi đè ô đã tự chỉnh.
+     */
+    private void giveFreeDemoStallsToNewGrooms() {
+        User groom = userRepository.findByEmailIgnoreCase("groom@rtms.local").orElse(null);
+        User groom4 = userRepository.findByEmailIgnoreCase("groom4@rtms.local").orElse(null);
+        User groom5 = userRepository.findByEmailIgnoreCase("groom5@rtms.local").orElse(null);
+        if (groom == null || groom4 == null || groom5 == null) return;
+        int moved = 0;
+        for (Stall stall : stallRepository.findAvailableForAdmission()) {
+            if (stall.getGroom() == null || !stall.getGroom().getId().equals(groom.getId())) continue;
+            if (!stall.getCode().matches("[AB]-0[1-5]")) continue;
+            stall.setGroom(stall.getCode().startsWith("A") ? groom4 : groom5);
+            stallRepository.save(stall);
+            moved++;
+        }
+        if (moved > 0) log.info("Gave {} free demo stalls to groom4 and groom5", moved);
     }
 
     /** Dữ liệu demo cũ: groom2 chăm 3 ngựa, chuyển DEMO-05 cho groom3 để đúng giới hạn 2 ngựa. */
