@@ -4,7 +4,10 @@ import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.ServicePackage;
 import com.rtms.entity.enums.StallStatus;
 import com.rtms.entity.enums.SupplyCategory;
+import com.rtms.repository.CareTaskRepository;
 import com.rtms.repository.HorseRepository;
+import com.rtms.repository.TrainingPlanRepository;
+import com.rtms.repository.TrainingSessionRepository;
 import com.rtms.repository.SupplyStockRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,20 +23,36 @@ class DemoSeedTest {
 
     @Autowired HorseRepository horses;
     @Autowired SupplyStockRepository stocks;
+    @Autowired TrainingPlanRepository plans;
+    @Autowired TrainingSessionRepository sessions;
+    @Autowired CareTaskRepository careTasks;
 
     @Test
     void demoOwnerHasAdmittedHorsesAndSuppliesAreStockedInTheRightPlaces() {
         var demo = horses.findAll().stream().filter(h -> h.getCode() != null && h.getCode().startsWith("DEMO-")).toList();
-        assertThat(demo).hasSize(2).allSatisfy(h -> {
-            assertThat(h.getOwner().getEmail()).isEqualTo("owner.demo@rtms.local");
+        assertThat(demo).hasSize(5).allSatisfy(h -> {
             assertThat(h.getLifeStatus()).isEqualTo(LifeStatus.ACTIVE);
             assertThat(h.getStall().getStatus()).isEqualTo(StallStatus.OCCUPIED);
             assertThat(h.getTrainer()).isNotNull();
             assertThat(h.getVet()).isNotNull();
             assertThat(h.getPhotoUrl()).startsWith("https://");
         });
-        assertThat(demo).extracting(h -> h.getServicePackage())
-                .containsExactlyInAnyOrder(ServicePackage.ADVANCED, ServicePackage.BASIC);
+        assertThat(demo).extracting(h -> h.getOwner().getEmail()).containsExactlyInAnyOrder("owner.demo@rtms.local",
+                "owner.demo@rtms.local", "owner1@rtms.local", "owner2@rtms.local", "owner3@rtms.local");
+        assertThat(demo).extracting(h -> h.getTrainer().getEmail()).contains("trainer@rtms.local", "trainer2@rtms.local");
+        assertThat(demo).filteredOn(h -> !h.getOwner().getEmail().equals("owner.demo@rtms.local"))
+                .allSatisfy(h -> assertThat(h.getStall().getGroom().getEmail()).isEqualTo("groom2@rtms.local"));
+        assertThat(demo).extracting(h -> h.getServicePackage()).contains(ServicePackage.ADVANCED, ServicePackage.BASIC);
+
+        // Phân công việc: mỗi ngựa một giáo án, buổi tập có giao Groom, và việc chăm sóc hôm nay.
+        var demoPlans = plans.findAll().stream().filter(p -> p.getHorse().getCode().startsWith("DEMO-")).toList();
+        assertThat(demoPlans).hasSize(5);
+        var demoSessions = sessions.findAll().stream()
+                .filter(x -> x.getPlan().getHorse().getCode().startsWith("DEMO-")).toList();
+        assertThat(demoSessions).hasSize(15).allSatisfy(x -> assertThat(x.getGroom()).isNotNull());
+        assertThat(careTasks.findByTaskDate(java.time.LocalDate.now()))
+                .filteredOn(t -> t.getHorse().getCode().startsWith("DEMO-"))
+                .extracting(t -> t.getGroom().getEmail()).contains("groom@rtms.local", "groom2@rtms.local");
 
         var all = stocks.findAll();
         assertThat(all).filteredOn(s -> s.getSupply().getCategory() == SupplyCategory.MEDICINE)

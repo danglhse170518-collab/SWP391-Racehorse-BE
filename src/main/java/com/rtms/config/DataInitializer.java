@@ -67,6 +67,11 @@ public class DataInitializer implements ApplicationRunner {
     private final SupplyRepository supplyRepository;
     private final SupplyService supplyService;
     private final org.springframework.transaction.PlatformTransactionManager transactionManager;
+    private final com.rtms.repository.TrainingPlanTemplateRepository templateRepository;
+    private final com.rtms.repository.TrainingPlanRepository planRepository;
+    private final com.rtms.service.TrainingPlanService trainingPlanService;
+    private final com.rtms.service.TrainingSessionService trainingSessionService;
+    private final com.rtms.service.CareTaskService careTaskService;
 
     @org.springframework.beans.factory.annotation.Value("${app.seed.demo-horses:true}")
     private boolean demoHorses;
@@ -83,11 +88,9 @@ public class DataInitializer implements ApplicationRunner {
                 .executeWithoutResult(status -> seedCore());
         if (props.seed().demoData()) {
             User manager = userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null);
-            optional("demo horses", () -> seedDemoHorses(
-                    userRepository.findByEmailIgnoreCase("owner.demo@rtms.local").orElse(null),
-                    userRepository.findByEmailIgnoreCase("trainer@rtms.local").orElse(null),
-                    userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null), manager));
+            optional("demo horses", () -> seedDemoHorses(manager));
             optional("demo supplies", () -> seedDemoSupplies(manager));
+            if (demoHorses) seedDemoWork();
         }
     }
 
@@ -133,11 +136,14 @@ public class DataInitializer implements ApplicationRunner {
         staffProfile(createDemoUser(RoleCode.CLUB_MANAGER, "Quản lý Demo", "manager@rtms.local", "0900000004"), null, null);
         staffProfile(createDemoUser(RoleCode.HEAD_TRAINER, "HLV Demo 2", "trainer2@rtms.local", "0900000005"), null, "Đua cự ly ngắn");
         staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 2", "groom2@rtms.local", "0900000006"), null, null);
-        User owner = createDemoUser(RoleCode.HORSE_OWNER, "Chủ ngựa Demo", "owner.demo@rtms.local", "0900000007");
-        if (owner != null && ownerProfileRepository.findById(owner.getId()).isEmpty()) {
-            ownerProfileRepository.save(OwnerProfile.builder().user(owner)
-                    .address("1 Lê Lợi, Quận 1, TP.HCM").taxCode("0312345678").build());
-        }
+        ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Chủ ngựa Demo", "owner.demo@rtms.local", "0900000007"),
+                "1 Lê Lợi, Quận 1, TP.HCM", "0312345678");
+        ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Nguyễn Văn An", "owner1@rtms.local", "0900000011"),
+                "12 Nguyễn Huệ, Quận 1, TP.HCM", "0312345671");
+        ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Trần Thị Bình", "owner2@rtms.local", "0900000012"),
+                "45 Lý Thường Kiệt, Quận 10, TP.HCM", "0312345672");
+        ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Lê Minh Cường", "owner3@rtms.local", "0900000013"),
+                "8 Võ Văn Tần, Quận 3, TP.HCM", "0312345673");
 
         // Kho thuốc và khu cách ly giống V3__seed_reference_data.sql (khi database do Hibernate tự tạo).
         area("Medicine store", "Medicines used by prescriptions (BR-44)", true, false);
@@ -213,23 +219,36 @@ public class DataInitializer implements ApplicationRunner {
      * Hai ngựa đã nhập trung tâm của chủ ngựa demo (một gói Nâng cao được đua, một gói Cơ bản) để chạy thử
      * huấn luyện, khám, chăm sóc, đăng ký đua và trả phí gói. Đã có mã thì bỏ qua.
      */
-    private void seedDemoHorses(User owner, User trainer, User vet, User manager) {
-        if (owner == null || !demoHorses) return;
+    private void seedDemoHorses(User manager) {
+        if (!demoHorses) return;
+        // mã, tên, giới tính, màu, gói, ảnh, chủ, HLV, Groom của ô chuồng, khu ưu tiên
         Object[][] demo = {
-                {"DEMO-01", "Gió Bấc", HorseSex.MALE, "Nâu hạt dẻ", ServicePackage.ADVANCED,
-                        "https://upload.wikimedia.org/wikipedia/commons/d/de/Nokota_Horses_cropped.jpg"},
-                {"DEMO-02", "Mây Trắng", HorseSex.FEMALE, "Xám", ServicePackage.BASIC,
-                        "https://images.pexels.com/photos/52500/horse-herd-fog-nature-52500.jpeg?auto=compress&w=800"},
+                {"DEMO-01", "Gió Bấc", HorseSex.MALE, "Nâu hạt dẻ", ServicePackage.ADVANCED, "https://upload.wikimedia.org/wikipedia/commons/d/de/Nokota_Horses_cropped.jpg",
+                        "owner.demo@rtms.local", "trainer@rtms.local", "groom@rtms.local", "Khu A"},
+                {"DEMO-02", "Mây Trắng", HorseSex.FEMALE, "Xám", ServicePackage.BASIC, "https://images.pexels.com/photos/52500/horse-herd-fog-nature-52500.jpeg?auto=compress&w=800",
+                        "owner.demo@rtms.local", "trainer@rtms.local", "groom@rtms.local", "Khu A"},
+                {"DEMO-03", "Tia Chớp", HorseSex.MALE, "Đen", ServicePackage.ADVANCED, "https://upload.wikimedia.org/wikipedia/commons/d/de/Nokota_Horses_cropped.jpg",
+                        "owner1@rtms.local", "trainer@rtms.local", "groom2@rtms.local", "Khu B"},
+                {"DEMO-04", "Hoàng Kim", HorseSex.GELDING, "Vàng kem", ServicePackage.ADVANCED, "https://images.pexels.com/photos/52500/horse-herd-fog-nature-52500.jpeg?auto=compress&w=800",
+                        "owner2@rtms.local", "trainer2@rtms.local", "groom2@rtms.local", "Khu B"},
+                {"DEMO-05", "Sao Mai", HorseSex.FEMALE, "Nâu đỏ", ServicePackage.BASIC, "https://upload.wikimedia.org/wikipedia/commons/d/de/Nokota_Horses_cropped.jpg",
+                        "owner3@rtms.local", "trainer2@rtms.local", "groom2@rtms.local", "Khu B"},
         };
+        User vet = userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null);
         for (Object[] d : demo) {
             String code = (String) d[0];
             if (horseRepository.existsByCode(code)) continue;
+            User owner = userRepository.findByEmailIgnoreCase((String) d[6]).orElse(null);
+            User trainer = userRepository.findByEmailIgnoreCase((String) d[7]).orElse(null);
+            User groom = userRepository.findByEmailIgnoreCase((String) d[8]).orElse(null);
+            if (owner == null) continue;
             List<Stall> free = stallRepository.findAvailableForAdmission();
             if (free.isEmpty()) {
                 log.warn("No free stall for demo horse {}", code);
                 return;
             }
-            Stall stall = free.get(0);
+            Stall stall = free.stream().filter(s -> s.getArea().getName().equals(d[9])).findFirst().orElse(free.get(0));
+            if (groom != null) stall.setGroom(groom);
             Horse horse = horseRepository.save(Horse.builder().code(code).name((String) d[1]).photoUrl((String) d[5])
                     .breed(HorseBreed.THOROUGHBRED).birthDate(LocalDate.now().minusYears(4).withDayOfYear(1))
                     .sex((HorseSex) d[2]).color((String) d[3]).weightKg(new BigDecimal("480"))
@@ -242,6 +261,84 @@ public class DataInitializer implements ApplicationRunner {
             stallAssignmentRepository.save(StallAssignment.builder().horse(horse).stall(stall)
                     .movedInAt(LocalDateTime.now()).movedBy(manager).reason("Ngựa demo").build());
             log.info("Seeded demo horse {} in stall {}", code, stall.getCode());
+        }
+    }
+
+    private void ownerProfile(User owner, String address, String taxCode) {
+        if (owner == null || ownerProfileRepository.findById(owner.getId()).isPresent()) return;
+        ownerProfileRepository.save(OwnerProfile.builder().user(owner).address(address).taxCode(taxCode).build());
+    }
+
+    /**
+     * Phân công việc cho các vai trò trên ngựa demo: giáo án 4 tuần do HLV phụ trách lập, 3 buổi tập trong tuần tới
+     * có giao Groom (HLV 1 ca sáng, HLV 2 ca chiều), và việc chăm sóc hôm nay cho Groom. Đi qua service để giữ
+     * đúng quy tắc; phần nào lỗi thì bỏ qua phần đó.
+     */
+    private void seedDemoWork() {
+        optional("demo plan templates", this::seedDemoTemplates);
+        LocalDate today = LocalDate.now();
+        List<LocalDate> days = new java.util.ArrayList<>();
+        for (LocalDate d = today.plusDays(1); days.size() < 3; d = d.plusDays(1)) {
+            if (d.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) continue;
+            days.add(d);
+            d = d.plusDays(1); // cách ngày để ngựa nghỉ
+        }
+        for (int i = 1; i <= 5; i++) {
+            String code = String.format("DEMO-%02d", i);
+            optional("demo work " + code, () -> seedDemoHorseWork(code, today, days));
+        }
+        optional("demo care tasks", () -> careTaskService.generateFor(today));
+    }
+
+    private void seedDemoHorseWork(String code, LocalDate today, List<LocalDate> days) {
+        {
+            Horse horse = horseRepository.findAll().stream().filter(h -> code.equals(h.getCode())).findFirst().orElse(null);
+            if (horse == null || horse.getTrainer() == null) return;
+            if (planRepository.existsActiveOverlapping(horse.getId(), today, today.plusDays(27))) return;
+            boolean basic = horse.effectivePackage() == ServicePackage.BASIC;
+            var template = templateRepository.findAll().stream().filter(t -> t.isActive())
+                    .filter(t -> t.getPhase() == (basic ? com.rtms.entity.enums.TrainingPhase.BASE
+                            : com.rtms.entity.enums.TrainingPhase.BUILD))
+                    .filter(t -> t.getMinAgeYears() == null || t.getMinAgeYears() <= 3).findFirst().orElse(null);
+            if (template == null) return;
+            var trainer = new com.rtms.config.security.AuthUser(horse.getTrainer().getId(), horse.getTrainer().getEmail(),
+                    RoleCode.HEAD_TRAINER, java.util.Set.of(), false, null, null);
+            Long[] planId = new Long[1];
+            optional("demo plan " + code, () -> planId[0] = trainingPlanService.create(
+                    new com.rtms.dto.request.CreateTrainingPlanRequest(horse.getId(), template.getId(), today,
+                            today.plusDays(27), basic ? "Giữ thể lực nền" : "Tăng sức bền chuẩn bị giải"), trainer).id());
+            if (planId[0] == null) return;
+            var shift = "trainer2@rtms.local".equalsIgnoreCase(horse.getTrainer().getEmail())
+                    ? com.rtms.entity.enums.ShiftType.AFTERNOON : com.rtms.entity.enums.ShiftType.MORNING;
+            Long groomId = horse.getStall() == null || horse.getStall().getGroom() == null ? null
+                    : horse.getStall().getGroom().getId();
+            int min = template.getMinDistanceM() == null ? 1000 : template.getMinDistanceM();
+            int max = template.getMaxDistanceM() == null ? min : template.getMaxDistanceM();
+            for (int k = 0; k < days.size(); k++) {
+                var request = new com.rtms.dto.request.SaveTrainingSessionRequest(days.get(k), shift, (min + max) / 2,
+                        "4 vòng", com.rtms.entity.enums.Surface.TURF,
+                        k == 1 ? com.rtms.entity.enums.SessionIntensity.MEDIUM : com.rtms.entity.enums.SessionIntensity.LIGHT,
+                        groomId);
+                optional("demo session " + code, () -> trainingSessionService.create(planId[0], request, trainer));
+            }
+            log.info("Seeded demo training plan for {}", code);
+        }
+    }
+
+    /** Giáo án mẫu tối thiểu nếu database chưa có (V3 không seed bảng này). */
+    private void seedDemoTemplates() {
+        var all = templateRepository.findAll();
+        if (all.stream().noneMatch(t -> t.isActive() && t.getPhase() == com.rtms.entity.enums.TrainingPhase.BASE)) {
+            templateRepository.save(com.rtms.entity.TrainingPlanTemplate.builder()
+                    .phase(com.rtms.entity.enums.TrainingPhase.BASE).name("Nền tảng (demo)").minAgeYears(2)
+                    .sessionsPerWeek(3).minDistanceM(800).maxDistanceM(1600)
+                    .lightPct(50).mediumPct(40).heavyPct(10).active(true).build());
+        }
+        if (all.stream().noneMatch(t -> t.isActive() && t.getPhase() == com.rtms.entity.enums.TrainingPhase.BUILD)) {
+            templateRepository.save(com.rtms.entity.TrainingPlanTemplate.builder()
+                    .phase(com.rtms.entity.enums.TrainingPhase.BUILD).name("Tăng sức bền (demo)").minAgeYears(3)
+                    .sessionsPerWeek(4).minDistanceM(1200).maxDistanceM(2000)
+                    .lightPct(30).mediumPct(50).heavyPct(20).active(true).build());
         }
     }
 
