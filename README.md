@@ -214,6 +214,7 @@ lúc kê đơn, nên khi Groom xác nhận đã cho thuốc thì không trừ kh
 | `JWT_SECRET` | chuỗi Base64 ≥ 32 byte, khác bản dev |
 | `ADMIN_PASSWORD` | mật khẩu tài khoản quản lý đầu tiên |
 | `CORS_ORIGINS` | domain frontend, ví dụ `https://rtms-fe.vercel.app` |
+| `FRONTEND_URL` | Domain FE (ví dụ `https://...up.railway.app`) để gắn link "Xem chi tiết" vào email thông báo (BR-32); để trống thì email không có link |
 | `MAILJET_API_KEY`, `MAILJET_SECRET_KEY` | Gửi email qua Mailjet HTTP API (ưu tiên trước Brevo); `MAIL_FROM` phải là sender đã xác minh trong Mailjet |
 | `BREVO_API_KEY` | API key Brevo để gửi email qua HTTP (Render Free chặn cổng SMTP); có key thì không dùng SMTP |
 | `MAIL_FROM` | email người gửi, phải là sender đã xác minh trong Brevo |

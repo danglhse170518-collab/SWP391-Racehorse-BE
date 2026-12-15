@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -22,12 +23,56 @@ public class NotificationService {
 
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
+    private final EmailService emailService;
+
+    @org.springframework.beans.factory.annotation.Value("${FRONTEND_URL:}")
+    private String frontendUrl;
+
+    /**
+     * BR-32: các thông báo về cảnh báo vượt ngưỡng, khoá huấn luyện, sự cố, phê duyệt và nhắc việc được gửi kèm email.
+     * Nhận diện theo tiêu đề để không phải sửa từng chỗ gọi; thêm loại thông báo mới cần email thì thêm vào đây.
+     */
+    static final List<String> EMAIL_TITLE_PREFIXES = List.of(
+            // Cảnh báo vượt ngưỡng
+            "Cảnh báo chỉ số vượt ngưỡng",
+            // Khoá huấn luyện
+            "Ngựa bị khóa huấn luyện", "Đã gỡ khóa huấn luyện", "Khoá huấn luyện",
+            // Sự cố
+            "Sự cố KHẨN", "Sự cố mới", "Báo tình trạng", "Bác sĩ đã nhận xử lý sự cố", "Sự cố đã được xử lý",
+            // Phê duyệt
+            "Khẩu phần mới", "Khẩu phần đã được duyệt", "Khẩu phần bị trả lại",
+            "Phiếu yêu cầu vật tư mới", "Phiếu yêu cầu đã được duyệt", "Phiếu yêu cầu bị từ chối",
+            "Chủ ngựa đã duyệt", "Chủ ngựa từ chối", "Hồ sơ nhập chuồng mới", "Hồ sơ ngựa",
+            "Ngựa đã được nhận vào câu lạc bộ", "Đã hẹn ngày đưa ngựa đến", "Đã đổi ngày đưa ngựa đến", "Đã giữ chỗ ô chuồng",
+            // Nhắc việc
+            "Việc chăm sóc quá hạn", "Lịch chăm sóc dự phòng", "Lịch khám định kỳ", "Cần nhập chỉ số sinh tồn",
+            "Kho bị lệch", "Sắp hết ", "Hao hụt vượt mức");
+    static final List<String> EMAIL_TITLE_PARTS = List.of(
+            " được đăng ký giải ", "sắp hết hạn", "bỏ lỡ buổi tập", "chưa có giáo án");
+
+    static boolean shouldEmail(String title) {
+        if (title == null) return false;
+        return EMAIL_TITLE_PREFIXES.stream().anyMatch(title::startsWith)
+                || EMAIL_TITLE_PARTS.stream().anyMatch(title::contains);
+    }
 
     @Transactional
     public void notify(User user, String title, String content, String link) {
         notificationRepository.save(Notification.builder()
                 .user(user).title(title).content(content).link(link)
                 .createdAt(LocalDateTime.now()).build());
+        if (shouldEmail(title)) email(user, title, content, link);
+    }
+
+    /** Gửi sau khi transaction commit (EmailService); bỏ qua tài khoản demo không có hộp thư thật. */
+    private void email(User user, String title, String content, String link) {
+        String to = user == null ? null : user.getEmail();
+        if (to == null || to.endsWith(".local") || to.endsWith(".test")) return;
+        String url = frontendUrl == null || frontendUrl.isBlank() || link == null ? null
+                : frontendUrl.replaceAll("/+$", "") + (link.startsWith("/") ? link : "/" + link);
+        emailService.send(to, "[RTMS] " + title, (content == null ? "" : content)
+                + (url == null ? "" : "\n\nXem chi tiết: " + url)
+                + "\n\nEmail tự động từ hệ thống RTMS, vui lòng không trả lời.");
     }
 
     /** Gửi cho mọi tài khoản đang hoạt động của một role (ví dụ tất cả bác sĩ thú y). */
