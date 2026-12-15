@@ -43,7 +43,10 @@ public record HorseResponse(
         String stallCode,
         String stableAreaName,
         ParentInfo sire,
-        ParentInfo dam
+        ParentInfo dam,
+        /** Gói dịch vụ: BASIC hoặc ADVANCED (ngựa cũ chưa chọn gói được tính là ADVANCED). */
+        String servicePackage,
+        String servicePackageLabel
 ) {
 
     public record ParentInfo(Long id, String code, String name, String registrationNo,
@@ -87,7 +90,9 @@ public record HorseResponse(
                 h.getStall() == null ? null : h.getStall().getCode(),
                 h.getStall() == null ? null : h.getStall().getArea().getName(),
                 parent(h.getSire()),
-                parent(h.getDam())
+                parent(h.getDam()),
+                h.effectivePackage().name(),
+                h.effectivePackage().label()
         );
     }
 }
