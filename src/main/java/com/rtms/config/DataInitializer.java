@@ -1,16 +1,27 @@
 package com.rtms.config;
 
+import com.rtms.entity.Horse;
 import com.rtms.entity.OwnerProfile;
 import com.rtms.entity.Role;
 import com.rtms.entity.StaffProfile;
 import com.rtms.entity.StableArea;
 import com.rtms.entity.Stall;
+import com.rtms.entity.StallAssignment;
 import com.rtms.entity.User;
+import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.HorseBreed;
+import com.rtms.entity.enums.HorseRegistrationStatus;
+import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.RoleCode;
+import com.rtms.entity.enums.ServicePackage;
+import com.rtms.entity.enums.StallStatus;
+import com.rtms.repository.HorseRepository;
 import com.rtms.repository.OwnerProfileRepository;
 import com.rtms.repository.RoleRepository;
 import com.rtms.repository.StaffProfileRepository;
 import com.rtms.repository.StableAreaRepository;
+import com.rtms.repository.StallAssignmentRepository;
 import com.rtms.repository.StallRepository;
 import com.rtms.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +32,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -42,6 +57,11 @@ public class DataInitializer implements ApplicationRunner {
     private final PasswordEncoder passwordEncoder;
     private final StaffProfileRepository staffProfileRepository;
     private final OwnerProfileRepository ownerProfileRepository;
+    private final HorseRepository horseRepository;
+    private final StallAssignmentRepository stallAssignmentRepository;
+
+    @org.springframework.beans.factory.annotation.Value("${app.seed.demo-horses:true}")
+    private boolean demoHorses;
     private final AppProperties props;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
@@ -107,6 +127,43 @@ public class DataInitializer implements ApplicationRunner {
                     log.info("Seeded demo stall {}", code);
                 }
             }
+        }
+        seedDemoHorses(owner, userRepository.findByEmailIgnoreCase("trainer@rtms.local").orElse(null),
+                userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null),
+                userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null));
+    }
+
+    /**
+     * Hai ngựa đã nhập trung tâm của chủ ngựa demo (một gói Nâng cao được đua, một gói Cơ bản) để chạy thử
+     * huấn luyện, khám, chăm sóc, đăng ký đua và trả phí gói. Đã có mã thì bỏ qua.
+     */
+    private void seedDemoHorses(User owner, User trainer, User vet, User manager) {
+        if (owner == null || !demoHorses) return;
+        Object[][] demo = {
+                {"DEMO-01", "Gió Bấc", HorseSex.MALE, "Nâu hạt dẻ", ServicePackage.ADVANCED},
+                {"DEMO-02", "Mây Trắng", HorseSex.FEMALE, "Xám", ServicePackage.BASIC},
+        };
+        for (Object[] d : demo) {
+            String code = (String) d[0];
+            if (horseRepository.existsByCode(code)) continue;
+            List<Stall> free = stallRepository.findAvailableForAdmission();
+            if (free.isEmpty()) {
+                log.warn("No free stall for demo horse {}", code);
+                return;
+            }
+            Stall stall = free.get(0);
+            Horse horse = horseRepository.save(Horse.builder().code(code).name((String) d[1])
+                    .breed(HorseBreed.THOROUGHBRED).birthDate(LocalDate.now().minusYears(4).withDayOfYear(1))
+                    .sex((HorseSex) d[2]).color((String) d[3]).weightKg(new BigDecimal("480"))
+                    .owner(owner).trainer(trainer).vet(vet).stall(stall)
+                    .healthStatus(HealthStatus.ELIGIBLE).lifeStatus(LifeStatus.ACTIVE)
+                    .registrationStatus(HorseRegistrationStatus.APPROVED).registrationReviewedBy(manager)
+                    .registrationReviewedAt(LocalDateTime.now()).admittedAt(LocalDate.now().withDayOfMonth(1))
+                    .servicePackage((ServicePackage) d[4]).build());
+            stall.setStatus(StallStatus.OCCUPIED);
+            stallAssignmentRepository.save(StallAssignment.builder().horse(horse).stall(stall)
+                    .movedInAt(LocalDateTime.now()).movedBy(manager).reason("Ngựa demo").build());
+            log.info("Seeded demo horse {} in stall {}", code, stall.getCode());
         }
     }
 

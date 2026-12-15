@@ -32,6 +32,7 @@ app:
     admin-full-name: Club Manager
     admin-phone: "0900000000"
     demo-data: true
+    demo-horses: false
   verification:
     code-valid-hours: 24
     resend-cooldown-seconds: 60

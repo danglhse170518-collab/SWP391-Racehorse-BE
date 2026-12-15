@@ -59,6 +59,8 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
 
     List<Horse> findByStall_IdInAndDeletedFalse(List<Integer> stallIds);
 
+    boolean existsByCode(String code);
+
     Optional<Horse> findFirstByStall_IdAndDeletedFalse(Integer stallId);
     boolean existsBySireIdOrDamId(Long sireId, Long damId);
     boolean existsByStall_IdAndDeletedFalse(Integer stallId);

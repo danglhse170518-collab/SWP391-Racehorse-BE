@@ -59,6 +59,8 @@ app:
     admin-phone: ${ADMIN_PHONE:0900000000}
     # Tài khoản demo (bác sĩ thú y, HLV, người chăm ngựa) và ô chuồng mẫu. Tắt khi triển khai thật.
     demo-data: ${SEED_DEMO_DATA:true}
+    # 2 ngựa đã nhập trung tâm của owner.demo@rtms.local để chạy thử Flow 2-5 và thanh toán phí gói.
+    demo-horses: ${SEED_DEMO_HORSES:true}
 
 # Lưu ảnh/tệp lên Cloudinary. Giá trị thật đặt trong application-local.yml (máy) hoặc biến môi trường (Render).
   verification:
