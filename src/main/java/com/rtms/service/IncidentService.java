@@ -161,7 +161,10 @@ public class IncidentService {
     public PageResponse<IncidentResponse> list(AuthUser me, IncidentStatus status, Long horseId, Boolean urgent,
                                                int page, int size) {
         Long groomId = me.role() == RoleCode.GROOM ? me.id() : null;
-        return PageResponse.of(incidentRepository.search(status, horseId, urgent, groomId,
+        // Groom: ngựa đang chăm hôm nay (ngựa chính không có người trực thay, ngựa đang trực thay); -1 tránh "in ()".
+        List<Long> cared = new java.util.ArrayList<>(List.of(-1L));
+        if (groomId != null) GroomAssignmentService.horsesCaredToday(groomId).forEach(h -> cared.add(h.getId()));
+        return PageResponse.of(incidentRepository.search(status, horseId, urgent, groomId, cared,
                 PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100))), IncidentResponse::from);
     }
 

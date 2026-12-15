@@ -35,6 +35,7 @@ class GroomCoverageTest extends TrainingTestBase {
     @Autowired CareTaskRepository careTasks;
     @Autowired StaffAccountService staffAccounts;
     @Autowired IncidentService incidents;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean CloudinaryService cloudinary;
 
     private final LocalDate today = LocalDate.now();
 
@@ -81,6 +82,14 @@ class GroomCoverageTest extends TrainingTestBase {
         CareAccess.checkCanViewHorse(horse, auth(otherGroom)); // Groom trực thay xem và báo sự cố được
         assertThat(incidents.reportableHorses(otherGroom.getId())).extracting(h -> h.id()).contains(horse.getId());
         assertThat(incidents.reportableHorses(groom.getId())).extracting(h -> h.id()).doesNotContain(horse.getId());
+        // Groom trực thay báo bác sĩ được, và sự cố hiện trong hộp thư của người trực thay.
+        org.mockito.Mockito.when(cloudinary.upload(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(true)))
+                .thenReturn(new CloudinaryService.Asset("https://res.cloudinary.com/test/image/upload/a.jpg", "rtms/a", "image"));
+        var reported = incidents.report(auth(otherGroom), horse.getId(), com.rtms.entity.enums.IncidentType.OTHER,
+                "Ngựa bỏ ăn sáng", List.of(new org.springframework.mock.web.MockMultipartFile("photos", "a.jpg", "image/jpeg",
+                        new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF})));
+        assertThat(incidents.list(auth(otherGroom), null, horse.getId(), null, 0, 20).items())
+                .extracting(i -> i.id()).contains(reported.id());
 
         // Việc đã làm giữ đúng người thực hiện; việc chưa làm trả về Groom chính khi quay lại.
         CareTask done = task(horse, otherGroom, today);
