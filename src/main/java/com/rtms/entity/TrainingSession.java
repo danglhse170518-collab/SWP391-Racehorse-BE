@@ -100,6 +100,7 @@ public class TrainingSession {
     private LocalDateTime canceledAt;
 
     @OneToMany(mappedBy = "session", cascade = CascadeType.ALL, orphanRemoval = true)
+    @jakarta.persistence.OrderBy("id ASC")
     @Builder.Default
     private List<SessionVideo> videos = new ArrayList<>();
 }

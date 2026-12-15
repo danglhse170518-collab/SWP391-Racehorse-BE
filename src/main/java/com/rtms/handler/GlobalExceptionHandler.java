@@ -53,6 +53,21 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of(403, "Bạn không có quyền thực hiện chức năng này."));
     }
 
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleUnsupportedMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                .body(ErrorResponse.of(415, "Kiểu dữ liệu gửi lên không được hỗ trợ."));
+    }
+
+    @ExceptionHandler({org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.multipart.MultipartException.class})
+    public ResponseEntity<ErrorResponse> handleBadMultipart(Exception ex) {
+        log.warn("Yêu cầu multipart không hợp lệ: {}", ex.toString());
+        return ResponseEntity.badRequest()
+                .body(ErrorResponse.of(400, "Yêu cầu tải file không hợp lệ hoặc thiếu dữ liệu."));
+    }
+
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleTooLarge(MaxUploadSizeExceededException ex) {
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(ErrorResponse.of(413,

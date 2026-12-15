@@ -7,6 +7,9 @@ public interface CloudinaryService {
 
     Asset upload(MultipartFile file, boolean photo);
 
+    /** Tải một video đánh giá lên Cloudinary (resource type video, tên UUID, thư mục rtms/training/videos). Người gọi đã kiểm tra nội dung. */
+    Asset uploadVideo(MultipartFile file);
+
     void delete(Asset asset);
 
     void trackReplacement(Asset uploaded, Asset previous);

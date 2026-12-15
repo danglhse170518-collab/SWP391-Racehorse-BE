@@ -26,6 +26,12 @@ class UploadLimitsControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.maxFileBytes").value(2 * 1024 * 1024))
                 .andExpect(jsonPath("$.maxRequestBytes").value(3 * 1024 * 1024))
-                .andExpect(jsonPath("$.photoTypes").isArray());
+                .andExpect(jsonPath("$.photoTypes").isArray())
+                .andExpect(jsonPath("$.maxVideoFileBytes").value(100L * 1024 * 1024))
+                .andExpect(jsonPath("$.maxVideoFiles").value(10))
+                .andExpect(jsonPath("$.videoTypes.length()").value(3))
+                .andExpect(jsonPath("$.videoTypes[?(@ == 'video/mp4')]").exists())
+                .andExpect(jsonPath("$.videoTypes[?(@ == 'video/webm')]").exists())
+                .andExpect(jsonPath("$.videoTypes[?(@ == 'video/quicktime')]").exists());
     }
 }
