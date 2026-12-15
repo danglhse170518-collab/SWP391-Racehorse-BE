@@ -7,6 +7,7 @@ import com.rtms.entity.StaffProfile;
 import com.rtms.entity.StableArea;
 import com.rtms.entity.Stall;
 import com.rtms.entity.StallAssignment;
+import com.rtms.entity.Supply;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.HorseBreed;
@@ -16,6 +17,10 @@ import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.ServicePackage;
 import com.rtms.entity.enums.StallStatus;
+import com.rtms.entity.enums.SupplyCategory;
+import com.rtms.entity.enums.SupplyTxType;
+import com.rtms.repository.SupplyRepository;
+import com.rtms.service.SupplyService;
 import com.rtms.repository.HorseRepository;
 import com.rtms.repository.OwnerProfileRepository;
 import com.rtms.repository.RoleRepository;
@@ -60,8 +65,14 @@ public class DataInitializer implements ApplicationRunner {
     private final HorseRepository horseRepository;
     private final StallAssignmentRepository stallAssignmentRepository;
 
+    private final SupplyRepository supplyRepository;
+    private final SupplyService supplyService;
+
     @org.springframework.beans.factory.annotation.Value("${app.seed.demo-horses:true}")
     private boolean demoHorses;
+
+    @org.springframework.beans.factory.annotation.Value("${app.seed.demo-supplies:true}")
+    private boolean demoSupplies;
     private final AppProperties props;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
@@ -131,6 +142,51 @@ public class DataInitializer implements ApplicationRunner {
         seedDemoHorses(owner, userRepository.findByEmailIgnoreCase("trainer@rtms.local").orElse(null),
                 userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null),
                 userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null));
+        seedDemoSupplies(userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null));
+    }
+
+    /**
+     * Vật tư mẫu: thức ăn và dụng cụ nhập vào các khu chuồng thường, thuốc nhập vào kho thuốc (BR-44).
+     * Mỗi lần nhập là một giao dịch mua (STOCK_IN). Vật tư đã có mã thì bỏ qua.
+     */
+    private void seedDemoSupplies(User manager) {
+        if (!demoSupplies) return;
+        List<StableArea> areas = areaRepository.findAll();
+        List<StableArea> stables = areas.stream().filter(a -> !a.isMedicineStore() && !a.isQuarantine()).toList();
+        List<StableArea> medicineStores = areas.stream().filter(StableArea::isMedicineStore).toList();
+        Object[][] items = {
+                // code, tên, loại, đơn vị, đơn giá, mức tối thiểu, số lượng nhập mỗi khu
+                {"FEED-OAT", "Yến mạch", SupplyCategory.FEED, "kg", 15000, 50, 300},
+                {"FEED-HAY", "Cỏ khô", SupplyCategory.FEED, "kg", 8000, 100, 500},
+                {"FEED-BRAN", "Cám ngựa đua", SupplyCategory.FEED, "kg", 20000, 40, 200},
+                {"FEED-CARROT", "Cà rốt", SupplyCategory.FEED, "kg", 12000, 20, 80},
+                {"FEED-ELEC", "Bột điện giải", SupplyCategory.FEED, "gói", 30000, 10, 50},
+                {"MED-PHENYL", "Phenylbutazone 1g (giảm đau, kháng viêm)", SupplyCategory.MEDICINE, "gói", 45000, 10, 60},
+                {"MED-FLUNIXIN", "Flunixin 50mg/ml (giảm đau đau bụng)", SupplyCategory.MEDICINE, "lọ", 180000, 3, 15},
+                {"MED-IVERMEC", "Ivermectin (tẩy giun)", SupplyCategory.MEDICINE, "ống", 90000, 5, 30},
+                {"MED-PENICIL", "Penicillin G 1 triệu UI (kháng sinh)", SupplyCategory.MEDICINE, "lọ", 35000, 10, 40},
+                {"MED-IODINE", "Povidone iodine 10% (sát trùng)", SupplyCategory.MEDICINE, "chai", 60000, 3, 12},
+                {"MED-VITB", "Vitamin B tổng hợp", SupplyCategory.MEDICINE, "lọ", 70000, 3, 15},
+                {"MED-VAC-FLU", "Vắc xin cúm ngựa", SupplyCategory.MEDICINE, "liều", 250000, 2, 10},
+                {"MED-VAC-TET", "Vắc xin uốn ván", SupplyCategory.MEDICINE, "liều", 150000, 2, 10},
+                {"TOOL-BRUSH", "Bàn chải chải lông", SupplyCategory.TOOL, "cái", 80000, 2, 6},
+                {"TOOL-HOOFPICK", "Móc móng", SupplyCategory.TOOL, "cái", 50000, 2, 6},
+                {"TOOL-BANDAGE", "Băng quấn chân", SupplyCategory.TOOL, "cuộn", 40000, 10, 30},
+                {"TOOL-BEDDING", "Mùn cưa lót chuồng", SupplyCategory.TOOL, "bao", 60000, 10, 40},
+        };
+        for (Object[] d : items) {
+            String code = (String) d[0];
+            if (supplyRepository.existsByCodeIgnoreCase(code)) continue;
+            SupplyCategory category = (SupplyCategory) d[2];
+            BigDecimal price = BigDecimal.valueOf((Integer) d[4]);
+            Supply supply = supplyRepository.save(Supply.builder().code(code).name((String) d[1]).category(category)
+                    .unit((String) d[3]).unitPrice(price).minLevel(BigDecimal.valueOf((Integer) d[5])).active(true).build());
+            for (StableArea area : category == SupplyCategory.MEDICINE ? medicineStores : stables) {
+                supplyService.move(supply, area, BigDecimal.valueOf((Integer) d[6]), SupplyTxType.STOCK_IN, null,
+                        manager, price, "PURCHASE", null, "Nhập kho dữ liệu mẫu");
+            }
+            log.info("Seeded demo supply {}", code);
+        }
     }
 
     /**

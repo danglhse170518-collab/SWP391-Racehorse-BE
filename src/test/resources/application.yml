@@ -33,6 +33,7 @@ app:
     admin-phone: "0900000000"
     demo-data: true
     demo-horses: false
+    demo-supplies: false
   verification:
     code-valid-hours: 24
     resend-cooldown-seconds: 60
