@@ -150,6 +150,7 @@ public class DataInitializer implements ApplicationRunner {
 
         // Đủ mỗi vai trò một tài khoản dùng ngay (không phải đổi mật khẩu), thêm HLV và Groom thứ hai để thử bàn giao.
         staffProfile(userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null), "VET-DEMO-001", "Nội khoa");
+        staffProfile(createDemoUser(RoleCode.VETERINARIAN, "Bác sĩ Demo 2", "vet2@rtms.local", "0900000014"), "VET-DEMO-002", "Ngoại khoa");
         staffProfile(createDemoUser(RoleCode.CLUB_MANAGER, "Quản lý Demo", "manager@rtms.local", "0900000004"), null, null);
         staffProfile(createDemoUser(RoleCode.HEAD_TRAINER, "HLV Demo 2", "trainer2@rtms.local", "0900000005"), null, "Đua cự ly ngắn");
         staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 2", "groom2@rtms.local", "0900000006"), null, null);
