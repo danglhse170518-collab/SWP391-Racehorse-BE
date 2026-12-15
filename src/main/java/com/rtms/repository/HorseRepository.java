@@ -73,6 +73,8 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
 
     long countByVet_IdAndLifeStatusIn(Long vetId, Collection<LifeStatus> statuses);
 
+    List<Horse> findByStall_Area_IdAndLifeStatus(Integer areaId, LifeStatus status);
+
     /** Số ngựa đang ở trong các ô chuồng của một Groom, không tính ngựa excludeId (BR-57). */
     @Query("""
             select count(h) from Horse h where h.stall.groom.id = :groomId

@@ -25,6 +25,14 @@ public interface SupplyTransactionRepository extends JpaRepository<SupplyTransac
     Page<SupplyTransaction> search(@Param("areaId") Integer areaId, @Param("supplyId") Integer supplyId,
                                    Pageable pageable);
 
+    /** Chi phí vật tư dùng chung theo khu trong khoảng thời gian: [areaId, tổng tiền] (BR-42). */
+    @Query("""
+            select t.area.id, sum(-t.quantity * t.unitPrice) from SupplyTransaction t
+            where t.txType = com.rtms.entity.enums.SupplyTxType.SHARED_USE
+              and t.createdAt >= :from and t.createdAt < :to
+            group by t.area.id""")
+    java.util.List<Object[]> sharedUseCostByArea(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     /** Tổng lượng (có dấu) theo loại, của một vật tư trong một khu, từ một mốc thời gian (BR-46). */
     @Query("""
             select coalesce(sum(t.quantity), 0) from SupplyTransaction t

@@ -185,6 +185,16 @@ giờ uống 08:00 / 08:00, 20:00 / 08:00, 14:00, 20:00 / 06:00, 12:00, 18:00, 2
 được tạo ngay khi kê đơn, các ngày sau do job 00:05 tạo cho tới hết `durationDays`. Thuốc trừ kho và tính chi phí
 lúc kê đơn, nên khi Groom xác nhận đã cho thuốc thì không trừ kho lần nữa.
 
+## Vật tư dùng chung theo khu (BR-42)
+
+| Ai | Method | Path | Việc |
+|---|---|---|---|
+| Groom (khu mình), Quản lý | POST | `/api/supplies/shared-usage` | `{ supplyId, areaId, quantity, note? }` ghi vật tư loại Dụng cụ dùng cho cả khu (chất độn, sát trùng...); trừ kho của khu |
+| Quản lý | POST | `/api/supplies/shared-usage/allocate?month=2026-11` | Chia chi phí của tháng (job tự chạy 05:30 ngày 1 cho tháng trước) |
+
+Cuối tháng, tổng chi phí vật tư dùng chung của mỗi khu được chia đều cho các ngựa ở khu trong tháng (theo lịch sử vào/ra
+ô chuồng), ghi thành chi phí loại "Vật tư dùng chung" của từng ngựa; số lẻ cộng vào ngựa đầu tiên. Chạy lại không ghi trùng.
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,

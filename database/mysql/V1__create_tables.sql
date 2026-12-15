@@ -490,7 +490,7 @@ CREATE TABLE `supply_transactions` (
   `note` VARCHAR(200) NULL,
   CONSTRAINT `pk_supply_transactions` PRIMARY KEY (`id`),
   INDEX `ix_supply_tx_supply_area_time` (`supply_id`, `area_id`, `created_at`),
-  CONSTRAINT `ck_supply_transactions_1` CHECK (tx_type IN ('STOCK_IN','FEEDING','PRESCRIPTION','ADJUSTMENT','LOSS'))
+  CONSTRAINT `ck_supply_transactions_1` CHECK (tx_type IN ('STOCK_IN','FEEDING','PRESCRIPTION','ADJUSTMENT','LOSS','SHARED_USE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Every stock movement: stock in, feeding, prescription, stocktake adjustment or loss, with the horse it was used for.';
 
 CREATE TABLE `stock_counts` (

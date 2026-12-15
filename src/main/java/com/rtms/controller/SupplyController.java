@@ -28,6 +28,7 @@ import java.util.List;
 public class SupplyController {
 
     private final SupplyService supplyService;
+    private final com.rtms.service.SharedSupplyService sharedSupplyService;
 
     @Operation(summary = "Danh mục thức ăn, thuốc, dụng cụ")
     @GetMapping
@@ -87,5 +88,21 @@ public class SupplyController {
     public SupplyTransactionResponse loss(@Valid @RequestBody RecordLossRequest request,
                                           @AuthenticationPrincipal AuthUser user) {
         return supplyService.recordLoss(request, user);
+    }
+
+    @io.swagger.v3.oas.annotations.Operation(summary = "Ghi vật tư dùng chung cho cả khu (chất độn, sát trùng, dụng cụ) - BR-42; Groom chỉ khu mình")
+    @PostMapping("/shared-usage")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('CLUB_MANAGER','GROOM')")
+    public SupplyTransactionResponse sharedUse(@Valid @RequestBody com.rtms.dto.request.RecordSharedUseRequest request,
+                                               @AuthenticationPrincipal AuthUser user) {
+        return sharedSupplyService.recordUse(request, user);
+    }
+
+    @io.swagger.v3.oas.annotations.Operation(summary = "Chia chi phí vật tư dùng chung của một tháng cho các ngựa trong khu (job tự chạy 05:30 ngày 1); chạy lại không ghi trùng")
+    @PostMapping("/shared-usage/allocate")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public com.rtms.service.SharedSupplyService.Allocation allocate(@RequestParam String month) {
+        return sharedSupplyService.allocate(java.time.YearMonth.parse(month));
     }
 }
