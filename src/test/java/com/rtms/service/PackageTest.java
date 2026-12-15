@@ -28,6 +28,22 @@ class PackageTest extends TrainingTestBase {
     @Autowired PackageSettings settings;
 
     @Test
+    void basicPackageTrainsOnlyLightOrMediumAndDowngradeWarnsAboutHeavySessions() {
+        TrainingPlan plan = plan(horse, TrainingPhase.BASE, LocalDate.now(), LocalDate.now().plusDays(30));
+        LocalDate day = LocalDate.now().plusDays(2);
+        assertThatThrownBy(() -> TrainingRules.checkPackageIntensity(
+                new TrainingRules.Candidate(plan, day, LocalTime.of(7, 0), 1000, SessionIntensity.HEAVY, null)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST))
+                .hasMessageContaining("Nặng");
+        TrainingRules.checkPackageIntensity(new TrainingRules.Candidate(plan, day, LocalTime.of(7, 0), 1000, SessionIntensity.MEDIUM, null));
+
+        session(plan, day, LocalTime.of(7, 0), 1000, SessionIntensity.HEAVY, SessionStatus.PLANNED);
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        packages.change(horse.getId(), ServicePackage.BASIC, auth(manager));
+        assertThat(packages.downgradeWarnings(horse)).singleElement().asString().contains("1 buổi tập cường độ Nặng");
+    }
+
+    @Test
     void basicPackageAllowsAtMostThreeSessionsAWeek() {
         TrainingPlan plan = plan(horse, TrainingPhase.BASE, LocalDate.now(), LocalDate.now().plusDays(30));
         LocalDate monday = TrainingRules.weekStart(LocalDate.now().plusWeeks(1));

@@ -51,14 +51,14 @@ public class PackageController {
         return due.choose(horseId, request.servicePackage(), user);
     }
 
-    @Operation(summary = "Club Manager đổi gói của ngựa: BASIC (giới hạn buổi tập/tuần) hoặc ADVANCED; cả hai đều đăng ký đua")
+    @Operation(summary = "Club Manager đổi gói của ngựa: BASIC (giới hạn buổi/tuần, chỉ Nhẹ/Vừa, giới hạn giải/tháng) hoặc ADVANCED; warnings: buổi Nặng đã xếp cần sửa khi hạ gói")
     @PutMapping("/api/horses/{id}/service-package")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public Map<String, Object> change(@PathVariable Long id, @Valid @RequestBody ChangePackageRequest request,
                                       @AuthenticationPrincipal AuthUser user) {
         var horse = service.change(id, request.servicePackage(), user);
         return Map.of("horseId", horse.getId(), "servicePackage", horse.effectivePackage().name(),
-                "label", horse.effectivePackage().label());
+                "label", horse.effectivePackage().label(), "warnings", service.downgradeWarnings(horse));
     }
 
     @Operation(summary = "Ghi phí gói của một tháng cho mọi ngựa (job tự chạy 05:45 ngày 1); chạy lại không ghi trùng")

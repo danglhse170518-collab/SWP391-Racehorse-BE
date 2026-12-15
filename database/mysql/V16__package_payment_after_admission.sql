@@ -11,3 +11,8 @@ UPDATE system_settings SET setting_value = '15000', description = 'Advanced pack
 INSERT INTO system_settings (setting_key, setting_value, description)
 SELECT 'package.payment_due_days', '3', 'Days an owner has to choose a package and pay the first month'
  WHERE NOT EXISTS (SELECT 1 FROM system_settings WHERE setting_key = 'package.payment_due_days');
+
+-- Gói cơ bản: chỉ tập cường độ Nhẹ/Vừa và tối đa N giải đua mỗi tháng; gói nâng cao không giới hạn.
+INSERT INTO system_settings (setting_key, setting_value, description)
+SELECT 'package.basic.max_races_per_month', '1', 'Most races a month for a Basic package horse'
+ WHERE NOT EXISTS (SELECT 1 FROM system_settings WHERE setting_key = 'package.basic.max_races_per_month');

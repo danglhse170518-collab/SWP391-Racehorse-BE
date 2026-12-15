@@ -117,6 +117,24 @@ class RaceFlowTest {
     }
 
     @Test
+    void basicPackageRacesOncePerMonthAndAdvancedHasNoLimit() {
+        horse.setServicePackage(ServicePackage.BASIC);
+        Long first = register().id();
+        SaveRaceRequest sameMonth = raceRequest(3, 6, new BigDecimal("2000000"));
+        var second = raceService.create(new SaveRaceRequest("Cúp Mùa Hạ", sameMonth.organizer(), sameMonth.raceDate().plusMinutes(30),
+                sameMonth.location(), sameMonth.distanceM(), sameMonth.surface(), sameMonth.raceClass(), 3, 6,
+                sameMonth.entryFee(), sameMonth.registrationDeadline()));
+        assertThat(raceEntryService.eligibility(second.id(), horse.getId()).reasons())
+                .anySatisfy(r -> assertThat(r).contains("Gói cơ bản tối đa 1 giải mỗi tháng"));
+        // Duyệt lại lượt đầu không tự đếm chính nó.
+        assertThat(raceEntryService.approve(first, null, auth(owner)).status()).isEqualTo(RaceEntryStatus.CONFIRMED);
+
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        assertThat(raceEntryService.eligibility(second.id(), horse.getId()).reasons())
+                .noneSatisfy(r -> assertThat(r).contains("Gói cơ bản"));
+    }
+
+    @Test
     void registerCreatesWaitingEntryAndNotifiesOwner() {
         RaceEntryResponse e = register();
         assertThat(e.status()).isEqualTo(RaceEntryStatus.WAITING_OWNER);

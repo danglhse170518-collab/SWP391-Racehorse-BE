@@ -65,6 +65,14 @@ public interface RaceEntryRepository extends JpaRepository<RaceEntry, Long> {
                                         @Param("statuses") Collection<RaceEntryStatus> statuses,
                                         @Param("now") LocalDateTime now);
 
+    /** Số lượt đua còn hiệu lực của ngựa có ngày đua trong [from, to), không tính lượt ignoreId. */
+    @Query("""
+            select count(e) from RaceEntry e join e.race r
+            where e.horse.id = :horseId and e.status in :statuses and r.raceDate >= :from and r.raceDate < :to
+              and (:ignoreId is null or e.id <> :ignoreId)""")
+    long countOfHorseBetween(@Param("horseId") Long horseId, @Param("statuses") Collection<RaceEntryStatus> statuses,
+                             @Param("from") LocalDateTime from, @Param("to") LocalDateTime to, @Param("ignoreId") Long ignoreId);
+
     /** Kết quả đã nhập của ngựa, mới nhất trước. */
     @Query("""
             select e from RaceEntry e join fetch e.race r

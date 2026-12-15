@@ -21,6 +21,7 @@ public class PackageSettings {
     static final String ADVANCED_FEE = "fee.package.advanced_monthly_vnd";
     static final String BASIC_SESSIONS = "package.basic.max_sessions_per_week";
     static final String PAYMENT_DUE_DAYS = "package.payment_due_days";
+    static final String BASIC_RACES = "package.basic.max_races_per_month";
 
     private final JdbcTemplate jdbc;
 
@@ -31,6 +32,11 @@ public class PackageSettings {
 
     public int basicMaxSessionsPerWeek() {
         return value(BASIC_SESSIONS, 3);
+    }
+
+    /** Số giải đua tối đa mỗi tháng của ngựa gói cơ bản (gói nâng cao không giới hạn). */
+    public int basicMaxRacesPerMonth() {
+        return Math.max(1, value(BASIC_RACES, 1));
     }
 
     /** Số ngày chủ ngựa có để chọn gói và thanh toán tháng đầu, tính từ ngày ngựa được nhận. */

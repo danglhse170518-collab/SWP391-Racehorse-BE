@@ -47,15 +47,18 @@ class PackageDueTest extends TrainingTestBase {
         assertThat(catalog.packages()).extracting(p -> p.monthlyFee().intValue()).containsExactly(10_000, 15_000);
         assertThat(catalog.packages().get(0).maxSessionsPerWeek()).isEqualTo(3);
         assertThat(catalog.packages().get(1).maxSessionsPerWeek()).isNull();
+        assertThat(catalog.packages()).extracting(p -> p.heavyTraining()).containsExactly(false, true);
+        assertThat(catalog.packages()).extracting(p -> p.maxRacesPerMonth()).containsExactly(1, null);
         assertThat(catalog.paymentDueDays()).isEqualTo(3);
 
         assertThatThrownBy(() -> packages.updateSettings(new UpdatePackageSettingsRequest(15_000, 15_000, 3, 3), auth(manager)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
-        var updated = packages.updateSettings(new UpdatePackageSettingsRequest(12_000, 19_000, 2, 5), auth(manager));
+        var updated = packages.updateSettings(new UpdatePackageSettingsRequest(12_000, 19_000, 2, 5, 2), auth(manager));
+        assertThat(updated.packages().get(0).maxRacesPerMonth()).isEqualTo(2);
         assertThat(updated.packages()).extracting(p -> p.monthlyFee().intValue()).containsExactly(12_000, 19_000);
         assertThat(updated.packages().get(0).maxSessionsPerWeek()).isEqualTo(2);
         assertThat(updated.paymentDueDays()).isEqualTo(5);
-        packages.updateSettings(new UpdatePackageSettingsRequest(10_000, 15_000, 3, 3), auth(manager));
+        packages.updateSettings(new UpdatePackageSettingsRequest(10_000, 15_000, 3, 3, 1), auth(manager));
     }
 
     @Test

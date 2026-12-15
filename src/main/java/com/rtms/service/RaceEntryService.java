@@ -54,6 +54,7 @@ public class RaceEntryService {
     private final AuditLogService auditLogService;
     private final RaceSettings settings;
     private final OverdueInvoiceCheck overdueInvoiceCheck;
+    private final PackageSettings packageSettings;
 
     // ---------- Kiểm tra điều kiện và đăng ký ----------
 
@@ -108,6 +109,18 @@ public class RaceEntryService {
                     : "Tình trạng sức khoẻ là " + horse.getHealthStatus().label() + ", cần Đủ điều kiện.");
         }
         if (horse.isTrainingLocked()) reasons.add("Ngựa đang bị khoá tập.");
+        if (horse.effectivePackage() == ServicePackage.BASIC && race.getRaceDate() != null) {
+            // Gói cơ bản: tối đa N giải trong tháng có ngày đua (gói nâng cao không giới hạn).
+            int max = packageSettings.basicMaxRacesPerMonth();
+            java.time.YearMonth month = java.time.YearMonth.from(race.getRaceDate());
+            long taken = raceEntryRepository.countOfHorseBetween(horse.getId(),
+                    java.util.EnumSet.of(RaceEntryStatus.WAITING_OWNER, RaceEntryStatus.CONFIRMED),
+                    month.atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay(), ignoreEntryId);
+            if (taken >= max) {
+                reasons.add("Gói cơ bản tối đa " + max + " giải mỗi tháng; ngựa đã có " + taken + " giải trong tháng "
+                        + month.getMonthValue() + "/" + month.getYear() + ". Nâng lên gói nâng cao để đăng ký thêm.");
+            }
+        }
         if (race.getMinAge() != null || race.getMaxAge() != null) {
             if (horse.getBirthDate() == null) {
                 reasons.add("Ngựa chưa có ngày sinh để kiểm tra tuổi.");

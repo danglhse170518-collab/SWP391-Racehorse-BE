@@ -41,6 +41,7 @@ public class PackageService {
     private final PackageSettings settings;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
+    private final com.rtms.repository.TrainingSessionRepository sessionRepository;
 
     @Transactional
     public Horse change(Long horseId, ServicePackage target, AuthUser actor) {
@@ -59,17 +60,35 @@ public class PackageService {
         return horse;
     }
 
+    /**
+     * Khi hạ xuống gói cơ bản: các buổi cường độ Nặng đã xếp từ hôm nay không còn hợp lệ. Không tự huỷ;
+     * trả lời cảnh báo để Club Manager hoặc HLV sửa cường độ hay huỷ buổi.
+     */
+    @Transactional(readOnly = true)
+    public java.util.List<String> downgradeWarnings(Horse horse) {
+        if (horse.effectivePackage() != ServicePackage.BASIC) return java.util.List.of();
+        LocalDate today = LocalDate.now();
+        long heavy = sessionRepository.findByPlan_Horse_IdAndStatus(horse.getId(), com.rtms.entity.enums.SessionStatus.PLANNED)
+                .stream().filter(s -> !s.getSessionDate().isBefore(today))
+                .filter(s -> s.getIntensity() == com.rtms.entity.enums.SessionIntensity.HEAVY).count();
+        return heavy == 0 ? java.util.List.of() : java.util.List.of("Ngựa còn " + heavy
+                + " buổi tập cường độ Nặng đã xếp; gói cơ bản chỉ tập Nhẹ hoặc Vừa, cần sửa cường độ hoặc huỷ các buổi này.");
+    }
+
     /** Hai gói với giá hiện tại và quyền lợi; cả hai đều đăng ký đua được, khác nhau ở số buổi tập mỗi tuần. */
     public com.rtms.dto.response.PackageCatalogResponse catalog() {
         int basicSessions = settings.basicMaxSessionsPerWeek();
+        int basicRaces = settings.basicMaxRacesPerMonth();
         java.util.List<String> common = java.util.List.of("Ô chuồng riêng và Groom chăm sóc hằng ngày",
-                "Khẩu phần do HLV đề xuất, bác sĩ duyệt", "Khám định kỳ và xử lý sự cố sức khoẻ", "Đăng ký thi đấu các giải đua");
+                "Khẩu phần do HLV đề xuất, bác sĩ duyệt", "Khám định kỳ và xử lý sự cố sức khoẻ");
         var basic = new com.rtms.dto.response.PackageCatalogResponse.PackageOption(ServicePackage.BASIC.name(),
-                ServicePackage.BASIC.label(), settings.monthlyFee(ServicePackage.BASIC), basicSessions, true,
-                concat(common, "Huấn luyện tối đa " + basicSessions + " buổi mỗi tuần"));
+                ServicePackage.BASIC.label(), settings.monthlyFee(ServicePackage.BASIC), basicSessions, false, true, basicRaces,
+                concat(common, "Huấn luyện tối đa " + basicSessions + " buổi mỗi tuần, cường độ Nhẹ hoặc Vừa",
+                        "Đăng ký tối đa " + basicRaces + " giải đua mỗi tháng"));
         var advanced = new com.rtms.dto.response.PackageCatalogResponse.PackageOption(ServicePackage.ADVANCED.name(),
-                ServicePackage.ADVANCED.label(), settings.monthlyFee(ServicePackage.ADVANCED), null, true,
-                concat(common, "Huấn luyện không giới hạn số buổi theo giáo án của HLV"));
+                ServicePackage.ADVANCED.label(), settings.monthlyFee(ServicePackage.ADVANCED), null, true, true, null,
+                concat(common, "Huấn luyện không giới hạn số buổi theo giáo án của HLV",
+                        "Tập cả cường độ Nặng (tốc độ, chuẩn bị đua)", "Đăng ký giải đua không giới hạn"));
         return new com.rtms.dto.response.PackageCatalogResponse(java.util.List.of(basic, advanced), settings.paymentDueDays());
     }
 
@@ -84,15 +103,19 @@ public class PackageService {
         settings.save(PackageSettings.ADVANCED_FEE, req.advancedMonthlyFee(), "Advanced package monthly fee (VND)");
         settings.save(PackageSettings.BASIC_SESSIONS, req.basicMaxSessionsPerWeek(), "Most training sessions a week for a Basic package horse");
         settings.save(PackageSettings.PAYMENT_DUE_DAYS, req.paymentDueDays(), "Days an owner has to choose a package and pay the first month");
+        if (req.basicMaxRacesPerMonth() != null) {
+            settings.save(PackageSettings.BASIC_RACES, req.basicMaxRacesPerMonth(), "Most races a month for a Basic package horse");
+        }
         auditLogService.log(userRepository.getReferenceById(actor.id()), "PACKAGE_SETTINGS", "system_settings", null,
-                "Cơ bản " + req.basicMonthlyFee() + "đ/tháng, tối đa " + req.basicMaxSessionsPerWeek() + " buổi/tuần; Nâng cao "
+                "Cơ bản " + req.basicMonthlyFee() + "đ/tháng, tối đa " + req.basicMaxSessionsPerWeek() + " buổi/tuần, "
+                        + settings.basicMaxRacesPerMonth() + " giải/tháng; Nâng cao "
                         + req.advancedMonthlyFee() + "đ/tháng; hạn thanh toán " + req.paymentDueDays() + " ngày");
         return catalog();
     }
 
-    private static java.util.List<String> concat(java.util.List<String> common, String extra) {
+    private static java.util.List<String> concat(java.util.List<String> common, String... extra) {
         var all = new java.util.ArrayList<>(common);
-        all.add(extra);
+        all.addAll(java.util.List.of(extra));
         return all;
     }
 

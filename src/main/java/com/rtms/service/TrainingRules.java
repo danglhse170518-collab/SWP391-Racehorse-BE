@@ -78,6 +78,13 @@ final class TrainingRules {
     }
 
     /** Gói cơ bản: tối đa max buổi (chưa huỷ) trong tuần của buổi mới. */
+    /** Gói cơ bản chỉ tập cường độ Nhẹ và Vừa; cường độ Nặng (tốc độ, chuẩn bị đua) thuộc gói nâng cao. */
+    static void checkPackageIntensity(Candidate c) {
+        if (c.intensity() == com.rtms.entity.enums.SessionIntensity.HEAVY) {
+            throw ApiException.badRequest("Gói cơ bản chỉ tập cường độ Nhẹ hoặc Vừa. Nâng lên gói nâng cao để tập cường độ Nặng.");
+        }
+    }
+
     static void checkPackageWeekly(Candidate c, List<TrainingSession> horseSessions, int max) {
         LocalDate start = weekStart(c.date());
         long inWeek = horseSessions.stream()
