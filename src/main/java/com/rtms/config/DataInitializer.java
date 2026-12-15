@@ -72,6 +72,8 @@ public class DataInitializer implements ApplicationRunner {
     private final com.rtms.service.TrainingPlanService trainingPlanService;
     private final com.rtms.service.TrainingSessionService trainingSessionService;
     private final com.rtms.service.CareTaskService careTaskService;
+    private final com.rtms.service.DietPlanService dietPlanService;
+    private final com.rtms.repository.DietPlanRepository dietPlanRepository;
 
     @org.springframework.beans.factory.annotation.Value("${app.seed.demo-horses:true}")
     private boolean demoHorses;
@@ -286,6 +288,9 @@ public class DataInitializer implements ApplicationRunner {
         for (int i = 1; i <= 5; i++) {
             String code = String.format("DEMO-%02d", i);
             optional("demo work " + code, () -> seedDemoHorseWork(code, today, days));
+            // DEMO-05 để khẩu phần ở trạng thái chờ duyệt cho bác sĩ thử duyệt.
+            boolean approve = i != 5;
+            optional("demo diet " + code, () -> seedDemoDiet(code, approve));
         }
         optional("demo care tasks", () -> careTaskService.generateFor(today));
     }
@@ -323,6 +328,44 @@ public class DataInitializer implements ApplicationRunner {
             }
             log.info("Seeded demo training plan for {}", code);
         }
+    }
+
+    /** Khẩu phần 3 bữa do HLV phụ trách đề xuất, bác sĩ phụ trách duyệt áp dụng từ hôm nay. */
+    private void seedDemoDiet(String code, boolean approve) {
+        Horse horse = horseRepository.findAll().stream().filter(h -> code.equals(h.getCode())).findFirst().orElse(null);
+        if (horse == null || horse.getTrainer() == null || horse.getVet() == null) return;
+        if (!dietPlanRepository.findByHorse_IdAndStatusIn(horse.getId(), java.util.EnumSet.allOf(
+                com.rtms.entity.enums.DietPlanStatus.class)).isEmpty()) return;
+        java.util.Map<String, Integer> ids = new java.util.HashMap<>();
+        supplyRepository.findAll().forEach(x -> ids.put(x.getCode(), x.getId()));
+        boolean heavy = horse.effectivePackage() == ServicePackage.ADVANCED;
+        // bữa, mã thức ăn, lượng (kg hoặc gói)
+        Object[][] items = {
+                {com.rtms.entity.enums.Meal.MORNING, "FEED-OAT", heavy ? "2.5" : "2"},
+                {com.rtms.entity.enums.Meal.MORNING, "FEED-HAY", "3"},
+                {com.rtms.entity.enums.Meal.NOON, "FEED-HAY", "3"},
+                {com.rtms.entity.enums.Meal.NOON, "FEED-CARROT", "0.5"},
+                {com.rtms.entity.enums.Meal.EVENING, "FEED-BRAN", heavy ? "2" : "1.5"},
+                {com.rtms.entity.enums.Meal.EVENING, "FEED-HAY", "4"},
+                {com.rtms.entity.enums.Meal.EVENING, "FEED-ELEC", "1"},
+        };
+        List<com.rtms.dto.request.DietItemRequest> list = new java.util.ArrayList<>();
+        for (Object[] it : items) {
+            Integer id = ids.get((String) it[1]);
+            if (id == null) return; // chưa có vật tư mẫu
+            list.add(new com.rtms.dto.request.DietItemRequest((com.rtms.entity.enums.Meal) it[0], id,
+                    new BigDecimal((String) it[2])));
+        }
+        var trainer = new com.rtms.config.security.AuthUser(horse.getTrainer().getId(), horse.getTrainer().getEmail(),
+                RoleCode.HEAD_TRAINER, java.util.Set.of(), false, null, null);
+        var plan = dietPlanService.propose(new com.rtms.dto.request.SaveDietPlanRequest(horse.getId(), list), trainer);
+        if (approve) {
+            var vet = new com.rtms.config.security.AuthUser(horse.getVet().getId(), horse.getVet().getEmail(),
+                    RoleCode.VETERINARIAN, java.util.Set.of(), false, null, null);
+            dietPlanService.approve(plan.id(), new com.rtms.dto.request.ApproveDietPlanRequest(LocalDate.now(),
+                    "Khẩu phần mẫu"), vet);
+        }
+        log.info("Seeded demo diet plan for {} ({})", code, approve ? "active" : "waiting for vet");
     }
 
     /** Giáo án mẫu tối thiểu nếu database chưa có (V3 không seed bảng này). */

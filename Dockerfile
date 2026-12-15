@@ -13,4 +13,4 @@ WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 # Render truyền cổng qua biến PORT; application.yml đọc ${PORT:8080}.
 EXPOSE 8080
-ENTRYPOINT ["java", "-Duser.timezone=Asia/Ho_Chi_Minh", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Duser.timezone=Asia/Ho_Chi_Minh", "-XX:MaxRAMPercentage=55", "-XX:MaxMetaspaceSize=160m", "-XX:ReservedCodeCacheSize=48m", "-XX:+UseSerialGC", "-Xss512k", "-XX:TieredStopAtLevel=1", "-jar", "app.jar"]

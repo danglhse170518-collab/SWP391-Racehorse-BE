@@ -26,6 +26,7 @@ class DemoSeedTest {
     @Autowired TrainingPlanRepository plans;
     @Autowired TrainingSessionRepository sessions;
     @Autowired CareTaskRepository careTasks;
+    @Autowired com.rtms.repository.DietPlanRepository diets;
 
     @Test
     void demoOwnerHasAdmittedHorsesAndSuppliesAreStockedInTheRightPlaces() {
@@ -50,6 +51,14 @@ class DemoSeedTest {
         var demoSessions = sessions.findAll().stream()
                 .filter(x -> x.getPlan().getHorse().getCode().startsWith("DEMO-")).toList();
         assertThat(demoSessions).hasSize(15).allSatisfy(x -> assertThat(x.getGroom()).isNotNull());
+        var demoDiets = diets.findAll().stream().filter(d -> d.getHorse().getCode().startsWith("DEMO-")).toList();
+        assertThat(demoDiets).hasSize(5);
+        assertThat(demoDiets).extracting(d -> d.getStatus()).containsOnly(
+                com.rtms.entity.enums.DietPlanStatus.ACTIVE, com.rtms.entity.enums.DietPlanStatus.PROPOSED);
+        assertThat(demoDiets).filteredOn(d -> d.getStatus() == com.rtms.entity.enums.DietPlanStatus.ACTIVE).hasSize(4);
+        assertThat(careTasks.findByTaskDate(java.time.LocalDate.now()))
+                .filteredOn(t -> t.getHorse().getCode().startsWith("DEMO-")
+                        && t.getTaskType() == com.rtms.entity.enums.CareTaskType.FEEDING).hasSize(12);
         assertThat(careTasks.findByTaskDate(java.time.LocalDate.now()))
                 .filteredOn(t -> t.getHorse().getCode().startsWith("DEMO-"))
                 .extracting(t -> t.getGroom().getEmail()).contains("groom@rtms.local", "groom2@rtms.local");
