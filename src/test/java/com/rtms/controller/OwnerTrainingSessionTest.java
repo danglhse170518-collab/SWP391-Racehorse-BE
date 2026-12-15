@@ -242,4 +242,37 @@ class OwnerTrainingSessionTest extends TrainingControllerTestBase {
         assertThat(titlesOf(vet)).anyMatch(t -> t.startsWith("Cần nhập chỉ số sinh tồn"));
         assertThat(reviewCount(vet)).isEqualTo(1);
     }
+
+    // ---- flow2-backend-fixes 5.1: chủ ngựa chỉ xem kết quả của ngựa mình (F2-10) ---------------------------
+
+    @Test
+    void anotherOwnerGets403OnDirectSessionIdEvenWhenEvaluated() throws Exception {
+        User other = user("owner2@flow2.test", RoleCode.HORSE_OWNER);
+        TrainingSession s = done(today, LocalTime.of(8, 0), SessionIntensity.HEAVY);
+        mvc.perform(get("/api/training-sessions/" + s.getId()).with(as(other))).andExpect(status().isForbidden());
+        evaluate(s);
+        mvc.perform(get("/api/training-sessions/" + s.getId()).with(as(other))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/training-sessions/" + s.getId()).with(as(owner))).andExpect(status().isOk());
+    }
+
+    @Test
+    void anotherOwnerGets403OnTheHorseListOfSomeoneElse() throws Exception {
+        User other = user("owner2@flow2.test", RoleCode.HORSE_OWNER);
+        mvc.perform(get("/api/owner/horses/" + horse.getId() + "/training-sessions").with(as(other))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void doneButNotEvaluatedSessionLeaksNothingInTheOwnerListEither() throws Exception {
+        TrainingSession s = done(today, LocalTime.of(8, 0), SessionIntensity.HEAVY);
+        s.setRating(5);
+        s.setTrainerComment("bí mật");
+        sessions.save(s);
+        vitals(s, 160, "38.0", "41.0", null);
+        mvc.perform(get("/api/owner/horses/" + horse.getId() + "/training-sessions").with(as(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].rating").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.items[0].trainerComment").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.items[0].videoUrls").isEmpty())
+                .andExpect(jsonPath("$.items[0].heartRateBpm").value(org.hamcrest.Matchers.nullValue()));
+    }
 }
