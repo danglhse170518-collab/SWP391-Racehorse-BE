@@ -9,3 +9,8 @@ cloudinary:
   cloud-name: your-cloud-name
   api-key: "your-api-key"
   api-secret: your-api-secret
+
+# PayOS (my.payos.vn > Kênh thanh toán). Trên Render đặt PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY.
+PAYOS_CLIENT_ID: your-client-id
+PAYOS_API_KEY: your-api-key
+PAYOS_CHECKSUM_KEY: your-checksum-key

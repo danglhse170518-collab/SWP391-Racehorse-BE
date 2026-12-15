@@ -44,7 +44,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register",
                                 "/api/auth/verify-email", "/api/auth/resend-code",
                                 "/api/auth/forgot-password", "/api/auth/verify-reset-code",
-                                "/api/auth/reset-password").permitAll()
+                                "/api/auth/reset-password", "/api/package-payments/payos/webhook").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/horse-workflow.html", "/veterinary-care.js").permitAll()
                         .requestMatchers("/error").permitAll()

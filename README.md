@@ -220,6 +220,20 @@ theo dõi chi phí nội bộ (`CostCategory.billedUnderPackage()`). Giá và s�
 - Phí gói mỗi tháng tính theo số ngày ngựa ở trung tâm (từ ngày nhập chuồng tới ngày rời): job 05:45 ngày 1,
   hoặc `POST /api/package-fees/charge?month=2026-11`; chạy lại không ghi trùng. Ngựa nhận trước khi có gói = Nâng cao.
 
+## Thanh toán phí gói qua PayOS
+
+| Ai | Method | Path | Việc |
+|---|---|---|---|
+| Chủ ngựa | GET | `/api/package-payments/my` | Các khoản phí gói tháng của tôi: số tiền, đã trả chưa, mã QR đang chờ |
+| Chủ ngựa | POST | `/api/package-payments/fees/{costEntryId}` | Tạo mã QR PayOS (hạn 30 phút; còn hạn thì trả lại mã cũ). Trả về `checkoutUrl`, `qrCode` |
+| Chủ ngựa, Quản lý | POST | `/api/package-payments/{orderCode}/sync` | Hỏi lại PayOS trạng thái lệnh (khi webhook chưa tới) |
+| Quản lý | GET | `/api/package-payments?month=2026-11` | Phí gói của tháng và ai đã trả |
+| PayOS | POST | `/api/package-payments/payos/webhook` | PayOS báo đã nhận tiền; kiểm tra chữ ký bằng checksum key |
+
+Phí gói được ghi lúc 05:45 ngày 1 cho tháng trước. Trả xong thì báo (và email) chủ ngựa, báo Club Manager.
+Biến môi trường: `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` (lấy ở my.payos.vn), `FRONTEND_URL` cho trang quay về.
+Trong my.payos.vn, đặt Webhook URL là `https://<backend>/api/package-payments/payos/webhook`.
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,
