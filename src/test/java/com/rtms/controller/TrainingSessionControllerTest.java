@@ -106,7 +106,10 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
         for (int i = 0; i < 2; i++) {
             Horse h = horse("HF21" + i, "Ngựa " + i, 5, HealthStatus.ELIGIBLE);
             TrainingPlan p = plan(h, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(30));
-            mvc.perform(withBody(post("/api/training-plans/{id}/sessions", p.getId()).with(as(trainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
+            // Mỗi ngựa một Groom khác nhau (hoặc chưa giao) vì một Groom không được giao hai buổi trùng ca.
+            Map<String, Object> body = sessionBody(THURSDAY, 1600, "LIGHT");
+            body.remove("groomId");
+            mvc.perform(withBody(post("/api/training-plans/{id}/sessions", p.getId()).with(as(trainer)), body))
                     .andExpect(status().isCreated());
         }
         createSession(THURSDAY, "LIGHT");
@@ -114,6 +117,15 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
         TrainingPlan p4 = plan(fourth, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(30));
         mvc.perform(withBody(post("/api/training-plans/{id}/sessions", p4.getId()).with(as(trainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SHIFT_FULL"));
+    }
+
+    @Test
+    void busyGroomGives409WithGroomAlreadyBookedCode() throws Exception {
+        createSession(THURSDAY, "LIGHT");
+        Horse other = horse("HF2095", "Bão Cát", 5, HealthStatus.ELIGIBLE);
+        TrainingPlan otherPlan = plan(other, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(30));
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", otherPlan.getId()).with(as(trainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("GROOM_ALREADY_BOOKED"));
     }
 
     @Test

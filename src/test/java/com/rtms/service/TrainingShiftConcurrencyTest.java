@@ -185,4 +185,40 @@ class TrainingShiftConcurrencyTest {
         // Mỗi bên hoặc dời được hoặc bị SHIFT_HELD; điều bắt buộc là cả hai kết thúc (không deadlock, không lỗi hạ tầng).
         assertThat(results).allSatisfy(r -> assertThat(r instanceof TrainingSessionResponse || "SHIFT_HELD".equals(code(r))).isTrue());
     }
+
+    private static SaveTrainingSessionRequest reqWithGroom(LocalDate date, ShiftType shift, User groom) {
+        return new SaveTrainingSessionRequest(date, shift, 1200, null, Surface.TURF, SessionIntensity.LIGHT, groom.getId());
+    }
+
+    @Test
+    void sameGroomForTwoHorsesInTheSameShiftOnlyOneSucceeds() throws Exception {
+        User groom = tx.execute(s -> user("cc-g1@flow2.test", RoleCode.GROOM));
+        Long plan1 = horseWithPlan("CCG1", trainerA);
+        Long plan2 = horseWithPlan("CCG2", trainerA);
+        var results = race(List.of(
+                () -> sessionService.create(plan1, reqWithGroom(DAY, ShiftType.MORNING, groom), auth(trainerA)),
+                () -> sessionService.create(plan2, reqWithGroom(DAY, ShiftType.MORNING, groom), auth(trainerA))));
+
+        assertThat(results.stream().filter(r -> r instanceof TrainingSessionResponse)).hasSize(1);
+        assertThat(results.stream().map(TrainingShiftConcurrencyTest::code).filter(Objects::nonNull)).containsExactly("GROOM_ALREADY_BOOKED");
+        assertThat(sessions.findOccupying(DAY, TrainingShiftService.OCCUPYING)).hasSize(1);
+    }
+
+    @Test
+    void assigningTheSameGroomToTwoSessionsInTheSameShiftOnlyOneSucceeds() throws Exception {
+        User g1 = tx.execute(s -> user("cc-g2@flow2.test", RoleCode.GROOM));
+        User g2 = tx.execute(s -> user("cc-g3@flow2.test", RoleCode.GROOM));
+        User target = tx.execute(s -> user("cc-g4@flow2.test", RoleCode.GROOM));
+        Long plan1 = horseWithPlan("CCG3", trainerA);
+        Long plan2 = horseWithPlan("CCG4", trainerA);
+        Long s1 = sessionService.create(plan1, reqWithGroom(DAY, ShiftType.AFTERNOON, g1), auth(trainerA)).id();
+        Long s2 = sessionService.create(plan2, reqWithGroom(DAY, ShiftType.AFTERNOON, g2), auth(trainerA)).id();
+
+        var results = race(List.of(
+                () -> sessionService.assignGroom(s1, target.getId(), auth(trainerA)),
+                () -> sessionService.assignGroom(s2, target.getId(), auth(trainerA))));
+
+        assertThat(results.stream().filter(r -> r instanceof TrainingSessionResponse)).hasSize(1);
+        assertThat(results.stream().map(TrainingShiftConcurrencyTest::code).filter(Objects::nonNull)).containsExactly("GROOM_ALREADY_BOOKED");
+    }
 }

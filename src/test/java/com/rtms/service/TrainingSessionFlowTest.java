@@ -494,4 +494,155 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         assertThat(add(monday.plusDays(2), 1000, SessionIntensity.MEDIUM).status()).isEqualTo(SessionStatus.PLANNED);
     }
 
+
+    // ---- flow2-backend-fixes: huỷ và hoàn thành theo sức khoẻ ngựa (F2-02) ---------------------------------
+
+    private TrainingSession running(SessionIntensity intensity) {
+        TrainingSession s = session(plan, today, LocalTime.of(8, 0), 1200, intensity, SessionStatus.IN_PROGRESS);
+        s.setShift(ShiftType.MORNING);
+        s.setGroom(groom);
+        return sessions.save(s);
+    }
+
+    private void health(HealthStatus status) {
+        horse.setHealthStatus(status);
+        horses.save(horse);
+    }
+
+    @Test
+    void heavyInProgressSessionCanBeCanceledWhenTheHorseBecomesMonitoring() {
+        TrainingSession s = running(SessionIntensity.HEAVY);
+        health(HealthStatus.MONITORING);
+        TrainingSessionResponse r = sessionService.cancel(s.getId(), "Ngựa cần theo dõi", auth(trainer));
+        assertThat(r.status()).isEqualTo(SessionStatus.CANCELED);
+        assertThat(r.cancelReason()).isEqualTo("Ngựa cần theo dõi");
+    }
+
+    @Test
+    void mediumInProgressSessionCanBeCanceledWhenTheHorseBecomesMonitoring() {
+        TrainingSession s = running(SessionIntensity.MEDIUM);
+        health(HealthStatus.MONITORING);
+        assertThat(sessionService.cancel(s.getId(), "Theo dõi", auth(trainer)).status()).isEqualTo(SessionStatus.CANCELED);
+    }
+
+    @Test
+    void demandingPlannedSessionOfTodayCanBeCanceledWhenTheHorseIsMonitoring() {
+        TrainingSession s = todays(groom, SessionIntensity.MEDIUM);
+        health(HealthStatus.MONITORING);
+        assertThat(sessionService.cancel(s.getId(), "Theo dõi", auth(trainer)).status()).isEqualTo(SessionStatus.CANCELED);
+    }
+
+    @Test
+    void lightPlannedSessionOfTodayIsNotAnExceptionForMonitoring() {
+        TrainingSession s = todays(groom, SessionIntensity.LIGHT);
+        health(HealthStatus.MONITORING);
+        assertThatThrownBy(() -> sessionService.cancel(s.getId(), "Theo dõi", auth(trainer))).satisfies(e -> {
+            assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(((com.rtms.exception.ApiException) e).getCode()).isEqualTo("TRAINING_DAY_LOCKED");
+        });
+        assertThat(sessions.findById(s.getId()).orElseThrow().getStatus()).isEqualTo(SessionStatus.PLANNED);
+    }
+
+    @Test
+    void anotherTrainerCannotCancelBecauseOfMonitoring() {
+        TrainingSession s = running(SessionIntensity.HEAVY);
+        health(HealthStatus.MONITORING);
+        assertRejected(() -> sessionService.cancel(s.getId(), "Theo dõi", auth(otherTrainer)), HttpStatus.FORBIDDEN, "phụ trách");
+        assertThat(sessions.findById(s.getId()).orElseThrow().getStatus()).isEqualTo(SessionStatus.IN_PROGRESS);
+    }
+
+    @Test
+    void injuredOrQuarantinedHorseBlocksCompleteForEveryIntensity() {
+        for (HealthStatus unfit : List.of(HealthStatus.INJURED, HealthStatus.QUARANTINE)) {
+            for (SessionIntensity intensity : SessionIntensity.values()) {
+                TrainingSession s = running(intensity);
+                health(unfit);
+                assertRejected(() -> sessionService.complete(s.getId(), auth(trainer)), HttpStatus.CONFLICT, "");
+                assertRejected(() -> sessionService.complete(s.getId(), auth(groom)), HttpStatus.CONFLICT, "");
+                assertThat(sessions.findById(s.getId()).orElseThrow().getStatus()).isEqualTo(SessionStatus.IN_PROGRESS);
+                // Vẫn thoát được bằng cách huỷ.
+                assertThat(sessionService.cancel(s.getId(), "Sức khoẻ", auth(trainer)).status()).isEqualTo(SessionStatus.CANCELED);
+            }
+        }
+    }
+
+    @Test
+    void lockedHorseStillCompletesALightSessionButNotMediumOrHeavy() {
+        horse.setTrainingLocked(true);
+        horses.save(horse);
+        TrainingSession light = running(SessionIntensity.LIGHT);
+        assertThat(sessionService.complete(light.getId(), auth(groom)).status()).isEqualTo(SessionStatus.DONE);
+
+        for (SessionIntensity intensity : List.of(SessionIntensity.MEDIUM, SessionIntensity.HEAVY)) {
+            TrainingSession s = running(intensity);
+            assertRejected(() -> sessionService.complete(s.getId(), auth(trainer)), HttpStatus.CONFLICT, "");
+            assertThat(sessions.findById(s.getId()).orElseThrow().getStatus()).isEqualTo(SessionStatus.IN_PROGRESS);
+        }
+    }
+
+    @Test
+    void monitoringHorseDoesNotBlockCompletingAMediumSession() {
+        TrainingSession s = running(SessionIntensity.MEDIUM);
+        health(HealthStatus.MONITORING);
+        TrainingSessionResponse r = sessionService.complete(s.getId(), auth(trainer));
+        assertThat(r.status()).isEqualTo(SessionStatus.DONE);
+        assertThat(r.completedAt()).isNotNull();
+    }
+
+    // ---- flow2-backend-fixes: hồi quy khoá tập (F2-03) -----------------------------------------------------
+
+    @Test
+    void lockedHorseSchedulesStartsAndCompletesLightSessionsButNotDemandingOnes() {
+        TrainingSession lightToday = todays(groom, SessionIntensity.LIGHT);
+        horse.setTrainingLocked(true);
+        horses.save(horse);
+
+        assertThat(add(monday, 1000, SessionIntensity.LIGHT).status()).isEqualTo(SessionStatus.PLANNED);
+        assertRejected(() -> add(monday.plusDays(1), 1000, SessionIntensity.MEDIUM), HttpStatus.BAD_REQUEST, "khoá");
+        assertRejected(() -> add(monday.plusDays(1), 1000, SessionIntensity.HEAVY), HttpStatus.BAD_REQUEST, "khoá");
+
+        assertThat(sessionService.start(lightToday.getId(), auth(groom)).status()).isEqualTo(SessionStatus.IN_PROGRESS);
+        assertThat(sessionService.complete(lightToday.getId(), auth(groom)).status()).isEqualTo(SessionStatus.DONE);
+
+        TrainingSession heavyToday = session(plan, today, LocalTime.of(13, 0), 1200, SessionIntensity.HEAVY, SessionStatus.PLANNED);
+        assertThatThrownBy(() -> sessionService.start(heavyToday.getId(), auth(trainer)))
+                .satisfies(e -> assertThat(statusOf(e)).isIn(HttpStatus.CONFLICT, HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void injuredOrQuarantinedHorseCannotBeScheduledOrStartedAtAnyIntensity() {
+        for (HealthStatus unfit : List.of(HealthStatus.INJURED, HealthStatus.QUARANTINE)) {
+            health(HealthStatus.ELIGIBLE);
+            TrainingSession today1 = todays(groom, SessionIntensity.LIGHT);
+            health(unfit);
+            assertRejected(() -> add(monday, 1000, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "");
+            assertThatThrownBy(() -> sessionService.start(today1.getId(), auth(trainer)))
+                    .satisfies(e -> assertThat(statusOf(e)).isIn(HttpStatus.CONFLICT, HttpStatus.BAD_REQUEST));
+            assertThat(sessions.findById(today1.getId()).orElseThrow().getStatus()).isEqualTo(SessionStatus.PLANNED);
+            sessionService.cancel(today1.getId(), "Sức khoẻ", auth(trainer));
+        }
+    }
+
+    // ---- flow2-backend-fixes: đổi Groom theo ngày (F2-05) ---------------------------------------------------
+
+    @Test
+    void groomOfAPastPlannedSessionCannotBeChanged() {
+        TrainingSession past = session(plan, today.minusDays(1), LocalTime.of(8, 0), 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        past.setShift(ShiftType.MORNING);
+        past.setGroom(groom);
+        sessions.save(past);
+        assertRejected(() -> sessionService.assignGroom(past.getId(), otherGroom.getId(), auth(trainer)), HttpStatus.BAD_REQUEST, "");
+        assertThat(sessions.findById(past.getId()).orElseThrow().getGroom().getId()).isEqualTo(groom.getId());
+    }
+
+    @Test
+    void sameDayGroomChangeMovesTheRightsToTheNewGroom() {
+        TrainingSession s = todays(groom, SessionIntensity.LIGHT);
+        assertThat(sessionService.assignGroom(s.getId(), otherGroom.getId(), auth(trainer)).groomId()).isEqualTo(otherGroom.getId());
+
+        assertRejected(() -> sessionService.start(s.getId(), auth(groom)), HttpStatus.FORBIDDEN, "");
+        assertRejected(() -> sessionService.complete(s.getId(), auth(groom)), HttpStatus.FORBIDDEN, "");
+        assertThat(sessionService.start(s.getId(), auth(otherGroom)).status()).isEqualTo(SessionStatus.IN_PROGRESS);
+        assertThat(sessionService.complete(s.getId(), auth(otherGroom)).status()).isEqualTo(SessionStatus.DONE);
+    }
 }

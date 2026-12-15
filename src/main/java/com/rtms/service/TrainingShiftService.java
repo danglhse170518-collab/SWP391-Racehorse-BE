@@ -114,6 +114,19 @@ public class TrainingShiftService {
                 .toList();
     }
 
+    /**
+     * Groom đã có buổi còn hiệu lực (kể cả Tạm chặn) trong ca của ngày đó chưa. Đọc có khoá để thấy buổi giao dịch khác vừa
+     * ghi xong (REPEATABLE READ); người gọi đã giữ khoá ca nên hai yêu cầu cùng giao một Groom xếp hàng.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    boolean groomHasSession(Long groomId, LocalDate date, ShiftType shift, Long excludeSessionId) {
+        entityManager.flush();
+        return sessions.findOccupyingForUpdate(date, OCCUPYING).stream()
+                .filter(s -> shift == shiftOf(s))
+                .filter(s -> excludeSessionId == null || !excludeSessionId.equals(s.getId()))
+                .anyMatch(s -> s.getGroom() != null && groomId.equals(s.getGroom().getId()));
+    }
+
     /** Buổi còn hiệu lực của một ngựa trong một ca của một ngày. */
     boolean horseHasSession(Horse horse, LocalDate date, ShiftType shift, Long excludeSessionId) {
         return activeIn(date, shift, excludeSessionId).stream()
