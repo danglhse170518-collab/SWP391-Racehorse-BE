@@ -35,7 +35,6 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -67,6 +66,7 @@ public class DataInitializer implements ApplicationRunner {
 
     private final SupplyRepository supplyRepository;
     private final SupplyService supplyService;
+    private final org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @org.springframework.beans.factory.annotation.Value("${app.seed.demo-horses:true}")
     private boolean demoHorses;
@@ -77,8 +77,21 @@ public class DataInitializer implements ApplicationRunner {
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Override
-    @Transactional
     public void run(ApplicationArguments args) {
+        // Phần chính commit trước; ngựa và vật tư demo chạy sau trong transaction riêng để thấy dữ liệu đã lưu.
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> seedCore());
+        if (props.seed().demoData()) {
+            User manager = userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null);
+            optional("demo horses", () -> seedDemoHorses(
+                    userRepository.findByEmailIgnoreCase("owner.demo@rtms.local").orElse(null),
+                    userRepository.findByEmailIgnoreCase("trainer@rtms.local").orElse(null),
+                    userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null), manager));
+            optional("demo supplies", () -> seedDemoSupplies(manager));
+        }
+    }
+
+    private void seedCore() {
         for (RoleCode code : RoleCode.values()) {
             roleRepository.findByCode(code).orElseGet(() -> roleRepository.save(
                     Role.builder().code(code).name(code.getDisplayName()).build()));
@@ -139,10 +152,17 @@ public class DataInitializer implements ApplicationRunner {
                 }
             }
         }
-        seedDemoHorses(owner, userRepository.findByEmailIgnoreCase("trainer@rtms.local").orElse(null),
-                userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null),
-                userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null));
-        seedDemoSupplies(userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null));
+    }
+
+    /** Dữ liệu demo chạy trong transaction riêng; lỗi chỉ ghi cảnh báo, không làm ứng dụng dừng khởi động. */
+    private void optional(String what, Runnable work) {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        try {
+            tx.executeWithoutResult(status -> work.run());
+        } catch (RuntimeException e) {
+            log.warn("Skipped {}: {}", what, e.getMessage());
+        }
     }
 
     /**
@@ -196,8 +216,10 @@ public class DataInitializer implements ApplicationRunner {
     private void seedDemoHorses(User owner, User trainer, User vet, User manager) {
         if (owner == null || !demoHorses) return;
         Object[][] demo = {
-                {"DEMO-01", "Gió Bấc", HorseSex.MALE, "Nâu hạt dẻ", ServicePackage.ADVANCED},
-                {"DEMO-02", "Mây Trắng", HorseSex.FEMALE, "Xám", ServicePackage.BASIC},
+                {"DEMO-01", "Gió Bấc", HorseSex.MALE, "Nâu hạt dẻ", ServicePackage.ADVANCED,
+                        "https://upload.wikimedia.org/wikipedia/commons/d/de/Nokota_Horses_cropped.jpg"},
+                {"DEMO-02", "Mây Trắng", HorseSex.FEMALE, "Xám", ServicePackage.BASIC,
+                        "https://images.pexels.com/photos/52500/horse-herd-fog-nature-52500.jpeg?auto=compress&w=800"},
         };
         for (Object[] d : demo) {
             String code = (String) d[0];
@@ -208,7 +230,7 @@ public class DataInitializer implements ApplicationRunner {
                 return;
             }
             Stall stall = free.get(0);
-            Horse horse = horseRepository.save(Horse.builder().code(code).name((String) d[1])
+            Horse horse = horseRepository.save(Horse.builder().code(code).name((String) d[1]).photoUrl((String) d[5])
                     .breed(HorseBreed.THOROUGHBRED).birthDate(LocalDate.now().minusYears(4).withDayOfYear(1))
                     .sex((HorseSex) d[2]).color((String) d[3]).weightKg(new BigDecimal("480"))
                     .owner(owner).trainer(trainer).vet(vet).stall(stall)

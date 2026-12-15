@@ -30,6 +30,7 @@ class DemoSeedTest {
             assertThat(h.getStall().getStatus()).isEqualTo(StallStatus.OCCUPIED);
             assertThat(h.getTrainer()).isNotNull();
             assertThat(h.getVet()).isNotNull();
+            assertThat(h.getPhotoUrl()).startsWith("https://");
         });
         assertThat(demo).extracting(h -> h.getServicePackage())
                 .containsExactlyInAnyOrder(ServicePackage.ADVANCED, ServicePackage.BASIC);
