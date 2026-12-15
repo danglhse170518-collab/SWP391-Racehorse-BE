@@ -12,6 +12,11 @@ import java.util.List;
 
 public interface TrainingSessionRepository extends JpaRepository<TrainingSession, Long> {
 
+    /** Nạp buổi có khoá ghi (FOR UPDATE): các yêu cầu cùng buổi xếp hàng, ví dụ nhập sinh hiệu. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from TrainingSession s where s.id = :id")
+    java.util.Optional<TrainingSession> findByIdForUpdate(@Param("id") Long id);
+
     List<TrainingSession> findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(Long planId);
 
     /** Buổi tập của một ngựa trong khoảng ngày, theo trạng thái (dùng cho giới hạn ngày, nghỉ 48h, tải tuần). */

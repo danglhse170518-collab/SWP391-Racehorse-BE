@@ -28,6 +28,7 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
     @Autowired ThresholdAlertService alertService;
     @Autowired NotificationService notificationService;
     @Autowired LoadAdjustmentService loadAdjustment;
+    @Autowired TrainingSessionService sessionService;
 
     private final LocalDate today = LocalDate.now();
     private TrainingPlan plan;
@@ -87,7 +88,9 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         assertRejected(() -> vitalService.record(s.getId(), vitals(251, "38.0"), auth(vet)), HttpStatus.BAD_REQUEST, "Nhịp tim");
         assertRejected(() -> vitalService.record(s.getId(), vitals(260, "38.0"), auth(vet)), HttpStatus.BAD_REQUEST, "Nhịp tim");
         assertThat(vitalService.record(s.getId(), vitals(20, "38.0"), auth(vet)).heartRateBpm()).isEqualTo(20);
-        assertThat(vitalService.record(s.getId(), vitals(250, "38.0"), auth(vet)).heartRateBpm()).isEqualTo(250);
+        // Mỗi buổi chỉ nhập sinh hiệu một lần nên giá trị biên còn lại nhập trên buổi khác.
+        TrainingSession other = done(SessionIntensity.HEAVY, 2);
+        assertThat(vitalService.record(other.getId(), vitals(250, "38.0"), auth(vet)).heartRateBpm()).isEqualTo(250);
     }
 
     @Test
@@ -98,7 +101,8 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         assertRejected(() -> vitalService.record(s.getId(), vitals(160, "42.1"), auth(vet)), HttpStatus.BAD_REQUEST, "Thân nhiệt");
         assertRejected(() -> vitalService.record(s.getId(), vitals(160, "43.0"), auth(vet)), HttpStatus.BAD_REQUEST, "Thân nhiệt");
         assertThat(vitalService.record(s.getId(), vitals(160, "35.0"), auth(vet)).temperatureC()).isEqualByComparingTo("35.0");
-        assertThat(vitalService.record(s.getId(), vitals(160, "42.0"), auth(vet)).temperatureC()).isEqualByComparingTo("42.0");
+        TrainingSession other = done(SessionIntensity.HEAVY, 2);
+        assertThat(vitalService.record(other.getId(), vitals(160, "42.0"), auth(vet)).temperatureC()).isEqualByComparingTo("42.0");
     }
 
     @Test
@@ -188,7 +192,8 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
     void temperatureIsJudgedAfterRoundingToOneDecimal() {
         TrainingSession s = done(SessionIntensity.HEAVY, 2);
         assertThat(vitalService.record(s.getId(), vitals(160, "38.54"), auth(vet)).alerts()).isEmpty();
-        assertThat(vitalService.record(s.getId(), vitals(160, "38.6"), auth(vet)).alerts()).hasSize(1);
+        TrainingSession other = done(SessionIntensity.HEAVY, 2);
+        assertThat(vitalService.record(other.getId(), vitals(160, "38.6"), auth(vet)).alerts()).hasSize(1);
     }
 
     @Test
@@ -280,5 +285,90 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         assertRejected(() -> alertService.handle(a.id(), auth(manager)), HttpStatus.FORBIDDEN, "bác sĩ thú y");
         assertRejected(() -> alertService.handle(a.id(), auth(groom)), HttpStatus.FORBIDDEN, "bác sĩ thú y");
         assertRejected(() -> alertService.handle(99999L, auth(trainer)), HttpStatus.NOT_FOUND, "cảnh báo");
+    }
+
+    // ---- flow2-backend-fixes: nhập một lần và cận trên (F2-06, F2-07) -----------------------------------------
+
+    private static com.rtms.exception.ApiException api(Throwable e) {
+        return (com.rtms.exception.ApiException) e;
+    }
+
+    @Test
+    void secondSubmissionIs409AndKeepsTheStoredValuesAndAlerts() {
+        TrainingSession s = done(SessionIntensity.HEAVY, 2);
+        VitalSignResponse first = vitalService.record(s.getId(), vitals(230, "38.0"), auth(vet));
+        assertThat(first.alerts()).hasSize(1);
+        long alertsBefore = alerts.count();
+
+        assertThatThrownBy(() -> vitalService.record(s.getId(), vitals(240, "39.5"), auth(vet))).satisfies(e -> {
+            assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(api(e).getCode()).isEqualTo("VITALS_ALREADY_RECORDED");
+        });
+        var stored = vitalSigns.findBySession_IdOrderByRecordedAtDescIdDesc(s.getId());
+        assertThat(stored).hasSize(1);
+        assertThat(stored.get(0).getHeartRateBpm()).isEqualTo(230);
+        assertThat(alerts.count()).isEqualTo(alertsBefore);
+        assertThat(titlesOf(trainer).stream().filter("Cảnh báo chỉ số vượt ngưỡng"::equals)).hasSize(1);
+    }
+
+    @Test
+    void secondSubmissionIsRefusedEvenWhenTheFirstOneIsOlderThanTheWindow() {
+        // Thứ tự kiểm tra: vai trò, DONE, đã có sinh hiệu, rồi mới tới hạn 24 giờ.
+        TrainingSession s = done(SessionIntensity.HEAVY, 30);
+        vitalSigns.save(com.rtms.entity.VitalSign.builder().session(s).recordedBy(vet).heartRateBpm(150)
+                .temperatureC(new BigDecimal("38.0")).recordedAt(hoursAgo(29)).build());
+        assertThatThrownBy(() -> vitalService.record(s.getId(), vitals(150, "38.0"), auth(vet)))
+                .satisfies(e -> assertThat(api(e).getCode()).isEqualTo("VITALS_ALREADY_RECORDED"));
+    }
+
+    @Test
+    void roleAndDoneChecksComeBeforeTheAlreadyRecordedCheck() {
+        TrainingSession s = done(SessionIntensity.HEAVY, 2);
+        vitalService.record(s.getId(), vitals(150, "38.0"), auth(vet));
+        assertRejected(() -> vitalService.record(s.getId(), vitals(150, "38.0"), auth(trainer)), HttpStatus.FORBIDDEN, "bác sĩ thú y");
+        TrainingSession planned = session(plan, today.plusDays(1), null, 1400, SessionIntensity.HEAVY, SessionStatus.PLANNED);
+        assertRejected(() -> vitalService.record(planned.getId(), vitals(150, "38.0"), auth(vet)), HttpStatus.BAD_REQUEST, "tập xong");
+    }
+
+    @Test
+    void vitalsRecordedAtIsSetAfterTheFirstSubmission() {
+        TrainingSession s = done(SessionIntensity.MEDIUM, 2);
+        assertThat(sessionService.get(s.getId(), auth(trainer)).vitalsRecordedAt()).isNull();
+        vitalService.record(s.getId(), vitals(150, "38.0"), auth(vet));
+        assertThat(sessionService.get(s.getId(), auth(trainer)).vitalsRecordedAt()).isNotNull();
+    }
+
+    @Test
+    void speedRangeIsZeroExclusiveToNinety() {
+        TrainingSession s = done(SessionIntensity.HEAVY, 2);
+        for (String bad : new String[]{"95", "90.1", "-5", "0"}) {
+            assertRejected(() -> vitalService.record(s.getId(), new RecordVitalSignsRequest(160, null, new BigDecimal("38"),
+                    new BigDecimal(bad), null), auth(vet)), HttpStatus.BAD_REQUEST, "Tốc độ");
+        }
+        assertThat(vitalSigns.findBySession_IdOrderByRecordedAtDescIdDesc(s.getId())).isEmpty();
+        assertThat(vitalService.record(s.getId(), new RecordVitalSignsRequest(160, null, new BigDecimal("38"),
+                new BigDecimal("90"), null), auth(vet)).speedKmh()).isEqualByComparingTo("90");
+    }
+
+    @Test
+    void weightRangeIsZeroExclusiveToFifteenHundred() {
+        TrainingSession s = done(SessionIntensity.HEAVY, 2);
+        for (String bad : new String[]{"1501", "-5", "0"}) {
+            assertRejected(() -> vitalService.record(s.getId(), new RecordVitalSignsRequest(160, null, new BigDecimal("38"),
+                    null, new BigDecimal(bad)), auth(vet)), HttpStatus.BAD_REQUEST, "Cân nặng");
+        }
+        assertThat(vitalSigns.findBySession_IdOrderByRecordedAtDescIdDesc(s.getId())).isEmpty();
+        assertThat(vitalService.record(s.getId(), new RecordVitalSignsRequest(160, null, new BigDecimal("38"),
+                null, new BigDecimal("1500")), auth(vet)).weightKg()).isEqualByComparingTo("1500");
+    }
+
+    @Test
+    void omittedOptionalValuesAreSaved() {
+        TrainingSession s = done(SessionIntensity.HEAVY, 2);
+        VitalSignResponse r = vitalService.record(s.getId(), new RecordVitalSignsRequest(160, null, new BigDecimal("38"), null, null), auth(vet));
+        assertThat(r.id()).isNotNull();
+        assertThat(r.speedKmh()).isNull();
+        assertThat(r.weightKg()).isNull();
+        assertThat(r.respiratoryRate()).isNull();
     }
 }
