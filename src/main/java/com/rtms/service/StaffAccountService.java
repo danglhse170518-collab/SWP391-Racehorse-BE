@@ -20,6 +20,7 @@ import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -78,9 +79,27 @@ public class StaffAccountService {
 
     @Transactional(readOnly = true)
     public PageResponse<StaffAccountResponse> search(RoleCode role, Boolean active, String q, int page, int size) {
+        return search(role, active, q, null, page, size);
+    }
+
+    /** group "managers": quản lý; "staff": HLV, bác sĩ, Groom; "owners": chủ ngựa; vai trò cụ thể thì lọc thêm. */
+    @Transactional(readOnly = true)
+    public PageResponse<StaffAccountResponse> search(RoleCode role, Boolean active, String q, String group,
+                                                     int page, int size) {
         String like = q == null || q.isBlank() ? null : "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
-        Page<User> result = userRepository.search(role, active, like, PageRequest.of(Math.max(page, 0),
-                Math.min(Math.max(size, 1), 100), Sort.by("fullName").and(Sort.by("id"))));
+        java.util.Set<RoleCode> roles = java.util.EnumSet.allOf(RoleCode.class);
+        if ("staff".equalsIgnoreCase(group)) roles.removeAll(java.util.EnumSet.of(RoleCode.HORSE_OWNER, RoleCode.CLUB_MANAGER));
+        else if ("managers".equalsIgnoreCase(group)) roles = java.util.EnumSet.of(RoleCode.CLUB_MANAGER);
+        else if ("owners".equalsIgnoreCase(group)) roles = java.util.EnumSet.of(RoleCode.HORSE_OWNER);
+        else if (group != null && !group.isBlank()) throw ApiException.badRequest("Nhóm tài khoản không hợp lệ.");
+        Pageable pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100),
+                Sort.by("fullName").and(Sort.by("id")));
+        Page<User> result;
+        if (role != null && !roles.contains(role)) {
+            result = Page.empty(pageable); // vai trò không thuộc nhóm đang xem
+        } else {
+            result = userRepository.searchAccounts(role != null ? java.util.EnumSet.of(role) : roles, active, like, pageable);
+        }
         Map<Long, StaffProfile> profiles = staffProfileRepository
                 .findAllById(result.getContent().stream().map(User::getId).toList()).stream()
                 .collect(Collectors.toMap(StaffProfile::getUserId, Function.identity()));

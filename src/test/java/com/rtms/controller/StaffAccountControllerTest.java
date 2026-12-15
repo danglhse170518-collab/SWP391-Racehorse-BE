@@ -68,6 +68,33 @@ class StaffAccountControllerTest {
     }
 
     @Test
+    void groupSeparatesManagersStaffAndOwners() throws Exception {
+        User manager = createUser(RoleCode.CLUB_MANAGER);
+        createUser(RoleCode.GROOM);
+        createUser(RoleCode.HORSE_OWNER);
+        String auth = token(manager.getEmail(), PASSWORD);
+        mvc.perform(get("/api/staff-accounts").param("group", "managers").param("size", "100")
+                        .header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.role != 'CLUB_MANAGER')]").isEmpty())
+                .andExpect(jsonPath("$.items[?(@.role == 'CLUB_MANAGER')]").isNotEmpty());
+        mvc.perform(get("/api/staff-accounts").param("group", "staff").param("size", "100")
+                        .header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.role == 'CLUB_MANAGER' || @.role == 'HORSE_OWNER')]").isEmpty())
+                .andExpect(jsonPath("$.items[?(@.role == 'GROOM')]").isNotEmpty());
+        mvc.perform(get("/api/staff-accounts").param("group", "owners").param("size", "100")
+                        .header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.role != 'HORSE_OWNER')]").isEmpty());
+        mvc.perform(get("/api/staff-accounts").param("group", "staff").param("role", "CLUB_MANAGER")
+                        .header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(get("/api/staff-accounts").param("group", "x").header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rolesListsEveryRoleExceptHorseOwner() throws Exception {
         User manager = createUser(RoleCode.CLUB_MANAGER);
         mvc.perform(get("/api/staff-accounts/roles").header(HttpHeaders.AUTHORIZATION, token(manager.getEmail(), PASSWORD)))

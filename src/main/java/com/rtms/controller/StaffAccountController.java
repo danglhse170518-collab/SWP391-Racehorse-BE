@@ -13,6 +13,7 @@ import com.rtms.dto.response.StaffWorkloadResponse;
 import com.rtms.service.ResponsibleStaffService;
 import com.rtms.service.StaffAccountService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -39,9 +40,11 @@ public class StaffAccountController {
     public PageResponse<StaffAccountResponse> search(@RequestParam(required = false) RoleCode role,
                                                      @RequestParam(required = false) Boolean active,
                                                      @RequestParam(required = false) String q,
+                                                     @Parameter(description = "managers: quản lý; staff: HLV, bác sĩ, Groom; owners: chủ ngựa")
+                                                     @RequestParam(required = false) String group,
                                                      @RequestParam(defaultValue = "0") int page,
                                                      @RequestParam(defaultValue = "20") int size) {
-        return service.search(role, active, q, page, size);
+        return service.search(role, active, q, group, page, size);
     }
 
     @Operation(summary = "Số ngựa đang phụ trách của từng HLV và bác sĩ, ít nhất trước (gợi ý khi nhận ngựa, BR-57)")
