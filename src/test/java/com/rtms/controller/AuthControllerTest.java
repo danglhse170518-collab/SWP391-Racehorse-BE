@@ -42,6 +42,14 @@ class AuthControllerTest {
     void setUp() {
         users.findByEmailIgnoreCase("trainer@rtms.local").ifPresent(users::delete);
         users.findByEmailIgnoreCase("owner@rtms.local").ifPresent(users::delete);
+        // Các test khác dùng chung H2 có thể đã đổi mật khẩu admin: đưa về đúng trạng thái seed (mật khẩu tạm, phải đổi).
+        users.findByEmailIgnoreCase("admin@rtms.local").ifPresent(admin -> {
+            admin.setPasswordHash(encoder.encode("Admin@123"));
+            admin.setMustChangePassword(true);
+            admin.setFailedLoginCount(0);
+            admin.setLockedUntil(null);
+            users.save(admin);
+        });
     }
 
     private User createUser(String email, RoleCode role, boolean active, boolean verified, boolean mustChange) {
