@@ -95,6 +95,7 @@ public class DataInitializer implements ApplicationRunner {
             optional("demo supplies", () -> seedDemoSupplies(manager));
             optional("demo groom limit", this::rebalanceDemoGrooms);
             optional("demo free stalls", this::giveFreeDemoStallsToNewGrooms);
+            optional("demo vet2 horses", this::giveDemoHorsesToVet2);
             if (demoHorses) seedDemoWork();
         }
     }
@@ -295,6 +296,22 @@ public class DataInitializer implements ApplicationRunner {
             }
         }
         if (moved > 0) log.info("Moved Groom from stall to {} horses", moved);
+    }
+
+    /** Chia ngựa demo cho hai bác sĩ: DEMO-04, DEMO-05 sang vet2. Chỉ đổi ngựa còn của vet@rtms.local. */
+    private void giveDemoHorsesToVet2() {
+        User vet = userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null);
+        User vet2 = userRepository.findByEmailIgnoreCase("vet2@rtms.local").orElse(null);
+        if (vet == null || vet2 == null) return;
+        for (String code : new String[]{"DEMO-04", "DEMO-05"}) {
+            horseRepository.findAll().stream()
+                    .filter(h -> code.equals(h.getCode()) && h.getVet() != null && h.getVet().getId().equals(vet.getId()))
+                    .forEach(h -> {
+                        h.setVet(vet2);
+                        horseRepository.save(h);
+                        log.info("Moved {} to vet2", code);
+                    });
+        }
     }
 
     /**

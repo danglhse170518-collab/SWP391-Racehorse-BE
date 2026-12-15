@@ -51,6 +51,9 @@ class DemoSeedTest {
                 .allSatisfy(h -> assertThat(h.getGroom().getEmail()).isEqualTo("groom3@rtms.local"));
         assertThat(users.findByEmailIgnoreCase("vet2@rtms.local")).hasValueSatisfying(v ->
                 assertThat(v.getRole().getCode()).isEqualTo(com.rtms.entity.enums.RoleCode.VETERINARIAN));
+        // Hai bác sĩ chia ngựa demo: DEMO-04, DEMO-05 cho vet2, còn lại cho vet.
+        assertThat(demo).allSatisfy(h -> assertThat(h.getVet().getEmail()).isEqualTo(
+                h.getCode().equals("DEMO-04") || h.getCode().equals("DEMO-05") ? "vet2@rtms.local" : "vet@rtms.local"));
         // Ô trống thuộc groom4 (Khu A) và groom5 (Khu B), để tiếp nhận ngựa mới có Groom còn nhận được.
         var free = stalls.findAvailableForAdmission().stream().filter(st -> st.getCode().matches("[AB]-0[1-5]")).toList();
         assertThat(free).isNotEmpty().allSatisfy(st -> assertThat(st.getGroom().getEmail())
