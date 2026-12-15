@@ -546,8 +546,7 @@ public class TrainingSessionService {
     }
 
     private static boolean caresFor(Horse horse, AuthUser user) {
-        var stall = horse.getStall();
-        return stall != null && stall.getGroom() != null && stall.getGroom().getId().equals(user.id());
+        return GroomAssignmentService.caresForToday(horse, user.id());
     }
 
     private void notifyGroomChange(User old, User now, TrainingSession session) {

@@ -390,6 +390,7 @@ public class AdmissionService {
                 "Nhận ngựa " + horse.getCode() + " vào ô chuồng " + stall.getCode());
         notifyOwner(a, "Ngựa đã được nhận vào câu lạc bộ",
                 "Ngựa " + horse.getName() + " (" + horse.getCode() + ") đã được nhận vào ô chuồng " + stall.getCode() + ".");
+        GroomAssignmentService.onAdmission(horse);
         if (stall.getGroom() != null) {
             notificationService.notify(stall.getGroom(), "Ngựa mới trong chuồng của bạn",
                     "Ngựa " + horse.getName() + " được xếp vào ô chuồng " + stall.getCode() + ".",

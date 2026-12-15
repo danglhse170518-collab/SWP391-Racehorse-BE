@@ -37,6 +37,7 @@ public class HorseDepartureService {
     private final RaceEntryService raceEntryService;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
+    private final GroomAssignmentService groomAssignments;
 
     @Transactional
     public HorseDepartureResponse depart(Long horseId, RecordDepartureRequest req, AuthUser actor) {
@@ -57,7 +58,8 @@ public class HorseDepartureService {
         // Ô chuồng
         Stall stall = horse.getStall();
         String stallCode = stall == null ? null : stall.getCode();
-        User groom = stall == null ? null : stall.getGroom();
+        User groom = stall == null ? null : GroomAssignmentService.currentGroom(horse, LocalDate.now());
+        groomAssignments.endAllForHorse(horse, day);
         for (StallAssignment a : assignmentRepository.findByHorse_IdAndMovedOutAtIsNull(horseId)) a.setMovedOutAt(now);
         if (stall != null) {
             stall.setStatus(StallStatus.AVAILABLE);

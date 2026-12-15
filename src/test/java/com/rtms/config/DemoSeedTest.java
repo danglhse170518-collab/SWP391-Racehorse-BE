@@ -41,8 +41,12 @@ class DemoSeedTest {
         assertThat(demo).extracting(h -> h.getOwner().getEmail()).containsExactlyInAnyOrder("owner.demo@rtms.local",
                 "owner.demo@rtms.local", "owner1@rtms.local", "owner2@rtms.local", "owner3@rtms.local");
         assertThat(demo).extracting(h -> h.getTrainer().getEmail()).contains("trainer@rtms.local", "trainer2@rtms.local");
-        assertThat(demo).filteredOn(h -> !h.getOwner().getEmail().equals("owner.demo@rtms.local"))
-                .allSatisfy(h -> assertThat(h.getStall().getGroom().getEmail()).isEqualTo("groom2@rtms.local"));
+        // Groom theo từng ngựa, mỗi Groom tối đa 2 ngựa.
+        assertThat(demo).allSatisfy(h -> assertThat(h.getGroom()).isNotNull());
+        assertThat(demo.stream().collect(java.util.stream.Collectors.groupingBy(h -> h.getGroom().getEmail(),
+                java.util.stream.Collectors.counting())).values()).allSatisfy(n -> assertThat(n).isLessThanOrEqualTo(2L));
+        assertThat(demo).filteredOn(h -> h.getCode().equals("DEMO-05"))
+                .allSatisfy(h -> assertThat(h.getGroom().getEmail()).isEqualTo("groom3@rtms.local"));
         assertThat(demo).extracting(h -> h.getServicePackage()).contains(ServicePackage.ADVANCED, ServicePackage.BASIC);
 
         // Phân công việc: mỗi ngựa một giáo án, buổi tập có giao Groom, và việc chăm sóc hôm nay.

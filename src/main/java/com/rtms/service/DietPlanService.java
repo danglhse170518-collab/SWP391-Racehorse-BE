@@ -99,7 +99,7 @@ public class DietPlanService {
         String content = "Khẩu phần của ngựa " + horse.getName() + " đã được duyệt, áp dụng từ "
                 + CareAccess.date(validFrom) + ".";
         notificationService.notify(plan.getProposedBy(), "Khẩu phần đã được duyệt", content, LINK + plan.getId());
-        User groom = horse.getStall() == null ? null : horse.getStall().getGroom();
+        User groom = horse.getStall() == null ? null : GroomAssignmentService.currentGroom(horse, LocalDate.now());
         if (groom != null) {
             notificationService.notify(groom, "Khẩu phần mới", content, "/horses/" + horse.getId() + "/diet");
         }

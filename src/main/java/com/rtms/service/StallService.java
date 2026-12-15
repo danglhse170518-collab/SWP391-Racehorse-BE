@@ -92,7 +92,10 @@ public class StallService {
     /** Các khu có ô chuồng do Groom phụ trách (Flow 04). */
     @Transactional(readOnly = true)
     public List<Integer> areaIdsOfGroom(Long groomId) {
-        return stallRepository.findAreaIdsByGroom(groomId);
+        // Khu của ô chuồng phụ trách và khu của các ngựa đang chăm hôm nay (gồm ngựa trực thay).
+        java.util.Set<Integer> ids = new java.util.LinkedHashSet<>(stallRepository.findAreaIdsByGroom(groomId));
+        ids.addAll(GroomAssignmentService.areasCaredToday(groomId));
+        return new java.util.ArrayList<>(ids);
     }
 
     /** Ô chuồng (chưa đóng) do Groom phụ trách (bàn giao khi vô hiệu hoá tài khoản). */

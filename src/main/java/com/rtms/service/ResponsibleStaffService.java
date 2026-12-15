@@ -63,7 +63,7 @@ public class ResponsibleStaffService {
     }
 
     private void checkGroom(Horse horse, List<String> warnings) {
-        User groom = horse.getStall() == null ? null : horse.getStall().getGroom();
+        User groom = horse.getStall() == null ? null : GroomAssignmentService.primaryOf(horse);
         if (groom == null) {
             warnings.add("Ô chuồng " + (horse.getStall() == null ? "" : horse.getStall().getCode()) + " chưa có Groom phụ trách.");
             return;

@@ -20,7 +20,7 @@ final class CareAccess {
     private CareAccess() {
     }
 
-    /** Chủ ngựa chỉ xem ngựa của mình; Groom chỉ xem ngựa trong ô chuồng mình phụ trách. */
+    /** Chủ ngựa chỉ xem ngựa của mình; Groom chỉ xem ngựa mình đang chăm (chính hoặc trực thay). */
     static void checkCanViewHorse(Horse horse, AuthUser user) {
         switch (user.role()) {
             case HORSE_OWNER -> {
@@ -29,9 +29,8 @@ final class CareAccess {
                 }
             }
             case GROOM -> {
-                var stall = horse.getStall();
-                if (stall == null || stall.getGroom() == null || !stall.getGroom().getId().equals(user.id())) {
-                    throw ApiException.forbidden("Bạn chỉ xem được ngựa trong ô chuồng mình phụ trách.");
+                if (!GroomAssignmentService.caresForToday(horse, user.id())) {
+                    throw ApiException.forbidden("Bạn chỉ xem được ngựa mình đang chăm (Groom chính hoặc đang trực thay).");
                 }
             }
             default -> { }

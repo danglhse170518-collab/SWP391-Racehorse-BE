@@ -216,8 +216,7 @@ public class IncidentService {
         Incident i = load(id);
         if (me.role() == RoleCode.GROOM) {
             boolean mine = i.getReportedBy().getId().equals(me.id());
-            var stall = i.getHorse().getStall();
-            boolean myHorse = stall != null && stall.getGroom() != null && stall.getGroom().getId().equals(me.id());
+            boolean myHorse = GroomAssignmentService.caresForToday(i.getHorse(), me.id());
             if (!mine && !myHorse) throw ApiException.notFound("Không tìm thấy sự cố.");
         }
         return i;

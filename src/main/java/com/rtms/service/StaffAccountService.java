@@ -325,6 +325,9 @@ public class StaffAccountService {
     private List<String> blockers(User user, AuthUser actor, Work work) {
         List<String> list = new ArrayList<>();
         if (user.getId().equals(actor.id())) list.add("Bạn không thể tự vô hiệu hoá tài khoản của mình.");
+        if (user.getRole().getCode() == RoleCode.GROOM && user.isActive()) {
+            list.addAll(GroomAssignmentService.handoverBlockers(user.getId()));
+        }
         if (user.getRole().getCode() == RoleCode.CLUB_MANAGER && user.isActive()
                 && userRepository.countByRole_CodeAndActiveTrue(RoleCode.CLUB_MANAGER) <= 1) {
             list.add("Phải còn ít nhất một Club Manager đang hoạt động.");

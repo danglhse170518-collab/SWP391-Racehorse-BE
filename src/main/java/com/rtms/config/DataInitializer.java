@@ -88,10 +88,12 @@ public class DataInitializer implements ApplicationRunner {
         // Phần chính commit trước; ngựa và vật tư demo chạy sau trong transaction riêng để thấy dữ liệu đã lưu.
         new org.springframework.transaction.support.TransactionTemplate(transactionManager)
                 .executeWithoutResult(status -> seedCore());
+        optional("groom backfill", this::backfillHorseGrooms);
         if (props.seed().demoData()) {
             User manager = userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null);
             optional("demo horses", () -> seedDemoHorses(manager));
             optional("demo supplies", () -> seedDemoSupplies(manager));
+            optional("demo groom limit", this::rebalanceDemoGrooms);
             if (demoHorses) seedDemoWork();
         }
     }
@@ -138,6 +140,7 @@ public class DataInitializer implements ApplicationRunner {
         staffProfile(createDemoUser(RoleCode.CLUB_MANAGER, "Quản lý Demo", "manager@rtms.local", "0900000004"), null, null);
         staffProfile(createDemoUser(RoleCode.HEAD_TRAINER, "HLV Demo 2", "trainer2@rtms.local", "0900000005"), null, "Đua cự ly ngắn");
         staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 2", "groom2@rtms.local", "0900000006"), null, null);
+        staffProfile(createDemoUser(RoleCode.GROOM, "Người chăm ngựa Demo 3", "groom3@rtms.local", "0900000008"), null, null);
         ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Chủ ngựa Demo", "owner.demo@rtms.local", "0900000007"),
                 "1 Lê Lợi, Quận 1, TP.HCM", "0312345678");
         ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Nguyễn Văn An", "owner1@rtms.local", "0900000011"),
@@ -234,7 +237,7 @@ public class DataInitializer implements ApplicationRunner {
                 {"DEMO-04", "Hoàng Kim", HorseSex.GELDING, "Vàng kem", ServicePackage.ADVANCED, "https://images.pexels.com/photos/52500/horse-herd-fog-nature-52500.jpeg?auto=compress&w=800",
                         "owner2@rtms.local", "trainer2@rtms.local", "groom2@rtms.local", "Khu B"},
                 {"DEMO-05", "Sao Mai", HorseSex.FEMALE, "Nâu đỏ", ServicePackage.BASIC, "https://upload.wikimedia.org/wikipedia/commons/d/de/Nokota_Horses_cropped.jpg",
-                        "owner3@rtms.local", "trainer2@rtms.local", "groom2@rtms.local", "Khu B"},
+                        "owner3@rtms.local", "trainer2@rtms.local", "groom3@rtms.local", "Khu B"},
         };
         User vet = userRepository.findByEmailIgnoreCase("vet@rtms.local").orElse(null);
         for (Object[] d : demo) {
@@ -254,7 +257,7 @@ public class DataInitializer implements ApplicationRunner {
             Horse horse = horseRepository.save(Horse.builder().code(code).name((String) d[1]).photoUrl((String) d[5])
                     .breed(HorseBreed.THOROUGHBRED).birthDate(LocalDate.now().minusYears(4).withDayOfYear(1))
                     .sex((HorseSex) d[2]).color((String) d[3]).weightKg(new BigDecimal("480"))
-                    .owner(owner).trainer(trainer).vet(vet).stall(stall)
+                    .owner(owner).trainer(trainer).vet(vet).stall(stall).groom(groom)
                     .healthStatus(HealthStatus.ELIGIBLE).lifeStatus(LifeStatus.ACTIVE)
                     .registrationStatus(HorseRegistrationStatus.APPROVED).registrationReviewedBy(manager)
                     .registrationReviewedAt(LocalDateTime.now()).admittedAt(LocalDate.now().withDayOfMonth(1))
@@ -264,6 +267,39 @@ public class DataInitializer implements ApplicationRunner {
                     .movedInAt(LocalDateTime.now()).movedBy(manager).reason("Ngựa demo").build());
             log.info("Seeded demo horse {} in stall {}", code, stall.getCode());
         }
+    }
+
+    /** Groom chuyển từ ô chuồng sang hồ sơ từng ngựa: ngựa chưa có Groom lấy Groom của ô đang ở. */
+    private void backfillHorseGrooms() {
+        int moved = 0;
+        for (Horse h : horseRepository.findActiveWithStall()) {
+            if (h.getGroom() == null && h.getStall().getGroom() != null) {
+                h.setGroom(h.getStall().getGroom());
+                moved++;
+            }
+        }
+        if (moved > 0) log.info("Moved Groom from stall to {} horses", moved);
+    }
+
+    /** Dữ liệu demo cũ: groom2 chăm 3 ngựa, chuyển DEMO-05 cho groom3 để đúng giới hạn 2 ngựa. */
+    private void rebalanceDemoGrooms() {
+        User groom2 = userRepository.findByEmailIgnoreCase("groom2@rtms.local").orElse(null);
+        User groom3 = userRepository.findByEmailIgnoreCase("groom3@rtms.local").orElse(null);
+        if (groom2 == null || groom3 == null) return;
+        horseRepository.findActiveWithStall().stream().filter(h -> "DEMO-05".equals(h.getCode()))
+                .filter(h -> h.getGroom() != null && h.getGroom().getId().equals(groom2.getId()))
+                .findFirst().ifPresent(h -> {
+                    h.setGroom(groom3);
+                    h.getStall().setGroom(groom3);
+                    horseRepository.flush();
+                    int tasks = jdbc.update("UPDATE care_tasks SET groom_id = ? WHERE horse_id = ? AND groom_id = ?"
+                            + " AND status = 'PENDING' AND task_date >= ?", groom3.getId(), h.getId(), groom2.getId(),
+                            java.sql.Date.valueOf(LocalDate.now()));
+                    int sessions = jdbc.update("UPDATE training_sessions SET groom_id = ? WHERE groom_id = ?"
+                            + " AND status = 'PLANNED' AND plan_id IN (SELECT id FROM training_plans WHERE horse_id = ?)",
+                            groom3.getId(), groom2.getId(), h.getId());
+                    log.info("Moved DEMO-05 to groom3 ({} care tasks, {} sessions)", tasks, sessions);
+                });
     }
 
     private void ownerProfile(User owner, String address, String taxCode) {

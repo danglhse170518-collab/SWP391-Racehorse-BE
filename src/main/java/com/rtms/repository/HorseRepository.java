@@ -98,4 +98,17 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
             select h from Horse h join fetch h.stall s join fetch s.area left join fetch s.groom
             where h.lifeStatus = :status and h.deleted = false order by h.id""")
     List<Horse> findInStallsByLifeStatus(@Param("status") LifeStatus status);
+
+    /** Ngựa đang ở trung tâm mà Groom là Groom chính (theo hồ sơ ngựa, hoặc theo ô chuồng khi hồ sơ chưa có). */
+    @org.springframework.data.jpa.repository.Query("""
+            select h from Horse h join h.stall s left join h.groom g left join s.groom sg
+            where h.deleted = false and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE
+              and (g.id = :groomId or (g is null and sg.id = :groomId)) order by h.code""")
+    List<Horse> findPrimaryOfGroom(@org.springframework.data.repository.query.Param("groomId") Long groomId);
+
+    /** Ngựa đang ở trung tâm có ô chuồng. */
+    @org.springframework.data.jpa.repository.Query("""
+            select h from Horse h join fetch h.stall s
+            where h.deleted = false and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE order by h.code""")
+    List<Horse> findActiveWithStall();
 }

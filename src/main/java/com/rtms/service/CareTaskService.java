@@ -65,7 +65,7 @@ public class CareTaskService {
         List<String> horsesWithoutGroom = new ArrayList<>();
         Map<Long, DietPlan> activePlans = dietPlanService.activeByHorse();
         for (Horse horse : horseService.activeInStalls()) {
-            User groom = horse.getStall().getGroom();
+            User groom = GroomAssignmentService.currentGroom(horse, date);
             if (groom == null) horsesWithoutGroom.add(horse.getName() + " (ô " + horse.getStall().getCode() + ")");
 
             Optional<DietPlan> plan = Optional.ofNullable(activePlans.get(horse.getId()));
@@ -127,8 +127,9 @@ public class CareTaskService {
         Set<String> existing = careTaskRepository.findByTaskDate(today).stream().map(CareTaskService::key)
                 .collect(Collectors.toSet());
         int created = createDoseTasks(p, horse, today, java.time.LocalTime.now(), existing);
-        if (created > 0 && horse.getStall().getGroom() != null) {
-            notificationService.notify(horse.getStall().getGroom(), "Việc cho thuốc mới",
+        User doseGroom = GroomAssignmentService.currentGroom(horse, today);
+        if (created > 0 && doseGroom != null) {
+            notificationService.notify(doseGroom, "Việc cho thuốc mới",
                     "Ngựa " + horse.getName() + ": " + p.getSupply().getName() + " " + CareAccess.qty(p.getDoseQuantity())
                             + " " + p.getSupply().getUnit() + ", " + created + " liều hôm nay.", LINK_GROOM);
         }
@@ -143,7 +144,7 @@ public class CareTaskService {
             if (notBefore != null && due.isBefore(notBefore)) continue;
             String k = medicationKey(horse.getId(), p.getId(), due);
             if (!existing.add(k)) continue;
-            CareTask t = newTask(horse, horse.getStall().getGroom(), CareTaskType.MEDICATION, date);
+            CareTask t = newTask(horse, GroomAssignmentService.currentGroom(horse, date), CareTaskType.MEDICATION, date);
             t.setDueTime(due);
             t.setPrescriptionId(p.getId());
             t.getItems().add(CareTaskItem.builder().careTask(t).supply(p.getSupply())
@@ -230,7 +231,7 @@ public class CareTaskService {
         if (horse.getLifeStatus() != LifeStatus.ACTIVE || horse.getStall() == null) {
             throw ApiException.badRequest("Ngựa " + horse.getName() + " không còn được chăm sóc tại trung tâm.");
         }
-        User groom = horse.getStall().getGroom();
+        User groom = GroomAssignmentService.currentGroom(horse, req.taskDate());
         CareTask t = newTask(horse, groom, req.taskType(), req.taskDate());
         t.setDueTime(req.dueTime());
         t.setGroomNote(CareAccess.isBlank(req.note()) ? null : req.note().trim());

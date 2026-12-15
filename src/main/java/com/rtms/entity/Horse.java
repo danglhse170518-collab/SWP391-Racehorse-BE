@@ -90,6 +90,11 @@ public class Horse extends BaseEntity {
     @JoinColumn(name = "vet_id")
     private User vet;
 
+    /** Groom chính chăm ngựa (tối đa 2 ngựa mỗi Groom). Trống: lấy Groom của ô chuồng (dữ liệu cũ). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "groom_id")
+    private User groom;
+
     /** Mỗi ô chuồng chứa tối đa một ngựa (unique). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "stall_id", unique = true)
