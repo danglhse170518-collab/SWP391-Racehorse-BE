@@ -55,6 +55,11 @@ public class TrainingSettings {
         return Math.max(0, intValue("training.min_age_heavy_years", 2));
     }
 
+    /** Số ngựa tối đa trong một ca của một ngày (một Head Trainer giữ ca). */
+    public int maxHorsesPerShift() {
+        return Math.max(1, intValue("training.max_horses_per_shift", 3));
+    }
+
     /** BR-62: điểm đánh giá trung bình (3 buổi gần nhất) bằng hoặc thấp hơn mức này thì đề xuất hạ phase. */
     public BigDecimal lowRatingAvg() {
         return decimalValue("plan.low_rating_avg", new BigDecimal("2.5"));

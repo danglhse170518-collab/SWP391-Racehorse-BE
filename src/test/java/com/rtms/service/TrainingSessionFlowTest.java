@@ -13,10 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,8 +28,8 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     @Autowired HorseTreatmentService treatment;
     @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
 
-    private final LocalDate today = LocalDate.now();
-    private final LocalDate monday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).plusWeeks(1);
+    private final LocalDate today = TODAY;
+    private final LocalDate monday = MONDAY;
     private TrainingPlan plan;
 
     @BeforeEach
@@ -39,17 +37,32 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         plan = plan(horse, TrainingPhase.BASE, today, today.plusDays(60));
     }
 
-    private int slot = 0;
-
-    private SaveTrainingSessionRequest req(LocalDate date, int distance, SessionIntensity intensity) {
-        LocalTime start = LocalTime.of(0, 0).plusMinutes(slot++ * 10L);
-        return new SaveTrainingSessionRequest(date, start, start.plusMinutes(5), distance, null, Surface.TURF, intensity, null);
+    /** Ca còn trống của ngựa trong ngày: sáng trước, rồi chiều; đủ cả hai thì trả sáng (để test chạm giới hạn ngày). */
+    private ShiftType freeShift(LocalDate date) {
+        var taken = sessions.findAll().stream()
+                .filter(s -> s.getPlan().getHorse().getId().equals(horse.getId()) && s.getSessionDate().equals(date))
+                .filter(s -> TrainingShiftService.OCCUPYING.contains(s.getStatus()))
+                .map(TrainingShiftService::shiftOf).toList();
+        if (!taken.contains(ShiftType.MORNING)) return ShiftType.MORNING;
+        return taken.contains(ShiftType.AFTERNOON) ? ShiftType.MORNING : ShiftType.AFTERNOON;
     }
 
+    private SaveTrainingSessionRequest req(LocalDate date, int distance, SessionIntensity intensity) {
+        return new SaveTrainingSessionRequest(date, freeShift(date), distance, null, Surface.TURF, intensity, null);
+    }
+
+    /** {@code time} chỉ để chọn ca: trước 13:00 là sáng, từ 13:00 là chiều (giờ thật của buổi là giờ của ca). */
     private SaveTrainingSessionRequest req(LocalDate date, String time, int distance, SessionIntensity intensity, Long groomId) {
-        LocalTime start = time == null ? LocalTime.of(12, 0).plusMinutes(slot++ * 10L) : LocalTime.parse(time);
-        return new SaveTrainingSessionRequest(date, start, start.plusMinutes(30), distance, "3 vòng", Surface.DIRT,
-                intensity, groomId);
+        ShiftType shift = time == null ? freeShift(date) : ShiftType.of(LocalTime.parse(time));
+        return new SaveTrainingSessionRequest(date, shift, distance, "3 vòng", Surface.DIRT, intensity, groomId);
+    }
+
+    /** Buổi của hôm nay (tạo thẳng, vì dịch vụ chỉ cho đặt từ ngày mai), tuỳ chọn có Groom được giao. */
+    private TrainingSession todays(User assigned, SessionIntensity intensity) {
+        TrainingSession s = session(plan, today, LocalTime.of(8, 0), 1200, intensity, SessionStatus.PLANNED);
+        s.setShift(ShiftType.MORNING);
+        s.setGroom(assigned);
+        return sessions.save(s);
     }
 
     private TrainingSessionResponse add(LocalDate date, int distance, SessionIntensity intensity) {
@@ -69,7 +82,9 @@ class TrainingSessionFlowTest extends TrainingTestBase {
 
         assertThat(r.status()).isEqualTo(SessionStatus.PLANNED);
         assertThat(r.sessionDate()).isEqualTo(monday);
-        assertThat(r.startTime()).isEqualTo(LocalTime.of(6, 30));
+        assertThat(r.shift()).isEqualTo(ShiftType.MORNING);
+        assertThat(r.startTime()).isEqualTo(LocalTime.of(8, 0));
+        assertThat(r.endTime()).isEqualTo(LocalTime.of(12, 0));
         assertThat(r.distanceM()).isEqualTo(1400);
         assertThat(r.volume()).isEqualTo("3 vòng");
         assertThat(r.surface()).isEqualTo(Surface.DIRT);
@@ -205,10 +220,11 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     void movingASessionToAnotherValidDateWorks() {
         TrainingSessionResponse created = add(monday, 1200, SessionIntensity.LIGHT);
         TrainingSessionResponse moved = sessionService.update(created.id(),
-                req(monday.plusDays(3), "07:15", 1500, SessionIntensity.MEDIUM, null), auth(trainer));
+                req(monday.plusDays(3), "14:00", 1500, SessionIntensity.MEDIUM, null), auth(trainer));
 
         assertThat(moved.sessionDate()).isEqualTo(monday.plusDays(3));
-        assertThat(moved.startTime()).isEqualTo(LocalTime.of(7, 15));
+        assertThat(moved.shift()).isEqualTo(ShiftType.AFTERNOON);
+        assertThat(moved.startTime()).isEqualTo(LocalTime.of(13, 0));
         assertThat(moved.intensity()).isEqualTo(SessionIntensity.MEDIUM);
         assertThat(sessions.findById(created.id()).orElseThrow().getSessionDate()).isEqualTo(monday.plusDays(3));
     }
@@ -219,9 +235,9 @@ class TrainingSessionFlowTest extends TrainingTestBase {
                 auth(trainer));
         sessionService.create(plan.getId(), req(monday.plusDays(2), "08:00", 1000, SessionIntensity.HEAVY, null), auth(trainer));
 
-        // Đổi giờ ngay trong ngày không bị coi là trùng chính nó (07:00 thứ Hai cách 08:00 thứ Tư 49 giờ).
-        assertThat(sessionService.update(heavy.id(), req(monday, "07:00", 1000, SessionIntensity.HEAVY, null), auth(trainer)).startTime())
-                .isEqualTo(LocalTime.of(7, 0));
+        // Sửa ngay trong cùng ca không bị coi là trùng chính nó (08:00 thứ Hai cách 08:00 thứ Tư đúng 48 giờ).
+        assertThat(sessionService.update(heavy.id(), req(monday, "07:00", 900, SessionIntensity.HEAVY, null), auth(trainer)).distanceM())
+                .isEqualTo(900);
         // Dời sát buổi Nặng còn lại thì bị chặn.
         assertRejected(() -> sessionService.update(heavy.id(), req(monday.plusDays(1), "08:00", 1000, SessionIntensity.HEAVY, null),
                 auth(trainer)), HttpStatus.BAD_REQUEST, "48 giờ");
@@ -285,7 +301,7 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         session(p2, monday.plusDays(1), LocalTime.of(5, 0), 1000, SessionIntensity.LIGHT, SessionStatus.PLANNED);
 
         List<TrainingSessionResponse> board = sessionService.board(monday, auth(trainer));
-        assertThat(board).extracting(TrainingSessionResponse::startTime).containsExactly(LocalTime.of(6, 0), LocalTime.of(16, 0), null);
+        assertThat(board).extracting(TrainingSessionResponse::startTime).containsExactly(LocalTime.of(6, 0), LocalTime.of(13, 0), null);
     }
 
     @Test
@@ -303,7 +319,7 @@ class TrainingSessionFlowTest extends TrainingTestBase {
 
     @Test
     void boardDefaultsToToday() {
-        add(today, 1000, SessionIntensity.LIGHT);
+        todays(null, SessionIntensity.LIGHT);
         assertThat(sessionService.board(null, auth(trainer))).hasSize(1);
     }
 
@@ -311,9 +327,8 @@ class TrainingSessionFlowTest extends TrainingTestBase {
 
     @Test
     void assignedGroomMarksTodaysSessionDone() {
-        TrainingSessionResponse created = sessionService.create(plan.getId(),
-                req(today, "16:00", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
-        TrainingSessionResponse done = sessionService.complete(created.id(), auth(groom));
+        TrainingSession created = todays(groom, SessionIntensity.LIGHT);
+        TrainingSessionResponse done = sessionService.complete(created.getId(), auth(groom));
 
         assertThat(done.status()).isEqualTo(SessionStatus.DONE);
         assertThat(done.completedAt()).isNotNull();
@@ -321,15 +336,14 @@ class TrainingSessionFlowTest extends TrainingTestBase {
 
     @Test
     void anotherGroomCannotCompleteTheSession() {
-        TrainingSessionResponse created = sessionService.create(plan.getId(),
-                req(today, "16:00", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
-        assertRejected(() -> sessionService.complete(created.id(), auth(otherGroom)), HttpStatus.FORBIDDEN, "phụ trách");
+        TrainingSession created = todays(groom, SessionIntensity.LIGHT);
+        assertRejected(() -> sessionService.complete(created.getId(), auth(otherGroom)), HttpStatus.FORBIDDEN, "phụ trách");
     }
 
     @Test
     void responsibleTrainerMayCompleteAndFutureSessionsMayNot() {
-        TrainingSessionResponse todays = add(today, 1200, SessionIntensity.LIGHT);
-        assertThat(sessionService.complete(todays.id(), auth(trainer)).status()).isEqualTo(SessionStatus.DONE);
+        TrainingSession todays = todays(null, SessionIntensity.LIGHT);
+        assertThat(sessionService.complete(todays.getId(), auth(trainer)).status()).isEqualTo(SessionStatus.DONE);
 
         TrainingSessionResponse future = add(monday, 1200, SessionIntensity.LIGHT);
         assertRejected(() -> sessionService.complete(future.id(), auth(trainer)), HttpStatus.BAD_REQUEST, "Chưa đến ngày tập");
@@ -337,9 +351,9 @@ class TrainingSessionFlowTest extends TrainingTestBase {
 
     @Test
     void aSessionCanBeCompletedOnlyOnce() {
-        TrainingSessionResponse todays = add(today, 1200, SessionIntensity.LIGHT);
-        sessionService.complete(todays.id(), auth(trainer));
-        assertRejected(() -> sessionService.complete(todays.id(), auth(trainer)), HttpStatus.BAD_REQUEST, "Đã lên lịch");
+        TrainingSession todays = todays(null, SessionIntensity.LIGHT);
+        sessionService.complete(todays.getId(), auth(trainer));
+        assertRejected(() -> sessionService.complete(todays.getId(), auth(trainer)), HttpStatus.BAD_REQUEST, "Đã lên lịch");
     }
 
     // ---- đánh giá --------------------------------------------------------------------------------------
@@ -456,7 +470,7 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         var demanding = add(monday, 1000, SessionIntensity.MEDIUM);
         var light = add(monday.plusDays(1), 1000, SessionIntensity.LIGHT);
 
-        TrainingSession current = session(plan, LocalDate.now(), null, 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        TrainingSession current = session(plan, today, null, 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
         assertThat(sessionService.start(current.getId(), auth(trainer)).status()).isEqualTo(SessionStatus.IN_PROGRESS);
 
         var result = emergencyLocks.place(horse.getId(), vet.getId(), "Nghi chấn thương gân");

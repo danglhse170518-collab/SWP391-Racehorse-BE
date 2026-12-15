@@ -8,6 +8,7 @@ import com.rtms.dto.response.ThresholdAlertResponse;
 import com.rtms.dto.response.TrainingPlanResponse;
 import com.rtms.dto.response.TrainingSessionResponse;
 import com.rtms.dto.response.VitalSignResponse;
+import com.rtms.entity.enums.ShiftType;
 import com.rtms.entity.enums.SessionIntensity;
 import com.rtms.entity.enums.SessionStatus;
 import com.rtms.entity.enums.Surface;
@@ -36,36 +37,38 @@ class TrainingEndToEndTest extends TrainingTestBase {
     @Autowired ThresholdAlertService alertService;
     @Autowired TrainingDashboardService dashboardService;
 
-    private int slot = 0;
-
-    private SaveTrainingSessionRequest body(LocalDate date, int distance, SessionIntensity intensity) {
-        LocalTime start = LocalTime.of(6, 0).plusMinutes(slot++ * 30L);
-        return new SaveTrainingSessionRequest(date, start, start.plusMinutes(20), distance, null, Surface.TURF, intensity, groom.getId());
+    private SaveTrainingSessionRequest body(LocalDate date, ShiftType shift, int distance, SessionIntensity intensity) {
+        return new SaveTrainingSessionRequest(date, shift, distance, null, Surface.TURF, intensity, groom.getId());
     }
 
     @Test
     void fullTrainingJourney() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = TODAY;
 
         // 1. lập giáo án từ giáo án mẫu BUILD
         TrainingPlanResponse plan = planService.create(new CreateTrainingPlanRequest(horse.getId(),
                 template(TrainingPhase.BUILD).getId(), today, today.plusDays(14), "Tăng sức bền"), auth(trainer));
         assertThat(plan.phase()).isEqualTo(TrainingPhase.BUILD);
 
-        // 2. xếp buổi: cự ly vượt giới hạn bị từ chối, các buổi hợp lệ được lưu
-        assertThatThrownBy(() -> sessionService.create(plan.id(), body(today, 6000, SessionIntensity.LIGHT), auth(trainer)))
+        // 2. xếp buổi: API chỉ đặt từ ngày mai, nên buổi Nặng của hôm nay đặt thẳng vào DB.
+        //    Cự ly vượt giới hạn và buổi Nặng cách buổi Nặng chưa đủ 48 giờ bị từ chối.
+        var planEntity = plans.findById(plan.id()).orElseThrow();
+        var heavySession = session(planEntity, today, LocalTime.of(8, 0), 1600, SessionIntensity.HEAVY, SessionStatus.PLANNED);
+        heavySession.setGroom(groom);
+        sessions.save(heavySession);
+        Long heavyId = heavySession.getId();
+        assertThatThrownBy(() -> sessionService.create(plan.id(), body(THURSDAY, ShiftType.AFTERNOON, 6000, SessionIntensity.LIGHT), auth(trainer)))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
-        TrainingSessionResponse heavy = sessionService.create(plan.id(), body(today, 1600, SessionIntensity.HEAVY), auth(trainer));
-        assertThatThrownBy(() -> sessionService.create(plan.id(), body(today, 1200, SessionIntensity.HEAVY), auth(trainer)))
+        assertThatThrownBy(() -> sessionService.create(plan.id(), body(THURSDAY, ShiftType.MORNING, 1200, SessionIntensity.HEAVY), auth(trainer)))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
-        TrainingSessionResponse light = sessionService.create(plan.id(), body(today.plusDays(1), 200, SessionIntensity.LIGHT), auth(trainer));
-        TrainingSessionResponse later = sessionService.create(plan.id(), body(today.plusDays(5), 200, SessionIntensity.HEAVY), auth(trainer));
+        TrainingSessionResponse light = sessionService.create(plan.id(), body(THURSDAY, ShiftType.MORNING, 200, SessionIntensity.LIGHT), auth(trainer));
+        TrainingSessionResponse later = sessionService.create(plan.id(), body(MONDAY, ShiftType.MORNING, 200, SessionIntensity.HEAVY), auth(trainer));
 
         // 3. groom đánh dấu đã tập
-        assertThat(sessionService.complete(heavy.id(), auth(groom)).status()).isEqualTo(SessionStatus.DONE);
+        assertThat(sessionService.complete(heavyId, auth(groom)).status()).isEqualTo(SessionStatus.DONE);
 
         // 4. bác sĩ nhập chỉ số vượt ngưỡng -> cảnh báo + thông báo
-        VitalSignResponse vitals = vitalService.record(heavy.id(),
+        VitalSignResponse vitals = vitalService.record(heavyId,
                 new RecordVitalSignsRequest(235, 60, new BigDecimal("39.0"), null, null), auth(vet));
         assertThat(vitals.alerts()).extracting(ThresholdAlertResponse::metric).hasSize(2);
         assertThat(titlesOf(trainer)).contains("Cảnh báo chỉ số vượt ngưỡng");
@@ -76,7 +79,7 @@ class TrainingEndToEndTest extends TrainingTestBase {
         assertThat(dashboardService.dashboard(auth(trainer)).openAlertCount()).isZero();
 
         // 6. đánh giá buổi tập: hai cảnh báo trong 7 ngày -> đề xuất hạ giai đoạn (chỉ thông báo)
-        TrainingSessionResponse evaluated = sessionService.evaluate(heavy.id(),
+        TrainingSessionResponse evaluated = sessionService.evaluate(heavyId,
                 new EvaluateSessionRequest(4, "Mệt cuối buổi", List.of("https://video.test/a.mp4")), auth(trainer));
         assertThat(evaluated.rating()).isEqualTo(4);
         assertThat(evaluated.videoUrls()).containsExactly("https://video.test/a.mp4");
@@ -84,7 +87,7 @@ class TrainingEndToEndTest extends TrainingTestBase {
         assertThat(planService.get(plan.id(), auth(trainer)).phase()).isEqualTo(TrainingPhase.BUILD);
 
         // 7. job bỏ lỡ: buổi Nhẹ của ngày mai quá hạn
-        assertThat(sessionService.markMissed(today.plusDays(1))).isEqualTo(1);
+        assertThat(sessionService.markMissed(THURSDAY)).isEqualTo(1);
         assertThat(sessionService.get(light.id(), auth(trainer)).status()).isEqualTo(SessionStatus.MISSED);
 
         // 8. ngựa bị khoá: lock enforcer huỷ buổi Nặng tương lai
@@ -94,6 +97,7 @@ class TrainingEndToEndTest extends TrainingTestBase {
         TrainingSessionResponse blocked = sessionService.get(later.id(), auth(trainer));
         assertThat(blocked.status()).isEqualTo(SessionStatus.CANCELED);
         assertThat(blocked.cancelReason()).isNotBlank();
+        assertThat(blocked.canceledByName()).isEqualTo("Hệ thống");
         assertThat(dashboardService.fitness(horse.getId(), auth(trainer)).trainingLocked()).isTrue();
     }
 }

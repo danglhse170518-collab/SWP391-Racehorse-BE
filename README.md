@@ -113,7 +113,7 @@ chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / 
 | GET | `/api/training-plans/uncovered-horses` | CM, HT | Ngựa Active + Đủ điều kiện chưa có giáo án |
 | GET | `/api/training-plans/{id}` | CM, HT, Vet, Owner | Chi tiết kèm các buổi tập |
 | PUT | `/api/training-plans/{id}/close` | CM, HT phụ trách | Đóng giáo án, huỷ các buổi chưa tập |
-| POST | `/api/training-plans/{planId}/sessions` | HT phụ trách | Thêm buổi tập; luật BR-13/14/15, `warnings` nếu lệch giáo án mẫu (201) |
+| POST | `/api/training-plans/{planId}/sessions` | HT phụ trách | Thêm buổi tập theo ca (`shift` MORNING/AFTERNOON, từ ngày mai, không Chủ nhật; `409` SHIFT_HELD/SHIFT_FULL); luật BR-13/14/15, `warnings` nếu lệch giáo án mẫu hoặc trùng ca khám định kỳ (201) |
 | GET | `/api/training-sessions?date=` | CM, HT, Vet, Groom | Lịch tập trong ngày (Groom chỉ thấy ngựa mình chăm) |
 | GET / PUT | `/api/training-sessions/{id}` | HT phụ trách (PUT) | Xem; dời giờ/ngày hoặc sửa buổi |
 | PUT | `/api/training-sessions/{id}/groom` | HT phụ trách | `{ groomId }` gán Groom chuẩn bị ngựa |

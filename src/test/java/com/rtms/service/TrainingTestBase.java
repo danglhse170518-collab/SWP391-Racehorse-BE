@@ -22,7 +22,30 @@ import java.util.Set;
 /** Dữ liệu và hàm dùng chung cho các test Flow 02 (giáo án huấn luyện). Mỗi test chạy trong transaction rồi huỷ. */
 @SpringBootTest
 @Transactional
+@org.springframework.context.annotation.Import(TrainingTestBase.FixedClock.class)
 public abstract class TrainingTestBase {
+
+    /**
+     * Ngày "hôm nay" của test: Thứ Tư gần nhất không sau ngày thật (giờ 10:00 Việt Nam, để dedupe thông báo theo giờ thật vẫn đúng) để luật Chủ nhật và hạn đặt trước một ngày
+     * cho kết quả giống nhau dù chạy test vào thứ mấy. Thứ Năm, Sáu, Bảy sau đó đặt được; TODAY + 4 là Chủ nhật.
+     */
+    protected static final LocalDate TODAY = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+            .with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.WEDNESDAY));
+    protected static final LocalDate THURSDAY = TODAY.plusDays(1);
+    protected static final LocalDate FRIDAY = TODAY.plusDays(2);
+    protected static final LocalDate SATURDAY = TODAY.plusDays(3);
+    protected static final LocalDate SUNDAY = TODAY.plusDays(4);
+    protected static final LocalDate MONDAY = TODAY.plusDays(5);
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class FixedClock {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        java.time.Clock fixedClock() {
+            var zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+            return java.time.Clock.fixed(TODAY.atTime(10, 0).atZone(zone).toInstant(), zone);
+        }
+    }
 
     @Autowired protected UserRepository users;
     @Autowired protected RoleRepository roles;

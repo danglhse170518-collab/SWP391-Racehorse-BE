@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** API giáo án: quyền theo vai trò và định dạng lỗi (400/401/403/404). */
 class TrainingPlanControllerTest extends TrainingControllerTestBase {
 
-    private final LocalDate today = LocalDate.now();
+    private final LocalDate today = TODAY;
 
     private Map<String, Object> planBody(TrainingPhase phase) {
         Map<String, Object> body = new LinkedHashMap<>();

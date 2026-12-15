@@ -38,6 +38,7 @@ public class ResponsibleStaffService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final AdmissionSettings settings;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /** Số ngựa đang phụ trách của từng HLV và bác sĩ đang hoạt động, ít nhất trước (người đầu danh sách là gợi ý). */
     @Transactional(readOnly = true)
@@ -133,6 +134,10 @@ public class ResponsibleStaffService {
         User oldVet = horse.getVet();
         horse.setTrainer(trainer);
         horse.setVet(vet);
+        if (!same(oldTrainer, trainer)) {
+            events.publishEvent(new HorseTrainerChanged(horse.getId(), oldTrainer == null ? null : oldTrainer.getId(),
+                    trainer == null ? null : trainer.getId()));
+        }
         if (trainer != null && !same(oldTrainer, trainer)) {
             planRepository.findByHorse_IdAndStatus(horse.getId(), PlanStatus.ACTIVE).forEach(p -> p.setTrainer(trainer));
             notificationService.notify(trainer, "Bạn phụ trách huấn luyện ngựa mới",

@@ -70,6 +70,7 @@ public class HorseServiceImpl implements HorseService {
     private final HorseAdmissionRepository admissions;
     private final MedicalRecordRepository medicalRecords;
     private final IncidentRepository incidents;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     @Override
@@ -577,7 +578,10 @@ public class HorseServiceImpl implements HorseService {
     @Transactional
     public int handOverTrainer(Long fromTrainerId, User to) {
         List<Horse> horses = horsesOfTrainer(fromTrainerId);
-        horses.forEach(h -> h.setTrainer(to));
+        horses.forEach(h -> {
+            h.setTrainer(to);
+            events.publishEvent(new com.rtms.service.HorseTrainerChanged(h.getId(), fromTrainerId, to == null ? null : to.getId()));
+        });
         return horses.size();
     }
 

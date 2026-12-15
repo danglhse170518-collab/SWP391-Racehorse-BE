@@ -1,8 +1,10 @@
 package com.rtms.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.rtms.entity.Horse;
 import com.rtms.entity.TrainingPlan;
 import com.rtms.entity.User;
+import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.TrainingPhase;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,19 +25,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** API buổi tập, chỉ số sinh tồn và cảnh báo: quyền theo vai trò, lỗi 400/403/409 và một đường đi trọn vẹn. */
 class TrainingSessionControllerTest extends TrainingControllerTestBase {
 
-    private final LocalDate today = LocalDate.now();
     private TrainingPlan plan;
 
     @BeforeEach
     void plan() {
-        plan = plan(horse, TrainingPhase.BUILD, today.minusDays(3), today.plusDays(30));
+        plan = plan(horse, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(30));
     }
 
     private Map<String, Object> sessionBody(LocalDate date, int distance, String intensity) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("sessionDate", date.toString());
-        body.put("startTime", "06:30");
-        body.put("endTime", "07:00");
+        body.put("shift", "MORNING");
         body.put("distanceM", distance);
         body.put("surface", "TURF");
         body.put("intensity", intensity);
@@ -50,6 +50,15 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
         return json.readTree(body).get("id").asLong();
     }
 
+    /** Buổi của hôm nay (đặt thẳng vào DB vì API chỉ đặt từ ngày mai) để thử hoàn thành, nhập chỉ số, đánh giá. */
+    private long todaySession(String intensity) {
+        var s = session(plan, TODAY, java.time.LocalTime.of(8, 0), 1600,
+                com.rtms.entity.enums.SessionIntensity.valueOf(intensity), com.rtms.entity.enums.SessionStatus.PLANNED);
+        s.setGroom(groom);
+        sessions.save(s);
+        return s.getId();
+    }
+
     @Test
     void anonymousIsUnauthorized() throws Exception {
         mvc.perform(get("/api/training-sessions")).andExpect(status().isUnauthorized());
@@ -58,55 +67,81 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
 
     @Test
     void onlyTheResponsibleTrainerAddsSessions() throws Exception {
-        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(today.plusDays(1), 1600, "LIGHT")))
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PLANNED"))
                 .andExpect(jsonPath("$.groomId").value(groom.getId())).andExpect(jsonPath("$.warnings.length()").value(0));
         for (var other : List.of(otherTrainer, vet, groom, owner)) {
-            mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(other)), sessionBody(today.plusDays(2), 1600, "LIGHT")))
+            mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(other)), sessionBody(FRIDAY, 1600, "LIGHT")))
                     .andExpect(status().isForbidden());
         }
     }
 
     @Test
-    void managerCanScheduleAndMissingEndTimeIs400AndOverlapIs409() throws Exception {
-        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(manager)), sessionBody(today.plusDays(1), 1600, "LIGHT")))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.endTime").value("07:00:00"));
+    void managerSchedulesMissingShiftIs400AndShiftRulesAre409WithCode() throws Exception {
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(manager)), sessionBody(THURSDAY, 1600, "LIGHT")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.shift").value("MORNING"))
+                .andExpect(jsonPath("$.startTime").value("08:00:00")).andExpect(jsonPath("$.endTime").value("12:00:00"));
 
-        Map<String, Object> noEnd = sessionBody(today.plusDays(2), 1600, "LIGHT");
-        noEnd.remove("endTime");
-        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), noEnd))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.endTime").value("Vui lòng nhập giờ kết thúc."));
+        Map<String, Object> noShift = sessionBody(FRIDAY, 1600, "LIGHT");
+        noShift.remove("shift");
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), noShift))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.shift").value("Vui lòng chọn ca tập (MORNING hoặc AFTERNOON)."));
 
-        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(today.plusDays(1), 1600, "LIGHT")))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(containsString("Trùng lịch")));
+        // cùng ngựa, cùng ca
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SHIFT_ALREADY_BOOKED_FOR_HORSE"));
+
+        // Head Trainer khác đặt ngựa của mình vào ca đã có người giữ
+        Horse other = horse("HF2090", "Bão Tố", 5, HealthStatus.ELIGIBLE);
+        other.setTrainer(otherTrainer);
+        horses.save(other);
+        TrainingPlan otherPlan = plan(other, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(30));
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", otherPlan.getId()).with(as(otherTrainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SHIFT_HELD"));
+    }
+
+    @Test
+    void fourthHorseInAShiftIsRefusedWithShiftFull() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            Horse h = horse("HF21" + i, "Ngựa " + i, 5, HealthStatus.ELIGIBLE);
+            TrainingPlan p = plan(h, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(30));
+            mvc.perform(withBody(post("/api/training-plans/{id}/sessions", p.getId()).with(as(trainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
+                    .andExpect(status().isCreated());
+        }
+        createSession(THURSDAY, "LIGHT");
+        Horse fourth = horse("HF2199", "Ngựa thứ tư", 5, HealthStatus.ELIGIBLE);
+        TrainingPlan p4 = plan(fourth, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(30));
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", p4.getId()).with(as(trainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SHIFT_FULL"));
     }
 
     @Test
     void bodyAndRuleErrorsAreReportedInVietnamese() throws Exception {
-        Map<String, Object> noSurface = sessionBody(today.plusDays(1), 1600, "LIGHT");
+        Map<String, Object> noSurface = sessionBody(THURSDAY, 1600, "LIGHT");
         noSurface.remove("surface");
         mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), noSurface))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.surface").value("Vui lòng chọn mặt sân."));
 
-        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(today.plusDays(1), 150, "LIGHT")))
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(THURSDAY, 150, "LIGHT")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("200 đến 5000")));
     }
 
     @Test
     void sessionOutsideTheTemplateComesBackWithWarnings() throws Exception {
-        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(today.plusDays(1), 4500, "LIGHT")))
+        mvc.perform(withBody(post("/api/training-plans/{id}/sessions", plan.getId()).with(as(trainer)), sessionBody(THURSDAY, 4500, "LIGHT")))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.warnings.length()").value(1))
                 .andExpect(jsonPath("$.warnings[0]").value(containsString("4500 m")));
     }
 
     @Test
     void boardIsForStaffAndGroomsButNotOwners() throws Exception {
-        createSession(today.plusDays(1), "LIGHT");
-        mvc.perform(get("/api/training-sessions").param("date", today.plusDays(1).toString()).with(as(trainer)))
+        createSession(THURSDAY, "LIGHT");
+        mvc.perform(get("/api/training-sessions").param("date", THURSDAY.toString()).with(as(trainer)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
-        mvc.perform(get("/api/training-sessions").param("date", today.plusDays(1).toString()).with(as(groom)))
+        mvc.perform(get("/api/training-sessions").param("date", THURSDAY.toString()).with(as(groom)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
-        mvc.perform(get("/api/training-sessions").param("date", today.plusDays(1).toString()).with(as(otherGroom)))
+        mvc.perform(get("/api/training-sessions").param("date", THURSDAY.toString()).with(as(otherGroom)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get("/api/training-sessions").with(as(owner))).andExpect(status().isForbidden());
     }
@@ -145,10 +180,10 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
 
     @Test
     void moveCancelAndAssignAreForTheTrainerOnly() throws Exception {
-        long id = createSession(today.plusDays(1), "LIGHT");
-        mvc.perform(withBody(put("/api/training-sessions/{id}", id).with(as(trainer)), sessionBody(today.plusDays(2), 1200, "LIGHT")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionDate").value(today.plusDays(2).toString()));
-        mvc.perform(withBody(put("/api/training-sessions/{id}", id).with(as(groom)), sessionBody(today.plusDays(3), 1200, "LIGHT")))
+        long id = createSession(THURSDAY, "LIGHT");
+        mvc.perform(withBody(put("/api/training-sessions/{id}", id).with(as(trainer)), sessionBody(FRIDAY, 1200, "LIGHT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionDate").value(FRIDAY.toString()));
+        mvc.perform(withBody(put("/api/training-sessions/{id}", id).with(as(groom)), sessionBody(SATURDAY, 1200, "LIGHT")))
                 .andExpect(status().isForbidden());
 
         mvc.perform(withBody(put("/api/training-sessions/{id}/groom", id).with(as(trainer)), Map.of("groomId", otherGroom.getId())))
@@ -166,7 +201,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
 
     @Test
     void ratingOutsideOneToFiveIsAFieldError() throws Exception {
-        long id = createSession(today, "LIGHT");
+        long id = todaySession("LIGHT");
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(trainer))).andExpect(status().isOk());
         mvc.perform(withBody(post("/api/training-sessions/{id}/evaluate", id).with(as(trainer)), Map.of("rating", 6)))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.rating").value("Điểm đánh giá từ 1 đến 5."));
@@ -174,7 +209,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
 
     @Test
     void vitalSignsAndAlertsAreForVetsAndTrainersOnly() throws Exception {
-        long id = createSession(today, "HEAVY");
+        long id = todaySession("HEAVY");
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(groom))).andExpect(status().isOk());
         Map<String, Object> vitals = Map.of("heartRateBpm", 230, "temperatureC", 38.0);
 
@@ -195,7 +230,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
 
     @Test
     void alertIsHandledOnceByTheVetOrTheResponsibleTrainer() throws Exception {
-        long id = createSession(today, "HEAVY");
+        long id = todaySession("HEAVY");
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(trainer))).andExpect(status().isOk());
         String body = mvc.perform(withBody(post("/api/training-sessions/{id}/vital-signs", id).with(as(vet)),
                 Map.of("heartRateBpm", 235, "temperatureC", 38.0))).andReturn().getResponse().getContentAsString();
@@ -211,7 +246,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
 
     @Test
     void fullPathFromPlanToEvaluation() throws Exception {
-        long id = createSession(today, "HEAVY");
+        long id = todaySession("HEAVY");
 
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(groom))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DONE"));

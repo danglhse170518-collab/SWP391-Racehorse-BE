@@ -26,7 +26,7 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     @Autowired TrainingPlanService planService;
     @Autowired EntityManager em;
 
-    private final LocalDate today = LocalDate.now();
+    private final LocalDate today = TODAY;
 
     private CreateTrainingPlanRequest request(TrainingPhase phase) {
         return new CreateTrainingPlanRequest(horse.getId(), template(phase).getId(), today, today.plusDays(28), "Tăng sức bền");

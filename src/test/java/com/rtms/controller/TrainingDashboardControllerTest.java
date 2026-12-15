@@ -31,7 +31,7 @@ class TrainingDashboardControllerTest extends TrainingControllerTestBase {
 
     @Test
     void dashboardShapeIncludesTodaySessions() throws Exception {
-        LocalDate today = LocalDate.now();
+        LocalDate today = TODAY;
         TrainingPlan plan = plan(horse, TrainingPhase.BUILD, today.minusDays(3), today.plusDays(30));
         session(plan, today, LocalTime.of(6, 0), 1400, SessionIntensity.LIGHT, SessionStatus.PLANNED);
         mvc.perform(get("/api/training/dashboard").with(as(trainer))).andExpect(status().isOk())

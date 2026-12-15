@@ -135,16 +135,17 @@ class TrainingRepositoryTest extends TrainingTestBase {
     }
 
     @Test
-    void futureDemandingFindsOnlyPlannedMediumAndHeavy() {
+    void futureDemandingFindsEveryOpenFutureSessionAndTheServiceFiltersByIntensity() {
         LocalDate today = LocalDate.now();
         TrainingPlan plan = plan(horse, TrainingPhase.BUILD, today, today.plusDays(30));
         TrainingSession heavy = session(plan, today.plusDays(2), null, 1600, SessionIntensity.HEAVY, SessionStatus.PLANNED);
         TrainingSession medium = session(plan, today.plusDays(3), null, 1600, SessionIntensity.MEDIUM, SessionStatus.PLANNED);
-        session(plan, today.plusDays(4), null, 1600, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        TrainingSession light = session(plan, today.plusDays(4), null, 1600, SessionIntensity.LIGHT, SessionStatus.PLANNED);
         session(plan, today.plusDays(5), null, 1600, SessionIntensity.HEAVY, SessionStatus.CANCELED);
 
+        // The query no longer filters by intensity: the service decides (Light is canceled only for injured or quarantined horses).
         assertThat(sessions.findFutureDemanding(horse.getId(), today)).extracting(TrainingSession::getId)
-                .containsExactlyInAnyOrder(heavy.getId(), medium.getId());
+                .containsExactlyInAnyOrder(heavy.getId(), medium.getId(), light.getId());
     }
 
     @Test

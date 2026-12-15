@@ -57,6 +57,9 @@ public class TrainingPlanService {
     private final TrainingSessionRepository sessions;
     private final TrainingLockRepository locks;
     private final EntityManager entityManager;
+    private final TrainingSessionPresenter presenter;
+    private final TrainingShiftService shifts;
+    private final java.time.Clock clock;
 
     /** Ngựa Đủ điều kiện nhưng chưa có giáo án, kèm ngày giáo án gần nhất kết thúc (null nếu chưa từng có). */
     public record Gap(Horse horse, LocalDate lastCovered) {
@@ -162,15 +165,15 @@ public class TrainingPlanService {
     public TrainingPlanResponse get(Long id, AuthUser user) {
         TrainingPlan plan = find(id);
         TrainingAccess.checkCanView(plan.getHorse(), user);
-        List<TrainingSessionResponse> list = sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(id).stream()
-                .map(TrainingSessionResponse::from).toList();
+        List<TrainingSessionResponse> list = presenter.many(
+                sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(id), user);
         return TrainingPlanResponse.from(plan, List.of(), list);
     }
 
     /** Ngựa chưa có giáo án đang áp dụng; Head Trainer chỉ thấy ngựa mình phụ trách. */
     @Transactional(readOnly = true)
     public List<UncoveredHorseResponse> uncoveredHorses(AuthUser user) {
-        return horsesWithoutPlan(LocalDate.now()).stream()
+        return horsesWithoutPlan(LocalDate.now(clock)).stream()
                 .filter(g -> user.role() != RoleCode.HEAD_TRAINER
                         || g.horse().getTrainer() != null && g.horse().getTrainer().getId().equals(user.id()))
                 .sorted(Comparator.comparing(Gap::lastCovered, Comparator.nullsFirst(Comparator.naturalOrder())))
@@ -189,11 +192,16 @@ public class TrainingPlanService {
             throw ApiException.badRequest("Giáo án này đã đóng.");
         }
         plan.setStatus(PlanStatus.CLOSED);
-        plan.setClosedAt(LocalDateTime.now());
-        for (TrainingSession s : sessions.findPlannedAfter(plan.getId(), LocalDate.now())) {
+        plan.setClosedAt(LocalDateTime.now(clock));
+        var actor = entityManager.getReference(com.rtms.entity.User.class, user.id());
+        var canceled = sessions.findPlannedAfter(plan.getId(), LocalDate.now(clock));
+        for (TrainingSession s : canceled) {
             s.setStatus(SessionStatus.CANCELED);
             s.setCancelReason("Giáo án đã đóng.");
+            s.setCanceledBy(actor);
+            s.setCanceledAt(LocalDateTime.now());
         }
+        canceled.forEach(s -> shifts.releaseIfEmpty(s.getSessionDate(), TrainingShiftService.shiftOf(s)));
         return TrainingPlanResponse.from(plan, List.of(), List.of());
     }
 

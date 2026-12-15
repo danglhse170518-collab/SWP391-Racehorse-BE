@@ -12,10 +12,22 @@ import org.springframework.http.HttpStatus;
 public class ApiException extends RuntimeException {
 
     private final HttpStatus status;
+    /** Mã máy đọc được cho FE phân biệt lỗi cùng status (ví dụ SHIFT_FULL); null ở các lỗi thường. */
+    private final String code;
 
     public ApiException(HttpStatus status, String message) {
+        this(status, null, message);
+    }
+
+    public ApiException(HttpStatus status, String code, String message) {
         super(message);
         this.status = status;
+        this.code = code;
+    }
+
+    /** 409 kèm mã lỗi, ví dụ {@code ApiException.conflict("SHIFT_FULL", "Ca đã đủ ngựa.")} */
+    public static ApiException conflict(String code, String message) {
+        return new ApiException(HttpStatus.CONFLICT, code, message);
     }
 
     /** 404, e.g. {@code ApiException.notFound("Không tìm thấy ngựa.")} */

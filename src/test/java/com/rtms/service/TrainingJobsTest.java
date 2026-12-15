@@ -20,7 +20,7 @@ class TrainingJobsTest extends TrainingTestBase {
     @Autowired TrainingJobs jobs;
     @Autowired TrainingCoverageService coverageService;
 
-    private final LocalDate today = LocalDate.now();
+    private final LocalDate today = TODAY;
     private TrainingPlan plan;
 
     @BeforeEach

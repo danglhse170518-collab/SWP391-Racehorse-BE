@@ -2,6 +2,7 @@ package com.rtms.entity;
 
 import com.rtms.entity.enums.SessionIntensity;
 import com.rtms.entity.enums.SessionStatus;
+import com.rtms.entity.enums.ShiftType;
 import com.rtms.entity.enums.Surface;
 import jakarta.persistence.*;
 import lombok.*;
@@ -45,6 +46,11 @@ public class TrainingSession {
     @Column(name = "end_time")
     private LocalTime endTime;
 
+    /** Ca đặt (sáng/chiều); null ở buổi cũ tạo trước khi có đặt theo ca. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private ShiftType shift;
+
     @Column(name = "distance_m", nullable = false)
     private Integer distanceM;
 
@@ -84,6 +90,14 @@ public class TrainingSession {
 
     @Column(name = "cancel_reason", length = 500)
     private String cancelReason;
+
+    /** Người huỷ; null khi hệ thống tự huỷ (khoá huấn luyện, chấn thương, đổi HLV). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "canceled_by")
+    private User canceledBy;
+
+    @Column(name = "canceled_at")
+    private LocalDateTime canceledAt;
 
     @OneToMany(mappedBy = "session", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default

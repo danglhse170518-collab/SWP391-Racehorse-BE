@@ -12,7 +12,7 @@
   - Headers: `Authorization, Content-Type`
 - **Xác thực JWT:**
   - Truyền header: `Authorization: Bearer <accessToken>`
-  - Thời hạn token mặc định: `480` phút (`app.jwt.expiration-minutes`)
+  - Thời hạn token mặc định: `1440` phút (24 giờ cố định, không gia hạn theo hoạt động) (`app.jwt.expiration-minutes`)
 - **Format phân trang (`PageResponse<T>`):** `page` bắt đầu từ `0`
   ```json
   {
@@ -655,3 +655,69 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 - Bác sĩ tạo lịch qua POST /api/preventive-care với {"horseId":12,"type":"VACCINATION","schedule":{"dueDate":"2030-02-10","repeatEveryDays":90,"note":"Tiêm nhắc"}}. Có ba loại VACCINATION, DEWORMING và FARRIER. Bỏ repeatEveryDays để tạo lịch thủ công một lần.
 - Bác sĩ và quản lý xem GET /api/preventive-care với horseId và status tùy chọn. Giao diện tô đỏ lịch có overdue bằng true. Bác sĩ sửa qua PUT /api/preventive-care/{id} với nội dung schedule, hoàn tất qua POST /api/preventive-care/{id}/complete hoặc hủy qua POST /api/preventive-care/{id}/cancel.
 - Hệ thống nhắc lúc 07:00 giờ Việt Nam trước hạn 7 ngày và 1 ngày. Lịch đến hạn chưa được nhắc lần cuối sẽ được nhắc bù một lần. Người nhận là bác sĩ phụ trách hoặc nhóm bác sĩ đang hoạt động nếu chưa có bác sĩ phù hợp. Chu kỳ kế tiếp tính từ ngày thực hiện.
+
+## Flow 02 · Kết quả buổi tập và phiên đăng nhập (change `flow2-evaluation-visibility`)
+
+### Trường mới trong phản hồi buổi tập
+Mọi API trả buổi tập (`GET /api/training-sessions`, `/{id}`, chi tiết giáo án, tạo/sửa/hoàn thành/đánh giá) có thêm:
+`heartRateBpm`, `temperatureC`, `speedKmh`, `vitalsRecordedAt` — lấy từ lần nhập mới nhất của bác sĩ, `null` khi chưa nhập.
+`distanceM` vẫn là **cự ly kế hoạch**, chưa có quãng đường thực tế.
+
+### Chủ ngựa xem lịch và kết quả
+`GET /api/owner/horses/{horseId}/training-sessions?page=0&size=20` (role `HORSE_OWNER`, `size` tối đa 50, `PageResponse`),
+sắp theo `sessionDate` giảm dần. Trả cả buổi sắp tới, đã tập và đã huỷ (kèm `cancelReason`). Ngựa của chủ khác: `403`.
+
+**Quy tắc che kết quả:** với chủ ngựa, buổi chưa được HLV đánh giá (`evaluatedAt == null`) có `rating`, `trainerComment` = `null`,
+`videoUrls` = `[]` và bốn trường chỉ số = `null`; trường lịch (ngày, giờ, cường độ, cự ly, trạng thái) vẫn hiện. Áp dụng cả ở
+`GET /api/training-sessions/{id}` và chi tiết giáo án. Sau khi đánh giá thì hiện đủ.
+
+### Thông báo bác sĩ
+Khi HLV lưu đánh giá, bác sĩ nhận thông báo (link `/vet/training-sessions/{id}`) ở mọi mức cường độ: bác sĩ phụ trách ngựa;
+chưa có thì bác sĩ trực ca của buổi; không ai trực thì mọi bác sĩ đang hoạt động. Không đổi hạn nhập chỉ số 24 giờ.
+
+### Phiên đăng nhập 24 giờ cố định
+`expiresAt` trong phản hồi đăng nhập cách lúc đăng nhập đúng 24 giờ (mặc định `app.jwt.expiration-minutes` = 1440), không gia hạn
+theo hoạt động; hết hạn thì mọi API trả `401`. **FE cần:** chuyển lưu token từ `sessionStorage` sang `localStorage`, tự đăng xuất khi
+`Date.now() >= expiresAt`, không lưu mật khẩu hay dữ liệu nhạy cảm khác.
+**Lưu ý BE:** `TokenBlacklist` nằm trong bộ nhớ, restart server làm mất danh sách thu hồi (token đã đăng xuất dùng lại được đến 24 giờ).
+Server deploy đã đặt biến `JWT_EXPIRATION_MINUTES` thì giá trị đó thắng mặc định mới: cần kiểm tra và bỏ/đổi thành 1440.
+
+## Flow 02 · Đặt buổi tập theo ca (change `flow2-shift-booking`) — **BREAKING**
+
+> BE và FE phải phát hành cùng lúc: request tạo/sửa buổi tập đổi hợp đồng (lần thứ hai liên tiếp sau khi thêm `endTime`).
+
+### Request tạo/sửa buổi tập
+`POST /api/training-plans/{planId}/sessions` và `PUT /api/training-sessions/{id}`:
+```json
+{ "sessionDate": "2026-12-17", "shift": "MORNING", "distanceM": 1400, "volume": "3 vòng",
+  "surface": "TURF", "intensity": "LIGHT", "groomId": 12 }
+```
+- **Bỏ** `startTime`, `endTime` (gửi lên sẽ bị bỏ qua). **Bắt buộc** `shift`: `MORNING` (08:00-12:00) hoặc `AFTERNOON` (13:00-17:00); thiếu thì `400` với `errors.shift`.
+- Response vẫn trả `startTime`, `endTime` (suy từ ca; buổi cũ trả giờ đã lưu và `shift = null`), thêm `shift`, `canceledAt`, `canceledByName` ("Hệ thống" khi tự huỷ; `null` ở buổi huỷ trước đây).
+
+### Luật cho FE chặn trước (BE vẫn kiểm tra)
+- Không chọn **Chủ nhật** (`400`, ngày nghỉ). Chỉ đặt từ **ngày mai** theo giờ Việt Nam (`400` khi đặt cho hôm nay, bất kể giờ).
+- **Sửa, dời, huỷ** được đến hết 23:59 hôm trước; từ 00:00 ngày tập: `409`, `code = TRAINING_DAY_LOCKED`. Ẩn nút sửa/huỷ từ ngày tập.
+  Ngoại lệ: **huỷ** vẫn được khi ngựa bị khoá huấn luyện, Chấn thương hoặc Cách ly; **đổi Groom** vẫn được trong ngày khi buổi còn "Đã lên lịch".
+- Mỗi ca: **một Head Trainer giữ ca** (người đặt đầu tiên), tối đa **3 ngựa** (cấu hình `training.max_horses_per_shift`). Huỷ buổi cuối thì ca được trả.
+
+### Mã lỗi mới trong body lỗi
+Body lỗi có thêm trường `code` (chỉ khi lỗi mang mã; lỗi thường không có trường này nên FE cũ không vỡ):
+
+| `code` | HTTP | Khi nào |
+| --- | --- | --- |
+| `SHIFT_HELD` | 409 | Ca đã có Head Trainer khác giữ |
+| `SHIFT_FULL` | 409 | Ca đã đủ 3 ngựa |
+| `SHIFT_ALREADY_BOOKED_FOR_HORSE` | 409 | Ngựa đã có buổi trong ca này |
+| `TRAINING_DAY_LOCKED` | 409 | Sửa/dời/huỷ từ ngày tập |
+
+### Tự động huỷ (hiển thị "Hệ thống")
+- Ngựa bị khoá huấn luyện: huỷ buổi Vừa/Nặng sắp tới; nếu ngựa **Chấn thương hoặc Cách ly** thì huỷ cả buổi **Nhẹ**. Ngựa khác trong ca vẫn tập.
+- **Đổi Head Trainer phụ trách** (một ngựa, hoặc chuyển hàng loạt khi vô hiệu hoá HLV): buổi Đã lên lịch/Tạm chặn từ hôm nay của ngựa bị huỷ, ca được trả, HLV mới nhận thông báo để đặt lại. Buổi Đang tập/Đã tập giữ nguyên.
+- Đóng giáo án: huỷ buổi sau hôm nay, ghi người đóng làm người huỷ.
+
+### Cảnh báo (không chặn)
+`warnings` có thêm dòng khi ca tập trùng ca khám định kỳ của khu chuồng của ngựa; buổi vẫn được lưu.
+
+### Vận hành
+JVM chạy `-Duser.timezone=Asia/Ho_Chi_Minh` (Dockerfile đã đặt). Chạy `database/mysql/V14__training_shift_booking.sql` (cột `shift`, `canceled_by`, `canceled_at`, bảng `training_shift_slots`); DB đang dùng `ddl-auto=update` tự có.
