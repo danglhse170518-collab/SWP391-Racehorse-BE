@@ -49,6 +49,8 @@ class DemoSeedTest {
                 java.util.stream.Collectors.counting())).values()).allSatisfy(n -> assertThat(n).isLessThanOrEqualTo(2L));
         assertThat(demo).filteredOn(h -> h.getCode().equals("DEMO-05"))
                 .allSatisfy(h -> assertThat(h.getGroom().getEmail()).isEqualTo("groom3@rtms.local"));
+        assertThat(demo).filteredOn(h -> h.getCode().equals("DEMO-02"))
+                .allSatisfy(h -> assertThat(h.getGroom().getEmail()).isEqualTo("groom4@rtms.local"));
         assertThat(users.findByEmailIgnoreCase("vet2@rtms.local")).hasValueSatisfying(v ->
                 assertThat(v.getRole().getCode()).isEqualTo(com.rtms.entity.enums.RoleCode.VETERINARIAN));
         // Hai bác sĩ chia ngựa demo: DEMO-04, DEMO-05 cho vet2, còn lại cho vet.

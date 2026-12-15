@@ -248,7 +248,7 @@ public class DataInitializer implements ApplicationRunner {
                 {"DEMO-01", "Gió Bấc", HorseSex.MALE, "Nâu hạt dẻ", ServicePackage.ADVANCED, "https://upload.wikimedia.org/wikipedia/commons/d/de/Nokota_Horses_cropped.jpg",
                         "owner.demo@rtms.local", "trainer@rtms.local", "groom@rtms.local", "Khu A"},
                 {"DEMO-02", "Mây Trắng", HorseSex.FEMALE, "Xám", ServicePackage.BASIC, "https://images.pexels.com/photos/52500/horse-herd-fog-nature-52500.jpeg?auto=compress&w=800",
-                        "owner.demo@rtms.local", "trainer@rtms.local", "groom@rtms.local", "Khu A"},
+                        "owner.demo@rtms.local", "trainer@rtms.local", "groom4@rtms.local", "Khu A"},
                 {"DEMO-03", "Tia Chớp", HorseSex.MALE, "Đen", ServicePackage.ADVANCED, "https://upload.wikimedia.org/wikipedia/commons/d/de/Nokota_Horses_cropped.jpg",
                         "owner1@rtms.local", "trainer@rtms.local", "groom2@rtms.local", "Khu B"},
                 {"DEMO-04", "Hoàng Kim", HorseSex.GELDING, "Vàng kem", ServicePackage.ADVANCED, "https://images.pexels.com/photos/52500/horse-herd-fog-nature-52500.jpeg?auto=compress&w=800",
@@ -336,22 +336,29 @@ public class DataInitializer implements ApplicationRunner {
 
     /** Dữ liệu demo cũ: groom2 chăm 3 ngựa, chuyển DEMO-05 cho groom3 để đúng giới hạn 2 ngựa. */
     private void rebalanceDemoGrooms() {
-        User groom2 = userRepository.findByEmailIgnoreCase("groom2@rtms.local").orElse(null);
-        User groom3 = userRepository.findByEmailIgnoreCase("groom3@rtms.local").orElse(null);
-        if (groom2 == null || groom3 == null) return;
-        horseRepository.findActiveWithStall().stream().filter(h -> "DEMO-05".equals(h.getCode()))
-                .filter(h -> h.getGroom() != null && h.getGroom().getId().equals(groom2.getId()))
+        moveDemoHorse("DEMO-05", "groom2@rtms.local", "groom3@rtms.local");
+        // DEMO-01 và DEMO-02 cùng HLV, cùng ca sáng: hai Groom khác nhau để không trùng Groom trong ca (GROOM_ALREADY_BOOKED).
+        moveDemoHorse("DEMO-02", "groom@rtms.local", "groom4@rtms.local");
+    }
+
+    /** Chuyển ngựa demo từ Groom này sang Groom khác (kèm ô chuồng, việc chăm sóc và buổi tập chưa làm) nếu chưa ai đổi. */
+    private void moveDemoHorse(String code, String fromEmail, String toEmail) {
+        User from = userRepository.findByEmailIgnoreCase(fromEmail).orElse(null);
+        User to = userRepository.findByEmailIgnoreCase(toEmail).orElse(null);
+        if (from == null || to == null) return;
+        horseRepository.findActiveWithStall().stream().filter(h -> code.equals(h.getCode()))
+                .filter(h -> h.getGroom() != null && h.getGroom().getId().equals(from.getId()))
                 .findFirst().ifPresent(h -> {
-                    h.setGroom(groom3);
-                    h.getStall().setGroom(groom3);
+                    h.setGroom(to);
+                    h.getStall().setGroom(to);
                     horseRepository.flush();
                     int tasks = jdbc.update("UPDATE care_tasks SET groom_id = ? WHERE horse_id = ? AND groom_id = ?"
-                            + " AND status = 'PENDING' AND task_date >= ?", groom3.getId(), h.getId(), groom2.getId(),
+                            + " AND status = 'PENDING' AND task_date >= ?", to.getId(), h.getId(), from.getId(),
                             java.sql.Date.valueOf(LocalDate.now()));
                     int sessions = jdbc.update("UPDATE training_sessions SET groom_id = ? WHERE groom_id = ?"
                             + " AND status = 'PLANNED' AND plan_id IN (SELECT id FROM training_plans WHERE horse_id = ?)",
-                            groom3.getId(), groom2.getId(), h.getId());
-                    log.info("Moved DEMO-05 to groom3 ({} care tasks, {} sessions)", tasks, sessions);
+                            to.getId(), from.getId(), h.getId());
+                    log.info("Moved {} to {} ({} care tasks, {} sessions)", code, toEmail, tasks, sessions);
                 });
     }
 
@@ -376,10 +383,7 @@ public class DataInitializer implements ApplicationRunner {
         }
         for (int i = 1; i <= 5; i++) {
             String code = String.format("DEMO-%02d", i);
-            // DEMO-02 cùng Groom và cùng ca với DEMO-01: lệch một ngày để không trùng Groom trong ca (GROOM_ALREADY_BOOKED).
-            List<LocalDate> horseDays = i == 2 ? days.stream().map(d -> d.plusDays(1))
-                    .map(d -> d.getDayOfWeek() == java.time.DayOfWeek.SUNDAY ? d.plusDays(1) : d).toList() : days;
-            optional("demo work " + code, () -> seedDemoHorseWork(code, today, horseDays));
+            optional("demo work " + code, () -> seedDemoHorseWork(code, today, days));
             // DEMO-05 để khẩu phần ở trạng thái chờ duyệt cho bác sĩ thử duyệt.
             boolean approve = i != 5;
             optional("demo diet " + code, () -> seedDemoDiet(code, approve));
