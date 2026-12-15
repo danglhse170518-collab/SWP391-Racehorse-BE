@@ -53,8 +53,11 @@ public class RoutineExamService {
                 .diagnosis(request.note() == null ? null : request.note().strip()).build();
         exam.setInjuryLocations(locations);
         exams.save(exam);
-        costs.record(horse, CostCategory.MEDICAL, exam.getExamFee(), "EXAM", exam.getId(),
-                "Khám định kỳ", exam.getExamDate().toLocalDate());
+        // Gói nâng cao đã gồm phí khám định kỳ: lưu phí trên phiếu nhưng không ghi chi phí cho chủ ngựa.
+        if (horse.effectivePackage() != com.rtms.entity.enums.ServicePackage.ADVANCED) {
+            costs.record(horse, CostCategory.MEDICAL, exam.getExamFee(), "EXAM", exam.getId(),
+                    "Khám định kỳ", exam.getExamDate().toLocalDate());
+        }
         horse.setHealthStatus(request.healthStatus());
         horse.setTreatmentFollowUp(request.healthStatus() != HealthStatus.ELIGIBLE);
         horse.setWeightKg(request.weightKg());

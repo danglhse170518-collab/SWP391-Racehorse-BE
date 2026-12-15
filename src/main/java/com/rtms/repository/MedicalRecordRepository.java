@@ -48,4 +48,11 @@ public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Lo
         LocalDate getScheduledFor();
         Long getExamId();
     }
+
+    /** Ngày khám định kỳ gần nhất của ngựa trước một ngày (gói cơ bản chỉ khám lại sau đủ số ngày). */
+    @Query("""
+            select max(m.examDate) from MedicalRecord m where m.horse.id = :horseId
+              and m.examType = com.rtms.entity.enums.ExamType.ROUTINE and m.examDate < :before""")
+    java.time.LocalDateTime lastRoutineBefore(@org.springframework.data.repository.query.Param("horseId") Long horseId,
+                                              @org.springframework.data.repository.query.Param("before") java.time.LocalDateTime before);
 }

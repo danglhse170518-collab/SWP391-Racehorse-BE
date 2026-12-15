@@ -285,7 +285,7 @@ public class TrainingSessionService {
 
     /** Buổi Vừa/Nặng xong: báo bác sĩ phụ trách ngựa nhập chỉ số trong 24 giờ (BR-16). Ngựa chưa có bác sĩ thì không có ai để báo. */
     private void notifyVetToRecordVitals(TrainingSession session) {
-        if (!session.getIntensity().isDemanding()) return;
+        if (!SessionIntensity.needsVitals(session.getIntensity(), session.getPlan().getHorse().effectivePackage())) return;
         Horse horse = session.getPlan().getHorse();
         if (horse.getVet() == null) return;
         notificationService.notify(horse.getVet(), "Cần nhập chỉ số sinh tồn cho " + horse.getName(),

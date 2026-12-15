@@ -35,6 +35,7 @@ public class RoutineExamScheduleService {
     private final NotificationRepository notifications;
     private final NotificationService notificationService;
     private final UserRepository users;
+    private final PackageSettings packageSettings;
 
     @Transactional(readOnly = true)
     public RoutineExamScheduleResponse currentWeek(AuthUser vet) {
@@ -92,6 +93,10 @@ public class RoutineExamScheduleService {
             throw ApiException.conflict("Ngựa không còn trong lịch khám này. Vui lòng tải lại danh sách.");
         }
         planning.requireAssignment(stall.getArea().getId(), date, vetId);
+        if (basicNotDue(horse, date)) {
+            throw ApiException.conflict("Ngựa gói cơ bản khám định kỳ tối đa 1 lần mỗi "
+                    + packageSettings.basicRoutineExamGapDays() + " ngày; chưa đến lượt khám.");
+        }
         if (exams.existsByHorse_IdAndRoutineScheduledFor(horse.getId(), date)) {
             throw ApiException.conflict("Đã lưu phiếu khám của ngựa cho lịch này.");
         }
@@ -112,8 +117,9 @@ public class RoutineExamScheduleService {
             LocalDate date = round.scheduledFor();
             for (var horse : byArea.getOrDefault(round.areaId(), List.of())) {
                 if (arrivedAfter(horse, date)) continue;
-                Stall stall = horse.getStall();
                 Long examId = completed.get(new ExamKey(horse.getId(), date));
+                if (examId == null && basicNotDue(horse, date)) continue;
+                Stall stall = horse.getStall();
                 Status status = examId != null ? Status.COMPLETED
                         : date.isAfter(today) ? Status.UPCOMING : date.isBefore(today) ? Status.OVERDUE : Status.DUE;
                 items.add(new Entry(round.areaId(), round.areaName(), stall.getId(), stall.getCode(), horse.getId(),
@@ -122,6 +128,13 @@ public class RoutineExamScheduleService {
             }
         }
         return items;
+    }
+
+    /** Gói cơ bản: đã khám định kỳ trong N ngày trước ngày này thì bỏ qua đợt này (gói nâng cao khám mọi đợt). */
+    boolean basicNotDue(Horse horse, LocalDate date) {
+        if (horse.effectivePackage() != com.rtms.entity.enums.ServicePackage.BASIC) return false;
+        var last = exams.lastRoutineBefore(horse.getId(), date.atStartOfDay());
+        return last != null && last.toLocalDate().plusDays(packageSettings.basicRoutineExamGapDays()).isAfter(date);
     }
 
     private static boolean arrivedAfter(Horse horse, LocalDate date) {

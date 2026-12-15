@@ -151,8 +151,13 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
 
         TrainingSession inTime = done(SessionIntensity.MEDIUM, 23);
         assertThat(vitalService.record(inTime.getId(), vitals(160, "38.0"), auth(vet)).id()).isNotNull();
+        // Gói cơ bản: buổi Nhẹ nhập lúc nào cũng được. Gói nâng cao: mọi buổi đều phải nhập trong 24 giờ.
+        horse.setServicePackage(com.rtms.entity.enums.ServicePackage.BASIC);
         TrainingSession lightAnyTime = done(SessionIntensity.LIGHT, 100);
         assertThat(vitalService.record(lightAnyTime.getId(), vitals(120, "37.5"), auth(vet)).id()).isNotNull();
+        horse.setServicePackage(com.rtms.entity.enums.ServicePackage.ADVANCED);
+        TrainingSession lateLightAdvanced = done(SessionIntensity.LIGHT, 30);
+        assertRejected(() -> vitalService.record(lateLightAdvanced.getId(), vitals(120, "37.5"), auth(vet)), HttpStatus.BAD_REQUEST, "quá 24 giờ");
     }
 
     // ---- ngưỡng và cảnh báo --------------------------------------------------------------------------

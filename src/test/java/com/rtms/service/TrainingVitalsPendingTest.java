@@ -34,7 +34,18 @@ class TrainingVitalsPendingTest extends TrainingTestBase {
 
     @BeforeEach
     void plan() {
+        // Quy tắc buổi Vừa/Nặng mới cần chỉ số là của gói cơ bản; gói nâng cao kiểm tra riêng bên dưới.
+        horse.setServicePackage(com.rtms.entity.enums.ServicePackage.BASIC);
         plan = plan(horse, TrainingPhase.BUILD, today.minusDays(5), today.plusDays(30));
+    }
+
+    @Test
+    void advancedPackageNeedsVitalsAfterLightSessionsToo() {
+        horse.setServicePackage(com.rtms.entity.enums.ServicePackage.ADVANCED);
+        TrainingSession light = session(plan, today, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        sessionService.complete(light.getId(), auth(trainer));
+        assertThat(notifications.findAll()).anySatisfy(n -> assertThat(n.getTitle()).startsWith("Cần nhập chỉ số sinh tồn"));
+        assertThat(vitalService.pending(auth(vet))).extracting(p -> p.sessionId()).contains(light.getId());
     }
 
     private TrainingSession done(TrainingPlan p, SessionIntensity intensity, long completedHoursAgo) {

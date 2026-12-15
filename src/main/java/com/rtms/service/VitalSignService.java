@@ -112,9 +112,10 @@ public class VitalSignService {
         return sent;
     }
 
-    /** Buổi Vừa/Nặng: chỉ nhập trong 24 giờ sau khi xong; buổi Nhẹ nhập lúc nào cũng được. */
+    /** Buổi Vừa/Nặng và mọi buổi của gói nâng cao: chỉ nhập trong 24 giờ sau khi xong; buổi Nhẹ gói cơ bản nhập lúc nào cũng được. */
     private void checkEntryWindow(TrainingSession session) {
-        if (!session.getIntensity().isDemanding()) return;
+        if (!com.rtms.entity.enums.SessionIntensity.needsVitals(session.getIntensity(),
+                session.getPlan().getHorse().effectivePackage())) return;
         LocalDateTime doneAt = session.getCompletedAt() != null ? session.getCompletedAt()
                 : session.getSessionDate().plusDays(1).atStartOfDay();
         if (LocalDateTime.now().isAfter(doneAt.plus(ENTRY_WINDOW))) {

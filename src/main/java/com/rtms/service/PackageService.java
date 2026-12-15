@@ -79,16 +79,23 @@ public class PackageService {
     public com.rtms.dto.response.PackageCatalogResponse catalog() {
         int basicSessions = settings.basicMaxSessionsPerWeek();
         int basicRaces = settings.basicMaxRacesPerMonth();
+        int examGap = settings.basicRoutineExamGapDays();
         java.util.List<String> common = java.util.List.of("Ô chuồng riêng và Groom chăm sóc hằng ngày",
-                "Khẩu phần do HLV đề xuất, bác sĩ duyệt", "Khám định kỳ và xử lý sự cố sức khoẻ");
+                "Khẩu phần do HLV đề xuất, bác sĩ duyệt", "Bác sĩ xử lý sự cố sức khoẻ");
         var basic = new com.rtms.dto.response.PackageCatalogResponse.PackageOption(ServicePackage.BASIC.name(),
                 ServicePackage.BASIC.label(), settings.monthlyFee(ServicePackage.BASIC), basicSessions, false, true, basicRaces,
+                examGap, false, false,
                 concat(common, "Huấn luyện tối đa " + basicSessions + " buổi mỗi tuần, cường độ Nhẹ hoặc Vừa",
-                        "Đăng ký tối đa " + basicRaces + " giải đua mỗi tháng"));
+                        "Đăng ký tối đa " + basicRaces + " giải đua mỗi tháng",
+                        "Khám định kỳ tối đa 1 lần mỗi " + examGap + " ngày, tính phí khám",
+                        "Bác sĩ nhập sinh hiệu sau buổi tập cường độ Vừa"));
         var advanced = new com.rtms.dto.response.PackageCatalogResponse.PackageOption(ServicePackage.ADVANCED.name(),
                 ServicePackage.ADVANCED.label(), settings.monthlyFee(ServicePackage.ADVANCED), null, true, true, null,
+                null, true, true,
                 concat(common, "Huấn luyện không giới hạn số buổi theo giáo án của HLV",
-                        "Tập cả cường độ Nặng (tốc độ, chuẩn bị đua)", "Đăng ký giải đua không giới hạn"));
+                        "Tập cả cường độ Nặng (tốc độ, chuẩn bị đua)", "Đăng ký giải đua không giới hạn",
+                        "Khám định kỳ mọi đợt theo lịch của khu chuồng, đã gồm phí khám",
+                        "Bác sĩ nhập sinh hiệu sau mọi buổi tập, vượt ngưỡng thì cảnh báo ngay"));
         return new com.rtms.dto.response.PackageCatalogResponse(java.util.List.of(basic, advanced), settings.paymentDueDays());
     }
 
@@ -103,6 +110,9 @@ public class PackageService {
         settings.save(PackageSettings.ADVANCED_FEE, req.advancedMonthlyFee(), "Advanced package monthly fee (VND)");
         settings.save(PackageSettings.BASIC_SESSIONS, req.basicMaxSessionsPerWeek(), "Most training sessions a week for a Basic package horse");
         settings.save(PackageSettings.PAYMENT_DUE_DAYS, req.paymentDueDays(), "Days an owner has to choose a package and pay the first month");
+        if (req.basicRoutineExamGapDays() != null) {
+            settings.save(PackageSettings.BASIC_EXAM_GAP, req.basicRoutineExamGapDays(), "Fewest days between routine exams of a Basic package horse");
+        }
         if (req.basicMaxRacesPerMonth() != null) {
             settings.save(PackageSettings.BASIC_RACES, req.basicMaxRacesPerMonth(), "Most races a month for a Basic package horse");
         }

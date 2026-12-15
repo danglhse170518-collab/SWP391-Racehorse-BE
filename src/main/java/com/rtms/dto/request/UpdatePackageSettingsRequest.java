@@ -16,10 +16,18 @@ public record UpdatePackageSettingsRequest(
         @Max(value = 30, message = "Tối đa 30 ngày.") Integer paymentDueDays,
         /** Không gửi: giữ số hiện tại. */
         @Min(value = 1, message = "Ít nhất 1 giải mỗi tháng.") @Max(value = 31, message = "Tối đa 31 giải mỗi tháng.")
-        Integer basicMaxRacesPerMonth
+        Integer basicMaxRacesPerMonth,
+        /** Không gửi: giữ số hiện tại. */
+        @Min(value = 7, message = "Gói cơ bản khám định kỳ cách nhau ít nhất 7 ngày.") @Max(value = 90, message = "Tối đa 90 ngày.")
+        Integer basicRoutineExamGapDays
 ) {
     public UpdatePackageSettingsRequest(Integer basicMonthlyFee, Integer advancedMonthlyFee, Integer basicMaxSessionsPerWeek,
                                         Integer paymentDueDays) {
-        this(basicMonthlyFee, advancedMonthlyFee, basicMaxSessionsPerWeek, paymentDueDays, null);
+        this(basicMonthlyFee, advancedMonthlyFee, basicMaxSessionsPerWeek, paymentDueDays, null, null);
+    }
+
+    public UpdatePackageSettingsRequest(Integer basicMonthlyFee, Integer advancedMonthlyFee, Integer basicMaxSessionsPerWeek,
+                                        Integer paymentDueDays, Integer basicMaxRacesPerMonth) {
+        this(basicMonthlyFee, advancedMonthlyFee, basicMaxSessionsPerWeek, paymentDueDays, basicMaxRacesPerMonth, null);
     }
 }

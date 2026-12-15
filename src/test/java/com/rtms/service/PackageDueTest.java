@@ -49,6 +49,9 @@ class PackageDueTest extends TrainingTestBase {
         assertThat(catalog.packages().get(1).maxSessionsPerWeek()).isNull();
         assertThat(catalog.packages()).extracting(p -> p.heavyTraining()).containsExactly(false, true);
         assertThat(catalog.packages()).extracting(p -> p.maxRacesPerMonth()).containsExactly(1, null);
+        assertThat(catalog.packages()).extracting(p -> p.routineExamGapDays()).containsExactly(28, null);
+        assertThat(catalog.packages()).extracting(p -> p.routineExamIncluded()).containsExactly(false, true);
+        assertThat(catalog.packages()).extracting(p -> p.vitalsEverySession()).containsExactly(false, true);
         assertThat(catalog.paymentDueDays()).isEqualTo(3);
 
         assertThatThrownBy(() -> packages.updateSettings(new UpdatePackageSettingsRequest(15_000, 15_000, 3, 3), auth(manager)))

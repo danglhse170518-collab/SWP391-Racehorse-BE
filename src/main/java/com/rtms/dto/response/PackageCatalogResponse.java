@@ -7,8 +7,12 @@ import java.util.List;
 public record PackageCatalogResponse(List<PackageOption> packages, int paymentDueDays) {
 
     /**
-     * maxSessionsPerWeek, maxRacesPerMonth null: không giới hạn. heavyTraining: được tập cường độ Nặng.
+     * maxSessionsPerWeek, maxRacesPerMonth, routineExamGapDays null: không giới hạn (gói nâng cao khám mọi đợt của khu).
+     * heavyTraining: được tập cường độ Nặng. routineExamIncluded: phí khám định kỳ đã gồm trong gói.
+     * vitalsEverySession: bác sĩ nhập sinh hiệu sau mọi buổi (gói cơ bản chỉ buổi Vừa).
      */
     public record PackageOption(String code, String label, BigDecimal monthlyFee, Integer maxSessionsPerWeek,
-                                boolean heavyTraining, boolean raceEntry, Integer maxRacesPerMonth, List<String> features) {}
+                                boolean heavyTraining, boolean raceEntry, Integer maxRacesPerMonth,
+                                Integer routineExamGapDays, boolean routineExamIncluded, boolean vitalsEverySession,
+                                List<String> features) {}
 }

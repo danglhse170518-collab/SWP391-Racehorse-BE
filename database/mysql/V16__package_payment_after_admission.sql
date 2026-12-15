@@ -16,3 +16,8 @@ SELECT 'package.payment_due_days', '3', 'Days an owner has to choose a package a
 INSERT INTO system_settings (setting_key, setting_value, description)
 SELECT 'package.basic.max_races_per_month', '1', 'Most races a month for a Basic package horse'
  WHERE NOT EXISTS (SELECT 1 FROM system_settings WHERE setting_key = 'package.basic.max_races_per_month');
+
+-- Gói cơ bản khám định kỳ cách nhau ít nhất N ngày (gói nâng cao khám mọi đợt của khu, đã gồm phí khám).
+INSERT INTO system_settings (setting_key, setting_value, description)
+SELECT 'package.basic.routine_exam_gap_days', '28', 'Fewest days between routine exams of a Basic package horse'
+ WHERE NOT EXISTS (SELECT 1 FROM system_settings WHERE setting_key = 'package.basic.routine_exam_gap_days');

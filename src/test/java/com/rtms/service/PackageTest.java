@@ -43,6 +43,37 @@ class PackageTest extends TrainingTestBase {
         assertThat(packages.downgradeWarnings(horse)).singleElement().asString().contains("1 buổi tập cường độ Nặng");
     }
 
+    @Autowired RoutineExamService routineExams;
+
+    @Test
+    void routineExamFeeIsIncludedInAdvancedButChargedForBasic() {
+        var request = new com.rtms.dto.request.RoutineExamRequest(HealthStatus.ELIGIBLE, new BigDecimal("450"), null, null, null,
+                new BigDecimal("50000"), null, null);
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        var advanced = routineExams.record(horse.getId(), auth(vet), request);
+        assertThat(costs.findBySourceTypeAndSourceId("EXAM", advanced.id())).isEmpty();
+
+        horse.setServicePackage(ServicePackage.BASIC);
+        var basic = routineExams.record(horse.getId(), auth(vet), request);
+        assertThat(costs.findBySourceTypeAndSourceId("EXAM", basic.id())).singleElement()
+                .satisfies(c -> assertThat(c.getAmount()).isEqualByComparingTo("50000"));
+    }
+
+    @Autowired RoutineExamScheduleService routineSchedule;
+
+    @Test
+    void basicPackageGetsARoutineExamAtMostOnceEveryFourWeeks() {
+        var request = new com.rtms.dto.request.RoutineExamRequest(HealthStatus.ELIGIBLE, new BigDecimal("450"), null, null, null,
+                null, null, null);
+        routineExams.record(horse.getId(), auth(vet), request);
+        LocalDate today = LocalDate.now();
+        horse.setServicePackage(ServicePackage.BASIC);
+        assertThat(routineSchedule.basicNotDue(horse, today.plusDays(14))).isTrue();
+        assertThat(routineSchedule.basicNotDue(horse, today.plusDays(28))).isFalse();
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        assertThat(routineSchedule.basicNotDue(horse, today.plusDays(14))).isFalse();
+    }
+
     @Test
     void basicPackageAllowsAtMostThreeSessionsAWeek() {
         TrainingPlan plan = plan(horse, TrainingPhase.BASE, LocalDate.now(), LocalDate.now().plusDays(30));
