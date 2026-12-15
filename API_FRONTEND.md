@@ -539,9 +539,13 @@ Manager không thấy bản nháp qua danh sách ngựa. Đường đọc trực
   {
     "maxFileBytes": -1,
     "maxRequestBytes": -1,
-    "photoTypes": ["image/jpeg", "image/png", "image/webp"]
+    "photoTypes": ["image/jpeg", "image/png", "image/webp"],
+    "maxVideoFileBytes": 104857600,
+    "maxVideoFiles": 10,
+    "videoTypes": ["video/mp4", "video/webm", "video/quicktime"]
   }
   ```
+  Ba trường video là mới (các trường cũ giữ nguyên). `maxVideoFileBytes` mặc định 100 MB, đổi bằng biến môi trường `UPLOAD_MAX_VIDEO_BYTES` (`-1` = không giới hạn).
 
 ---
 
@@ -721,3 +725,38 @@ Body lỗi có thêm trường `code` (chỉ khi lỗi mang mã; lỗi thường
 
 ### Vận hành
 JVM chạy `-Duser.timezone=Asia/Ho_Chi_Minh` (Dockerfile đã đặt). Chạy `database/mysql/V14__training_shift_booking.sql` (cột `shift`, `canceled_by`, `canceled_at`, bảng `training_shift_slots`); DB đang dùng `ddl-auto=update` tự có.
+
+## Flow 02 · Sửa lỗi Flow 2 và đánh giá kèm video (change `flow2-backend-fixes-and-video-upload`)
+
+Không có thay đổi phá vỡ: JSON `evaluate` cũ vẫn dùng được. Không cần migration.
+
+### `POST /api/training-sessions/{id}/evaluate` (HLV phụ trách)
+Chọn hành vi theo `Content-Type`:
+- `application/json`: như cũ (`rating`, `comment`, `videoUrls` là link http/https, tối đa 10).
+- `multipart/form-data`: `rating` (bắt buộc, 1-5), `comment` (tuỳ chọn, ≤ 1000 ký tự), `videos` (1-10 file, gửi lặp lại part tên `videos`).
+```bash
+curl -X POST "$API/api/training-sessions/123/evaluate" -H "Authorization: Bearer $TOKEN" \
+  -F rating=5 -F "comment=Chạy đều" -F "videos=@a.mp4;type=video/mp4" -F "videos=@b.webm;type=video/webm"
+```
+- Video: MP4, WebM, MOV; BE kiểm tra cả nội dung thật. Tên file lưu trên Cloudinary do server tạo (UUID); `videoUrls` là URL `https://` tuyệt đối, đúng thứ tự gửi, mở thẳng trên tab mới, không cần header Authorization. Cùng URL ở phản hồi evaluate và `GET /api/training-sessions/{id}`.
+- Nguyên tử: một file lỗi thì không file nào được lưu, buổi chưa bị đánh dấu đã đánh giá, HLV gửi lại được trong hạn 48 giờ.
+- Chủ ngựa chỉ thấy `videoUrls` khi `evaluatedAt != null` và là chủ của ngựa đó (chủ khác: 403).
+- Lỗi: `400` (rating sai, nhận xét dài, 0 hoặc >10 file, file rỗng, đã đánh giá, quá 48 giờ, chưa `DONE`), `403` (không phải HLV phụ trách; kiểm tra trước khi lưu file), `413` (file quá `maxVideoFileBytes`), `415` (không phải MP4/WebM/MOV hoặc nội dung không khớp), `502` (Cloudinary lỗi), `503` (chưa cấu hình Cloudinary). Dùng `GET /api/upload-limits` để FE kiểm tra trước khi gửi.
+
+### Mã lỗi và luật mới
+| API | Điều kiện | Lỗi |
+|---|---|---|
+| `POST /api/training-plans` | `startDate` trước hôm nay (giờ VN) | `400` |
+| `POST/PUT` buổi tập, `PUT /api/training-sessions/{id}/groom` | Groom đã có buổi cùng ngày và ca (bỏ qua `CANCELED`, `MISSED`, chính buổi đang sửa; `BLOCKED` vẫn chiếm) | `409`, `code = GROOM_ALREADY_BOOKED` |
+| `PUT /api/training-sessions/{id}/groom` | buổi quá ngày (`sessionDate` < hôm nay) | `400` |
+| `POST /api/training-sessions/{id}/complete` | ngựa `INJURED`/`QUARANTINE` (mọi cường độ) | `409`; hủy buổi với lý do sức khỏe |
+| `POST /api/training-sessions/{id}/cancel` | buổi Vừa/Nặng `IN_PROGRESS` hoặc đã đến ngày tập khi ngựa `MONITORING` | được hủy (kèm lý do); buổi Nhẹ vẫn `409 TRAINING_DAY_LOCKED` |
+| `POST /api/training-sessions/{id}/vital-signs` | buổi đã có sinh hiệu | `409`, `code = VITALS_ALREADY_RECORDED` |
+| `POST .../vital-signs` | `speedKmh` ngoài (0, 90], `weightKg` ngoài (0, 1500] | `400` |
+
+### Cấu hình triển khai
+- `UPLOAD_MAX_VIDEO_BYTES` (byte mỗi video, mặc định 104857600).
+- `UPLOAD_MAX_REQUEST_SIZE` cần đủ cho 10 video (ví dụ 1100MB) hoặc để `-1`; phải lớn hơn `UPLOAD_MAX_FILE_SIZE` nếu cả hai được đặt.
+- Giới hạn Spring multipart chung (`UPLOAD_MAX_FILE_SIZE`, `UPLOAD_MAX_REQUEST_SIZE`) áp dụng trước giới hạn video: nếu đặt nhỏ hơn `maxVideoFileBytes` thì video bị `413` dù `/api/upload-limits` báo số lớn hơn.
+- MOV cũ không có `ftyp` hoặc file gửi với Content-Type rỗng/`application/octet-stream` bị `415`.
+- Cloudinary: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`; key cần quyền upload video và thư mục `rtms/training/videos`. Gói miễn phí giới hạn video 100 MB.
