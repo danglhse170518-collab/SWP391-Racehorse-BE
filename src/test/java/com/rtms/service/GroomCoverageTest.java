@@ -34,6 +34,7 @@ class GroomCoverageTest extends TrainingTestBase {
     @Autowired GroomAssignmentService assignments;
     @Autowired CareTaskRepository careTasks;
     @Autowired StaffAccountService staffAccounts;
+    @Autowired IncidentService incidents;
 
     private final LocalDate today = LocalDate.now();
 
@@ -78,6 +79,8 @@ class GroomCoverageTest extends TrainingTestBase {
         assertThat(pending.getGroom().getId()).isEqualTo(otherGroom.getId());
         assertThat(titlesOf(otherGroom)).contains("Bạn được phân công trực thay");
         CareAccess.checkCanViewHorse(horse, auth(otherGroom)); // Groom trực thay xem và báo sự cố được
+        assertThat(incidents.reportableHorses(otherGroom.getId())).extracting(h -> h.id()).contains(horse.getId());
+        assertThat(incidents.reportableHorses(groom.getId())).extracting(h -> h.id()).doesNotContain(horse.getId());
 
         // Việc đã làm giữ đúng người thực hiện; việc chưa làm trả về Groom chính khi quay lại.
         CareTask done = task(horse, otherGroom, today);

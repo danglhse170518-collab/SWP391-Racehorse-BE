@@ -56,7 +56,8 @@ public class IncidentService {
 
     @Transactional(readOnly = true)
     public List<ReportableHorse> reportableHorses(Long groomId) {
-        return horses.findActiveForGroom(groomId).stream()
+        // Ngựa Groom đang chăm hôm nay: ngựa chính không có người trực thay và ngựa đang trực thay.
+        return GroomAssignmentService.horsesCaredToday(groomId).stream()
                 .map(h -> new ReportableHorse(h.getId(), h.getName(), h.getCode(), h.getStall().getCode())).toList();
     }
 

@@ -84,6 +84,12 @@ public class GroomAssignmentService {
         return service == null ? primaryOf(horse) : service.groomOn(horse, date);
     }
 
+    /** Ngựa Groom đang chăm hôm nay (chính hoặc trực thay). */
+    static List<Horse> horsesCaredToday(Long groomId) {
+        GroomAssignmentService service = instance;
+        return service == null ? List.of() : service.horsesCaredBy(groomId, LocalDate.now());
+    }
+
     /** Khu có ngựa Groom đang chăm hôm nay. */
     static Set<Integer> areasCaredToday(Long groomId) {
         GroomAssignmentService service = instance;
