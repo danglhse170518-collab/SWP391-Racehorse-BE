@@ -37,6 +37,7 @@ class StaffAccountControllerTest {
     @Autowired UserRepository users;
     @Autowired RoleRepository roles;
     @Autowired PasswordEncoder encoder;
+    @Autowired com.rtms.config.AppProperties appProperties;
 
     private User createUser(RoleCode role) {
         int n = SEQ.incrementAndGet();
@@ -77,7 +78,12 @@ class StaffAccountControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[?(@.role != 'CLUB_MANAGER')]").isEmpty())
-                .andExpect(jsonPath("$.items[?(@.role == 'CLUB_MANAGER')]").isNotEmpty());
+                .andExpect(jsonPath("$.items[?(@.role == 'CLUB_MANAGER')]").isNotEmpty())
+                // Quản lý gốc (ADMIN_EMAIL) không hiện trong danh sách.
+                .andExpect(jsonPath("$.items[?(@.email == '" + appProperties.seed().adminEmail() + "')]").isEmpty());
+        mvc.perform(get("/api/staff-accounts").param("q", appProperties.seed().adminEmail())
+                        .header(HttpHeaders.AUTHORIZATION, auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
         mvc.perform(get("/api/staff-accounts").param("group", "staff").param("size", "100")
                         .header(HttpHeaders.AUTHORIZATION, auth))
                 .andExpect(status().isOk())

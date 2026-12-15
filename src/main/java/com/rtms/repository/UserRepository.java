@@ -24,15 +24,19 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findByRole_CodeAndActiveTrue(RoleCode code);
 
-    /** Tìm tài khoản theo vai trò, trạng thái và từ khoá (search đã ở dạng '%từ khoá%' viết thường, hoặc null). */
+    /**
+     * Tìm tài khoản theo vai trò, trạng thái và từ khoá (search đã ở dạng '%từ khoá%' viết thường, hoặc null);
+     * hidden: email viết thường của tài khoản không hiện trong danh sách (quản lý gốc), hoặc null.
+     */
     @Query("""
             select u from User u
             where u.role.code in :roles
+              and (:hidden is null or lower(u.email) <> :hidden)
               and (:active is null or u.active = :active)
               and (:search is null or lower(u.fullName) like :search
                    or lower(u.email) like :search or u.phone like :search)
             """)
-    Page<User> searchAccounts(Collection<RoleCode> roles, Boolean active, String search, Pageable pageable);
+    Page<User> searchAccounts(Collection<RoleCode> roles, Boolean active, String search, String hidden, Pageable pageable);
 
     /** Chủ ngựa chưa xác minh email, tạo trước thời điểm cho trước và chưa có hồ sơ ngựa nào. */
     @Query("""

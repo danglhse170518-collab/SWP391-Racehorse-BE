@@ -60,6 +60,7 @@ public class StaffAccountService {
     private final StaffProfileRepository staffProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final StallService stallService;
+    private final com.rtms.config.AppProperties appProperties;
     private final HorseService horseService;
     private final CareTaskService careTaskService;
     private final NotificationService notificationService;
@@ -98,7 +99,8 @@ public class StaffAccountService {
         if (role != null && !roles.contains(role)) {
             result = Page.empty(pageable); // vai trò không thuộc nhóm đang xem
         } else {
-            result = userRepository.searchAccounts(role != null ? java.util.EnumSet.of(role) : roles, active, like, pageable);
+            result = userRepository.searchAccounts(role != null ? java.util.EnumSet.of(role) : roles, active, like,
+                    hiddenAccount(), pageable);
         }
         Map<Long, StaffProfile> profiles = staffProfileRepository
                 .findAllById(result.getContent().stream().map(User::getId).toList()).stream()
@@ -371,6 +373,12 @@ public class StaffAccountService {
                 + (p.getSpecialty() == null ? "" : ", " + p.getSpecialty())
                 + (p.getExperienceYears() == null ? "" : ", " + p.getExperienceYears() + " năm")
                 + (p.getHiredDate() == null ? "" : ", vào làm " + CareAccess.date(p.getHiredDate()));
+    }
+
+    /** Quản lý gốc (ADMIN_EMAIL) không hiện trong danh sách nhân sự; vẫn đăng nhập và làm việc bình thường. */
+    private String hiddenAccount() {
+        String email = appProperties.seed() == null ? null : appProperties.seed().adminEmail();
+        return email == null || email.isBlank() ? null : email.trim().toLowerCase(Locale.ROOT);
     }
 
     private User load(Long id) {
