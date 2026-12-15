@@ -195,6 +195,15 @@ lúc kê đơn, nên khi Groom xác nhận đã cho thuốc thì không trừ kh
 Cuối tháng, tổng chi phí vật tư dùng chung của mỗi khu được chia đều cho các ngựa ở khu trong tháng (theo lịch sử vào/ra
 ô chuồng), ghi thành chi phí loại "Vật tư dùng chung" của từng ngựa; số lẻ cộng vào ngựa đầu tiên. Chạy lại không ghi trùng.
 
+## Ngựa rời trung tâm (BR-10)
+
+`POST /api/horses/{id}/departure` (Club Manager): `{ type: RETIRED | SOLD | WITHDRAWN | DECEASED, departureDate, note? }`.
+Chỉ cho ngựa đang ở trung tâm; ngày rời không ở tương lai và không trước ngày nhập chuồng. Hệ thống giải phóng ô chuồng
+(ghi giờ ra khỏi ô), huỷ buổi tập và việc chăm sóc chưa làm từ ngày rời, huỷ lượt đăng ký đua sắp tới (xoá phí chưa vào
+hoá đơn), đóng giáo án, khẩu phần và lịch chăm sóc phòng ngừa; báo chủ ngựa, HLV, bác sĩ, Groom. Lịch sử được giữ;
+ngựa đã rời không hoạt động lại (quay lại phải làm hồ sơ nhập chuồng mới). Ngừng tính phí và hoá đơn cuối làm ở Flow 06
+dựa vào `horses.departed_at`.
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,
