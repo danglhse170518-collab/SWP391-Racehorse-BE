@@ -118,6 +118,24 @@ public class DataInitializer implements ApplicationRunner {
         }
         lowerPackageFeesForDemo();
         groomLimitTwo();
+        allowHorseWithoutPhoto();
+    }
+
+    /**
+     * Ngựa mới tạo hồ sơ chưa có ảnh (ảnh tải lên sau), V4 cho phép photo_url trống. DB chưa chạy V4 thì
+     * tạo hồ sơ bị lỗi 500 "Column photo_url cannot be null": sửa cột khi khởi động, chỉ khi cột còn NOT NULL.
+     */
+    private void allowHorseWithoutPhoto() {
+        try {
+            var nullable = jdbc.queryForList("SELECT is_nullable FROM information_schema.columns WHERE table_schema = DATABASE()"
+                    + " AND table_name = 'horses' AND column_name = 'photo_url'", String.class);
+            if (nullable.size() == 1 && "NO".equalsIgnoreCase(nullable.get(0))) {
+                jdbc.execute("ALTER TABLE horses MODIFY COLUMN photo_url VARCHAR(500) NULL");
+                log.info("Column horses.photo_url now allows NULL");
+            }
+        } catch (RuntimeException e) {
+            log.warn("Could not relax horses.photo_url: {}", e.getMessage());
+        }
     }
 
     /** Mỗi Groom tối đa 2 ngựa (Flow 04); chỉ đổi khi DB còn số cũ 8, không ghi đè số đã tự chỉnh. */
