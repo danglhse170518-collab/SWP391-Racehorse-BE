@@ -40,7 +40,7 @@ public class RoutineExamService {
         Horse horse = horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         requireActive(horse);
         if (request.healthStatus() == HealthStatus.ELIGIBLE && HorseTreatmentService.needsFollowUp(horse)) {
-            throw ApiException.conflict("Vui lòng xác nhận hết bệnh bằng phiếu tái khám trong Theo dõi điều trị.");
+            throw ApiException.conflict("Ngựa đang điều trị: bấm \"Ghi khám điều trị\" và chọn kết quả Hồi phục để xác nhận hết bệnh.");
         }
         var stall = scheduled ? schedule.requireDueSlot(horse, request.scheduledFor(), request.stallId(), me.id()) : null;
         var locations = HorseTreatmentService.injuryLocations(request.injuryLocation(), request.injuryLocations());
