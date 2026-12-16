@@ -98,6 +98,9 @@ public class HorseServiceImpl implements HorseService {
                         cb.isNull(root.get("registrationStatus")),
                         cb.equal(root.get("registrationStatus"), HorseRegistrationStatus.APPROVED)));
             }
+            if (user.role() == RoleCode.VETERINARIAN) {
+                conditions.add(vetCares(root, q, cb, user.id()));
+            }
             if (registrationStatus != null) {
                 if (registrationStatus == HorseRegistrationStatus.APPROVED) {
                     conditions.add(cb.or(
@@ -201,6 +204,29 @@ public class HorseServiceImpl implements HorseService {
                 ? medicalRecords.findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(id, pageable)
                 : medicalRecords.findByHorse_IdOrderByExamDateDescIdDesc(id, pageable);
         return PageResponse.of(result, HorseMedicalHistoryResponse::from);
+    }
+
+/**
+     * Ngựa một bác sĩ thấy trong danh sách: ngựa mình phụ trách, ngựa chưa có bác sĩ phụ trách (ai cũng có thể nhận), ngựa mình đang xử lý sự cố, ngựa mình đã khám sự cố
+     * hoặc tái khám, ngựa mình được giao khám nhập chuồng. Khám định kỳ theo khu và sự cố mới có màn hình riêng.
+     */
+    private static Predicate vetCares(jakarta.persistence.criteria.Root<Horse> root,
+                                      jakarta.persistence.criteria.CriteriaQuery<?> q,
+                                      jakarta.persistence.criteria.CriteriaBuilder cb, Long vetId) {
+        var incident = q.subquery(Long.class);
+        var i = incident.from(com.rtms.entity.Incident.class);
+        incident.select(i.get("id")).where(cb.equal(i.get("horse"), root), cb.equal(i.get("handledBy").get("id"), vetId),
+                cb.equal(i.get("status"), IncidentStatus.IN_PROGRESS));
+        var exam = q.subquery(Long.class);
+        var m = exam.from(com.rtms.entity.MedicalRecord.class);
+        exam.select(m.get("id")).where(cb.equal(m.get("horse"), root), cb.equal(m.get("vet").get("id"), vetId),
+                m.get("examType").in(ExamType.INCIDENT, ExamType.FOLLOW_UP));
+        var admission = q.subquery(Long.class);
+        var a = admission.from(HorseAdmission.class);
+        admission.select(a.get("id")).where(cb.equal(a.get("horse"), root), cb.equal(a.get("assignedVet").get("id"), vetId),
+                a.get("status").in(AdmissionStatus.SCHEDULED, AdmissionStatus.ADMITTED));
+        return cb.or(cb.isNull(root.get("vet")), cb.equal(root.get("vet").get("id"), vetId),
+                cb.exists(incident), cb.exists(exam), cb.exists(admission));
     }
 
     private void requireRecordAccess(Long id, AuthUser user) {
