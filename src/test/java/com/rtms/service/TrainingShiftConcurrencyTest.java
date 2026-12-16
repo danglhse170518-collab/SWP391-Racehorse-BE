@@ -53,7 +53,7 @@ class TrainingShiftConcurrencyTest {
     private final List<Integer> stallIds = new ArrayList<>();
     private final List<Long> planIds = new ArrayList<>();
     private Integer areaId;
-    private User trainerA, trainerB;
+    private User trainerA, trainerB, stableGroom;
 
     @BeforeEach
     void setUp() {
@@ -61,6 +61,7 @@ class TrainingShiftConcurrencyTest {
         tx.executeWithoutResult(s -> {
             trainerA = user("cc-a@flow2.test", RoleCode.HEAD_TRAINER);
             trainerB = user("cc-b@flow2.test", RoleCode.HEAD_TRAINER);
+            stableGroom = user("cc-groom@flow2.test", RoleCode.GROOM);
             areaId = areas.save(StableArea.builder().name("Khu CC " + System.nanoTime()).build()).getId();
         });
     }
@@ -92,7 +93,7 @@ class TrainingShiftConcurrencyTest {
     /** Ngựa mới do {@code trainer} phụ trách cùng giáo án đang chạy; trả id giáo án. */
     private Long horseWithPlan(String code, User trainer) {
         return tx.execute(s -> {
-            Stall stall = stalls.save(Stall.builder().area(areas.findById(areaId).orElseThrow()).code("S-" + code).build());
+            Stall stall = stalls.save(Stall.builder().area(areas.findById(areaId).orElseThrow()).code("S-" + code).groom(stableGroom).build());
             stallIds.add(stall.getId());
             Horse h = horses.save(Horse.builder().code(code).name("Ngựa " + code).photoUrl("/uploads/h.jpg").sex(HorseSex.MALE)
                     .birthDate(LocalDate.now().minusYears(4)).trainer(trainer).stall(stall)
@@ -186,39 +187,16 @@ class TrainingShiftConcurrencyTest {
         assertThat(results).allSatisfy(r -> assertThat(r instanceof TrainingSessionResponse || "SHIFT_HELD".equals(code(r))).isTrue());
     }
 
-    private static SaveTrainingSessionRequest reqWithGroom(LocalDate date, ShiftType shift, User groom) {
-        return new SaveTrainingSessionRequest(date, shift, 1200, null, Surface.TURF, SessionIntensity.LIGHT, groom.getId());
-    }
-
     @Test
-    void sameGroomForTwoHorsesInTheSameShiftOnlyOneSucceeds() throws Exception {
-        User groom = tx.execute(s -> user("cc-g1@flow2.test", RoleCode.GROOM));
+    void sameGroomForTwoHorsesInTheSameShiftBothSucceed() throws Exception {
         Long plan1 = horseWithPlan("CCG1", trainerA);
         Long plan2 = horseWithPlan("CCG2", trainerA);
         var results = race(List.of(
-                () -> sessionService.create(plan1, reqWithGroom(DAY, ShiftType.MORNING, groom), auth(trainerA)),
-                () -> sessionService.create(plan2, reqWithGroom(DAY, ShiftType.MORNING, groom), auth(trainerA))));
+                () -> sessionService.create(plan1, req(DAY, ShiftType.MORNING), auth(trainerA)),
+                () -> sessionService.create(plan2, req(DAY, ShiftType.MORNING), auth(trainerA))));
 
-        assertThat(results.stream().filter(r -> r instanceof TrainingSessionResponse)).hasSize(1);
-        assertThat(results.stream().map(TrainingShiftConcurrencyTest::code).filter(Objects::nonNull)).containsExactly("GROOM_ALREADY_BOOKED");
-        assertThat(sessions.findOccupying(DAY, TrainingShiftService.OCCUPYING)).hasSize(1);
-    }
-
-    @Test
-    void assigningTheSameGroomToTwoSessionsInTheSameShiftOnlyOneSucceeds() throws Exception {
-        User g1 = tx.execute(s -> user("cc-g2@flow2.test", RoleCode.GROOM));
-        User g2 = tx.execute(s -> user("cc-g3@flow2.test", RoleCode.GROOM));
-        User target = tx.execute(s -> user("cc-g4@flow2.test", RoleCode.GROOM));
-        Long plan1 = horseWithPlan("CCG3", trainerA);
-        Long plan2 = horseWithPlan("CCG4", trainerA);
-        Long s1 = sessionService.create(plan1, reqWithGroom(DAY, ShiftType.AFTERNOON, g1), auth(trainerA)).id();
-        Long s2 = sessionService.create(plan2, reqWithGroom(DAY, ShiftType.AFTERNOON, g2), auth(trainerA)).id();
-
-        var results = race(List.of(
-                () -> sessionService.assignGroom(s1, target.getId(), auth(trainerA)),
-                () -> sessionService.assignGroom(s2, target.getId(), auth(trainerA))));
-
-        assertThat(results.stream().filter(r -> r instanceof TrainingSessionResponse)).hasSize(1);
-        assertThat(results.stream().map(TrainingShiftConcurrencyTest::code).filter(Objects::nonNull)).containsExactly("GROOM_ALREADY_BOOKED");
+        assertThat(results.stream().filter(r -> r instanceof TrainingSessionResponse)).hasSize(2);
+        assertThat(sessions.findOccupying(DAY, TrainingShiftService.OCCUPYING)).hasSize(2)
+                .allSatisfy(x -> assertThat(x.getGroom().getId()).isEqualTo(stableGroom.getId()));
     }
 }

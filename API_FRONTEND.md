@@ -694,15 +694,17 @@ Server deploy đã đặt biến `JWT_EXPIRATION_MINUTES` thì giá trị đó t
 `POST /api/training-plans/{planId}/sessions` và `PUT /api/training-sessions/{id}`:
 ```json
 { "sessionDate": "2026-12-17", "shift": "MORNING", "distanceM": 1400, "volume": "3 vòng",
-  "surface": "TURF", "intensity": "LIGHT", "groomId": 12 }
+  "surface": "TURF", "intensity": "LIGHT" }
 ```
+- **Groom do BE tự lấy** theo ngày tập: người đang chăm ngựa vào ngày đó (Groom chính, hoặc Groom trực thay nếu Manager đã bố trí). Head Trainer **không chọn và không đổi** Groom. `groomId` trong request (nếu FE cũ còn gửi) bị bỏ qua; `PUT /api/training-sessions/{id}/groom` đã bỏ. Một Groom được giao nhiều buổi cùng ca (mỗi ngựa một buổi). Ngựa chưa có Groom nào: `409`, `code = NO_GROOM_ASSIGNED`.
+- Khi Manager bố trí hoặc kết thúc **trực thay**, hoặc đổi Groom chính, BE tự cập nhật Groom của các buổi **chưa bắt đầu** (Đã lên lịch, Tạm chặn) trong thời gian đó và gửi thông báo gộp cho người nhận và người mất buổi. Buổi đang tập, đã tập, đã huỷ giữ nguyên.
 - **Bỏ** `startTime`, `endTime` (gửi lên sẽ bị bỏ qua). **Bắt buộc** `shift`: `MORNING` (08:00-12:00) hoặc `AFTERNOON` (13:00-17:00); thiếu thì `400` với `errors.shift`.
 - Response vẫn trả `startTime`, `endTime` (suy từ ca; buổi cũ trả giờ đã lưu và `shift = null`), thêm `shift`, `canceledAt`, `canceledByName` ("Hệ thống" khi tự huỷ; `null` ở buổi huỷ trước đây).
 
 ### Luật cho FE chặn trước (BE vẫn kiểm tra)
-- Không chọn **Chủ nhật** (`400`, ngày nghỉ). Chỉ đặt từ **ngày mai** theo giờ Việt Nam (`400` khi đặt cho hôm nay, bất kể giờ).
-- **Sửa, dời, huỷ** được đến hết 23:59 hôm trước; từ 00:00 ngày tập: `409`, `code = TRAINING_DAY_LOCKED`. Ẩn nút sửa/huỷ từ ngày tập.
-  Ngoại lệ: **huỷ** vẫn được khi ngựa bị khoá huấn luyện, Chấn thương hoặc Cách ly; **đổi Groom** vẫn được trong ngày khi buổi còn "Đã lên lịch".
+- Đặt được **mọi ngày, kể cả hôm nay và Chủ nhật**, miễn là **ca chưa bắt đầu** theo giờ Việt Nam (ca sáng bắt đầu 08:00, ca chiều 13:00). Ca đã bắt đầu hoặc đã qua: `400` "Ca tập này đã bắt đầu hoặc đã qua, chỉ đặt được ca chưa bắt đầu." Ví dụ 10:00 vẫn đặt được ca chiều hôm nay, không đặt được ca sáng hôm nay.
+- **Sửa, dời, huỷ** được khi ca của buổi **chưa bắt đầu** (kể cả buổi đặt trong ngày); từ giờ bắt đầu ca: `409`, `code = TRAINING_DAY_LOCKED`. Ẩn nút sửa/huỷ khi ca đã bắt đầu. Dời sang ca đã bắt đầu bị từ chối như khi đặt mới.
+  Ngoại lệ: **huỷ** vẫn được khi ngựa bị khoá huấn luyện, Chấn thương hoặc Cách ly.
 - Mỗi ca: **một Head Trainer giữ ca** (người đặt đầu tiên), tối đa **3 ngựa** (cấu hình `training.max_horses_per_shift`). Huỷ buổi cuối thì ca được trả.
 
 ### Mã lỗi mới trong body lỗi
@@ -713,7 +715,12 @@ Body lỗi có thêm trường `code` (chỉ khi lỗi mang mã; lỗi thường
 | `SHIFT_HELD` | 409 | Ca đã có Head Trainer khác giữ |
 | `SHIFT_FULL` | 409 | Ca đã đủ 3 ngựa |
 | `SHIFT_ALREADY_BOOKED_FOR_HORSE` | 409 | Ngựa đã có buổi trong ca này |
-| `TRAINING_DAY_LOCKED` | 409 | Sửa/dời/huỷ từ ngày tập |
+| `TRAINING_DAY_LOCKED` | 409 | Sửa/dời/huỷ khi ca của buổi đã bắt đầu |
+| `NO_GROOM_ASSIGNED` | 409 | Ngựa chưa có Groom phụ trách vào ngày tập |
+| `CANCEL_REQUEST_EXISTS` | 409 | Buổi đã có yêu cầu huỷ đang chờ |
+| `CANCEL_REQUEST_CLOSED` | 409 | Duyệt/từ chối yêu cầu đã xử lý hoặc hết hiệu lực |
+| `SESSION_STARTED` | 409 | Ca của buổi đã bắt đầu (gửi hoặc duyệt yêu cầu huỷ) |
+| `SESSION_NOT_CANCELABLE` | 409 | Buổi không còn Đã lên lịch/Tạm chặn |
 
 ### Tự động huỷ (hiển thị "Hệ thống")
 - Ngựa bị khoá huấn luyện: huỷ buổi Vừa/Nặng sắp tới; nếu ngựa **Chấn thương hoặc Cách ly** thì huỷ cả buổi **Nhẹ**. Ngựa khác trong ca vẫn tập.
@@ -747,12 +754,24 @@ curl -X POST "$API/api/training-sessions/123/evaluate" -H "Authorization: Bearer
 | API | Điều kiện | Lỗi |
 |---|---|---|
 | `POST /api/training-plans` | `startDate` trước hôm nay (giờ VN) | `400` |
-| `POST/PUT` buổi tập, `PUT /api/training-sessions/{id}/groom` | Groom đã có buổi cùng ngày và ca (bỏ qua `CANCELED`, `MISSED`, chính buổi đang sửa; `BLOCKED` vẫn chiếm) | `409`, `code = GROOM_ALREADY_BOOKED` |
-| `PUT /api/training-sessions/{id}/groom` | buổi quá ngày (`sessionDate` < hôm nay) | `400` |
 | `POST /api/training-sessions/{id}/complete` | ngựa `INJURED`/`QUARANTINE` (mọi cường độ) | `409`; hủy buổi với lý do sức khỏe |
 | `POST /api/training-sessions/{id}/cancel` | buổi Vừa/Nặng `IN_PROGRESS` hoặc đã đến ngày tập khi ngựa `MONITORING` | được hủy (kèm lý do); buổi Nhẹ vẫn `409 TRAINING_DAY_LOCKED` |
 | `POST /api/training-sessions/{id}/vital-signs` | buổi đã có sinh hiệu | `409`, `code = VITALS_ALREADY_RECORDED` |
 | `POST .../vital-signs` | `speedKmh` ngoài (0, 90], `weightKg` ngoài (0, 1500] | `400` |
+
+### Yêu cầu huỷ buổi tập của Groom
+Groom được giao báo ngựa có vấn đề và xin huỷ; Head Trainer phụ trách xử lý.
+
+| API | Quyền | Mô tả |
+|---|---|---|
+| `POST /api/training-sessions/{id}/cancel-requests` body `{ "reason": "..." }` | Groom đang được giao buổi | Tạo yêu cầu (201). Buổi phải `PLANNED`/`BLOCKED`, ca chưa bắt đầu (kể cả trong ngày tập), mỗi buổi 1 yêu cầu `PENDING`. HLV phụ trách, bác sĩ phụ trách và Manager nhận thông báo |
+| `GET /api/training-session-cancel-requests?status=` | HLV (ngựa mình), Manager (tất cả), Groom (của mình) | Danh sách, mới nhất trước. `status`: `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED` |
+| `POST /api/training-session-cancel-requests/{id}/approve` body `{ "note": "..." }` (tuỳ chọn) | HLV phụ trách | Huỷ buổi (không áp chặn `TRAINING_DAY_LOCKED`, miễn ca chưa bắt đầu), đóng yêu cầu `APPROVED`, báo Groom |
+| `POST /api/training-session-cancel-requests/{id}/reject` body `{ "reason": "..." }` | HLV phụ trách | Từ chối (bắt buộc lý do), buổi giữ nguyên, báo Groom; Groom gửi lại được |
+
+- Yêu cầu tự chuyển `EXPIRED` khi buổi bắt đầu, bị huỷ (kể cả HLV huỷ trực tiếp) hoặc bị đánh dấu Bỏ lỡ.
+- Response: `id, sessionId, sessionDate, shift, sessionStatus, horseId, horseCode, horseName, groomId, groomName, reason, status, statusLabel, createdAt, handledByName, handledAt, handleNote`.
+- FE: bỏ ô chọn/đổi Groom của HLV; thêm nút "Báo vấn đề / xin huỷ" cho Groom và danh sách xử lý cho HLV.
 
 ### Cấu hình triển khai
 - `UPLOAD_MAX_VIDEO_BYTES` (byte mỗi video, mặc định 104857600).

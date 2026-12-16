@@ -131,19 +131,6 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     }
 
     @Test
-    void groomMustBeAnActiveGroom() {
-        assertRejected(() -> sessionService.create(plan.getId(), req(monday, "07:00", 1200, SessionIntensity.LIGHT, vet.getId()),
-                auth(trainer)), HttpStatus.BAD_REQUEST, "không phải Groom");
-        otherGroom.setActive(false);
-        assertRejected(() -> sessionService.create(plan.getId(), req(monday, "07:00", 1200, SessionIntensity.LIGHT, otherGroom.getId()),
-                auth(trainer)), HttpStatus.BAD_REQUEST, "không phải Groom");
-        assertRejected(() -> sessionService.create(plan.getId(), req(monday, "07:00", 1200, SessionIntensity.LIGHT, 99999L),
-                auth(trainer)), HttpStatus.NOT_FOUND, "Groom");
-    }
-
-    // ---- giới hạn trong ngày, nghỉ, tải tuần, điều kiện ngựa -------------------------------------------
-
-    @Test
     void thirdSessionOfTheDayIsRejectedButCanceledOnesDoNotCount() {
         add(monday, 1000, SessionIntensity.LIGHT);
         TrainingSessionResponse second = add(monday, 1000, SessionIntensity.LIGHT);
@@ -249,7 +236,6 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         assertRejected(() -> sessionService.update(done.getId(), req(monday, 1000, SessionIntensity.LIGHT), auth(trainer)),
                 HttpStatus.BAD_REQUEST, "Đã lên lịch");
         assertRejected(() -> sessionService.cancel(done.getId(), "x", auth(trainer)), HttpStatus.BAD_REQUEST, "Đã lên lịch");
-        assertRejected(() -> sessionService.assignGroom(done.getId(), groom.getId(), auth(trainer)), HttpStatus.BAD_REQUEST, "Đã lên lịch");
     }
 
     @Test
@@ -261,32 +247,6 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         assertThat(canceled.status()).isEqualTo(SessionStatus.CANCELED);
         assertThat(canceled.cancelReason()).isEqualTo("Mưa to");
         assertThat(titlesOf(groom)).contains("Buổi tập đã bị huỷ");
-    }
-
-    @Test
-    void assigningAGroomNotifiesTheNewAndTheOldOne() {
-        TrainingSessionResponse created = sessionService.create(plan.getId(),
-                req(monday, "06:30", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
-        TrainingSessionResponse assigned = sessionService.assignGroom(created.id(), otherGroom.getId(), auth(trainer));
-
-        assertThat(assigned.groomId()).isEqualTo(otherGroom.getId());
-        assertThat(titlesOf(otherGroom)).contains("Bạn được giao chuẩn bị ngựa cho buổi tập");
-        assertThat(titlesOf(groom)).contains("Buổi tập đã giao cho Groom khác");
-    }
-
-    @Test
-    void assigningTheSameGroomAgainSendsNothingNew() {
-        TrainingSessionResponse created = sessionService.create(plan.getId(),
-                req(monday, "06:30", 1200, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
-        int before = titlesOf(groom).size();
-        sessionService.assignGroom(created.id(), groom.getId(), auth(trainer));
-        assertThat(titlesOf(groom)).hasSize(before);
-    }
-
-    @Test
-    void assigningANonGroomIsRejected() {
-        TrainingSessionResponse created = add(monday, 1200, SessionIntensity.LIGHT);
-        assertRejected(() -> sessionService.assignGroom(created.id(), vet.getId(), auth(trainer)), HttpStatus.BAD_REQUEST, "không phải Groom");
     }
 
     // ---- bảng lịch ngày --------------------------------------------------------------------------------
@@ -623,22 +583,11 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         }
     }
 
-    // ---- flow2-backend-fixes: đổi Groom theo ngày (F2-05) ---------------------------------------------------
+    // ---- quyền bắt đầu và hoàn thành thuộc về Groom đang được giao buổi ------------------------------------------
 
     @Test
-    void groomOfAPastPlannedSessionCannotBeChanged() {
-        TrainingSession past = session(plan, today.minusDays(1), LocalTime.of(8, 0), 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
-        past.setShift(ShiftType.MORNING);
-        past.setGroom(groom);
-        sessions.save(past);
-        assertRejected(() -> sessionService.assignGroom(past.getId(), otherGroom.getId(), auth(trainer)), HttpStatus.BAD_REQUEST, "");
-        assertThat(sessions.findById(past.getId()).orElseThrow().getGroom().getId()).isEqualTo(groom.getId());
-    }
-
-    @Test
-    void sameDayGroomChangeMovesTheRightsToTheNewGroom() {
-        TrainingSession s = todays(groom, SessionIntensity.LIGHT);
-        assertThat(sessionService.assignGroom(s.getId(), otherGroom.getId(), auth(trainer)).groomId()).isEqualTo(otherGroom.getId());
+    void onlyTheAssignedGroomMayStartAndCompleteTheSession() {
+        TrainingSession s = todays(otherGroom, SessionIntensity.LIGHT);
 
         assertRejected(() -> sessionService.start(s.getId(), auth(groom)), HttpStatus.FORBIDDEN, "");
         assertRejected(() -> sessionService.complete(s.getId(), auth(groom)), HttpStatus.FORBIDDEN, "");

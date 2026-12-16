@@ -113,10 +113,13 @@ chỗ nối trong `OverdueInvoiceCheck`, sẽ bật khi làm Flow 06. Flow 03 / 
 | GET | `/api/training-plans/uncovered-horses` | CM, HT | Ngựa Active + Đủ điều kiện chưa có giáo án |
 | GET | `/api/training-plans/{id}` | CM, HT, Vet, Owner | Chi tiết kèm các buổi tập |
 | PUT | `/api/training-plans/{id}/close` | CM, HT phụ trách | Đóng giáo án, huỷ các buổi chưa tập |
-| POST | `/api/training-plans/{planId}/sessions` | HT phụ trách | Thêm buổi tập theo ca (`shift` MORNING/AFTERNOON, từ ngày mai, không Chủ nhật; `409` SHIFT_HELD/SHIFT_FULL); luật BR-13/14/15, `warnings` nếu lệch giáo án mẫu hoặc trùng ca khám định kỳ (201) |
+| POST | `/api/training-plans/{planId}/sessions` | HT phụ trách | Thêm buổi tập theo ca (`shift` MORNING/AFTERNOON, đặt được cả hôm nay và Chủ nhật miễn là ca chưa bắt đầu (sáng 08:00, chiều 13:00, giờ Việt Nam); Groom do BE tự lấy theo ngày tập (Groom chính hoặc người trực thay), `groomId` trong request bị bỏ qua, ngựa chưa có Groom thì `409` NO_GROOM_ASSIGNED; `409` SHIFT_HELD/SHIFT_FULL); luật BR-13/14/15, `warnings` nếu lệch giáo án mẫu hoặc trùng ca khám định kỳ (201) |
 | GET | `/api/training-sessions?date=` | CM, HT, Vet, Groom | Lịch tập trong ngày (Groom chỉ thấy ngựa mình chăm) |
 | GET / PUT | `/api/training-sessions/{id}` | HT phụ trách (PUT) | Xem; dời giờ/ngày hoặc sửa buổi |
-| PUT | `/api/training-sessions/{id}/groom` | HT phụ trách | `{ groomId }` gán Groom chuẩn bị ngựa |
+| POST | `/api/training-sessions/{id}/cancel-requests` | Groom được giao | `{ reason }` Groom báo ngựa có vấn đề và xin huỷ buổi chưa bắt đầu (kể cả trong ngày tập); HT, bác sĩ phụ trách và Manager được báo. `409` CANCEL_REQUEST_EXISTS / SESSION_STARTED / SESSION_NOT_CANCELABLE |
+| GET | `/api/training-session-cancel-requests?status=` | HT (ngựa mình), CM (tất cả), Groom (của mình) | Danh sách yêu cầu huỷ: `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED` |
+| POST | `/api/training-session-cancel-requests/{id}/approve` | HT phụ trách | `{ note? }` duyệt: huỷ buổi, kể cả đúng ngày tập miễn ca chưa bắt đầu |
+| POST | `/api/training-session-cancel-requests/{id}/reject` | HT phụ trách | `{ reason }` từ chối, buổi giữ nguyên |
 | POST | `/api/training-sessions/{id}/cancel` | HT phụ trách | `{ reason }` |
 | POST | `/api/training-sessions/{id}/start` | HT phụ trách, Groom được giao | Chuyển sang Đang thực hiện vào ngày tập |
 | POST | `/api/training-sessions/{id}/complete` | HT phụ trách, Groom được giao | Đánh dấu Đã tập (không trước ngày tập) |
