@@ -26,8 +26,7 @@ import java.util.Set;
 public abstract class TrainingTestBase {
 
     /**
-     * Ngày "hôm nay" của test: Thứ Tư gần nhất không sau ngày thật (giờ 10:00 Việt Nam, để dedupe thông báo theo giờ thật vẫn đúng) để luật Chủ nhật và hạn đặt trước một ngày
-     * cho kết quả giống nhau dù chạy test vào thứ mấy. Thứ Năm, Sáu, Bảy sau đó đặt được; TODAY + 4 là Chủ nhật.
+     * Ngày "hôm nay" của test: Thứ Tư gần nhất không sau ngày thật (giờ 10:00 Việt Nam, để dedupe thông báo theo giờ thật vẫn đúng) để kết quả giống nhau dù chạy test vào thứ mấy. Thứ Năm, Sáu, Bảy sau đó đặt được; TODAY + 4 là Chủ nhật.
      */
     protected static final LocalDate TODAY = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
             .with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.WEDNESDAY));

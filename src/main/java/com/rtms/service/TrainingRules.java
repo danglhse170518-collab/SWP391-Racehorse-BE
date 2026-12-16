@@ -62,8 +62,15 @@ final class TrainingRules {
      */
     static List<String> check(Candidate c, Horse horse, boolean locked, List<TrainingSession> horseSessions,
                               List<TrainingSession> planSessions, Limits limits, LocalDate today) {
+        return check(c, horse, locked, horseSessions, planSessions, limits, today.atStartOfDay());
+    }
+
+    /** Như {@link #check} nhưng biết cả giờ hiện tại để từ chối ca của hôm nay đã bắt đầu. */
+    static List<String> check(Candidate c, Horse horse, boolean locked, List<TrainingSession> horseSessions,
+                              List<TrainingSession> planSessions, Limits limits, LocalDateTime now) {
+        LocalDate today = now.toLocalDate();
         checkDate(c.plan(), c.date(), today);
-        requireBookableDate(c.date(), today);
+        requireBookable(c.date(), c.time(), now);
         checkDistance(c.distanceM());
         checkCondition(horse, c.intensity(), locked, c.date(), limits.minAgeHeavyYears());
 
@@ -110,21 +117,33 @@ final class TrainingRules {
         }
     }
 
-    /** Chỉ đặt từ ngày mai (ngày Việt Nam, bất kể giờ trong ngày) và không đặt vào Chủ nhật. */
-    static void requireBookableDate(LocalDate date, LocalDate today) {
-        if (!date.isAfter(today)) {
-            throw ApiException.badRequest("Buổi tập phải được đặt trước ít nhất một ngày, chỉ đặt được từ ngày "
-                    + TrainingAccess.date(today.plusDays(1)) + " trở đi.");
-        }
-        if (date.getDayOfWeek() == DayOfWeek.SUNDAY) {
-            throw ApiException.badRequest("Chủ nhật là ngày nghỉ, không xếp buổi tập vào Chủ nhật.");
+    /**
+     * Đặt được mọi ngày (kể cả hôm nay và Chủ nhật) miễn là ca chưa bắt đầu (giờ Việt Nam). Ca không ghi giờ
+     * (dữ liệu cũ) coi như bắt đầu lúc 08:00.
+     */
+    static void requireBookable(LocalDate date, LocalTime shiftStart, LocalDateTime now) {
+        if (hasStarted(date, shiftStart, now)) {
+            throw ApiException.badRequest("Ca tập này đã bắt đầu hoặc đã qua, chỉ đặt được ca chưa bắt đầu.");
         }
     }
 
-    /** Sửa hoặc dời được đến hết 23:59 hôm trước; từ 00:00 ngày tập thì khoá. */
-    static void requireEditable(TrainingSession session, LocalDate today) {
-        if (!session.getSessionDate().isAfter(today)) {
-            throw ApiException.conflict("TRAINING_DAY_LOCKED", "Buổi tập đã khoá từ ngày tập ("
+    /** Ca đã bắt đầu khi đã qua ngày tập, hoặc đúng ngày tập và giờ hiện tại không trước giờ bắt đầu ca. */
+    static boolean hasStarted(LocalDate date, LocalTime shiftStart, LocalDateTime now) {
+        LocalDate today = now.toLocalDate();
+        if (date.isBefore(today)) return true;
+        if (date.isAfter(today)) return false;
+        LocalTime start = shiftStart == null ? DEFAULT_TIME : shiftStart;
+        return !now.toLocalTime().isBefore(start);
+    }
+
+    static boolean hasStarted(TrainingSession session, LocalDateTime now) {
+        return hasStarted(session.getSessionDate(), session.getStartTime(), now);
+    }
+
+    /** Sửa hoặc dời được khi ca của buổi chưa bắt đầu; từ giờ bắt đầu ca thì khoá. */
+    static void requireEditable(TrainingSession session, LocalDateTime now) {
+        if (hasStarted(session, now)) {
+            throw ApiException.conflict("TRAINING_DAY_LOCKED", "Buổi tập đã khoá vì ca tập đã bắt đầu ("
                     + TrainingAccess.date(session.getSessionDate()) + "), không thể sửa hoặc dời.");
         }
     }

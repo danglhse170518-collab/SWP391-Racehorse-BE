@@ -1,7 +1,6 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
-import com.rtms.dto.request.AssignGroomRequest;
 import com.rtms.dto.request.EvaluateSessionRequest;
 import com.rtms.dto.request.ReasonRequest;
 import com.rtms.dto.request.SaveTrainingSessionRequest;
@@ -69,14 +68,6 @@ public class TrainingSessionController {
     public TrainingSessionResponse update(@PathVariable Long id, @Valid @RequestBody SaveTrainingSessionRequest request,
                                           @AuthenticationPrincipal AuthUser user) {
         return sessionService.update(id, request, user);
-    }
-
-    @Operation(summary = "Giao buổi tập cho Groom chuẩn bị ngựa")
-    @PutMapping("/api/training-sessions/{id}/groom")
-    @PreAuthorize("hasRole('HEAD_TRAINER')")
-    public TrainingSessionResponse assignGroom(@PathVariable Long id, @Valid @RequestBody AssignGroomRequest request,
-                                               @AuthenticationPrincipal AuthUser user) {
-        return sessionService.assignGroom(id, request.groomId(), user);
     }
 
     @Operation(summary = "Huỷ buổi tập kèm lý do")
