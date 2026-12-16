@@ -265,11 +265,49 @@ public class CloudinaryServiceImpl implements CloudinaryService {
             if (data == null) throw ApiException.notFound("Không tìm thấy file.");
             return new org.springframework.core.io.ByteArrayResource(data);
         } catch (RestClientResponseException e) {
+            if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403) {
+                // Tài khoản Cloudinary mới chặn phát PDF/ZIP qua link công khai: tải bằng API có chữ ký.
+                byte[] data = signedDownload(url.substring(prefix.length()));
+                if (data != null) return new org.springframework.core.io.ByteArrayResource(data);
+            }
             log.warn("Cloudinary download failed with HTTP {}", e.getStatusCode().value());
             throw ApiException.notFound("Không tìm thấy file trên kho lưu trữ.");
         } catch (org.springframework.web.client.RestClientException e) {
             log.warn("Cloudinary download failed", e);
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Không tải được file từ kho lưu trữ. Vui lòng thử lại.");
+        }
+    }
+
+/**
+     * Tải file qua API download có chữ ký (không bị giới hạn phát công khai). path: phần sau res.cloudinary.com/{cloud}/,
+     * dạng {resource}/upload/v123/{publicId}[.ext]. Ảnh: public_id không có đuôi, đuôi đi vào format; raw: giữ cả đuôi.
+     */
+    private byte[] signedDownload(String path) {
+        var m = java.util.regex.Pattern.compile("^(image|raw|video)/upload/(?:v\\d+/)?(.+)$").matcher(path);
+        if (!m.matches()) return null;
+        String resource = m.group(1);
+        String publicId = java.net.URLDecoder.decode(m.group(2), StandardCharsets.UTF_8);
+        String format = "";
+        if (!"raw".equals(resource)) {
+            int dot = publicId.lastIndexOf('.');
+            if (dot > publicId.lastIndexOf('/')) {
+                format = publicId.substring(dot + 1);
+                publicId = publicId.substring(0, dot);
+            }
+        }
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        String toSign = (format.isEmpty() ? "" : "format=" + format + "&") + "public_id=" + publicId
+                + "&timestamp=" + timestamp + "&type=upload";
+        var uri = org.springframework.web.util.UriComponentsBuilder
+                .fromUriString("https://api.cloudinary.com/v1_1/{cloud}/{resource}/download")
+                .queryParam("public_id", publicId).queryParam("timestamp", timestamp).queryParam("type", "upload")
+                .queryParam("api_key", key).queryParam("signature", sign(toSign));
+        if (!format.isEmpty()) uri.queryParam("format", format);
+        try {
+            return client.get().uri(uri.encode().buildAndExpand(cloud, resource).toUri()).retrieve().body(byte[].class);
+        } catch (org.springframework.web.client.RestClientException e) {
+            log.warn("Cloudinary signed download failed: {}", e.getMessage());
+            return null;
         }
     }
 
