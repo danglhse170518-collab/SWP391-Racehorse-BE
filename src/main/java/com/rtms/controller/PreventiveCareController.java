@@ -1,15 +1,11 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
-import com.rtms.dto.response.PreventiveCareBoard;
 import com.rtms.entity.PreventiveCare.Status;
 import com.rtms.service.PreventiveCareService;
 import com.rtms.service.PreventiveCareService.CreateRequest;
 import com.rtms.service.PreventiveCareService.DatesRequest;
 import com.rtms.service.PreventiveCareService.View;
-import com.rtms.service.PreventiveCareTemplateService;
-import com.rtms.service.PreventiveCareTemplateService.TemplateRequest;
-import com.rtms.service.PreventiveCareTemplateService.TemplateView;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -25,22 +21,6 @@ import java.util.List;
 @PreAuthorize("hasRole('VETERINARIAN')")
 public class PreventiveCareController {
     private final PreventiveCareService service;
-    private final PreventiveCareTemplateService templates;
-
-    @GetMapping("/template")
-    public TemplateView template() {
-        return templates.current();
-    }
-
-    @PutMapping("/template")
-    public TemplateView saveTemplate(@Valid @RequestBody TemplateRequest request, @AuthenticationPrincipal AuthUser user) {
-        return templates.save(request, user.id());
-    }
-
-    @GetMapping("/monitoring")
-    public PreventiveCareBoard monitoring() {
-        return service.monitoring();
-    }
 
     @GetMapping
     @PreAuthorize("hasAnyRole('VETERINARIAN','CLUB_MANAGER')")

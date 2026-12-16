@@ -5,8 +5,6 @@ import com.rtms.entity.*;
 import com.rtms.entity.enums.*;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.*;
-import com.rtms.support.SignedContractFixture;
-import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +37,6 @@ class AdmissionQueueTest {
     @Autowired StallRepository stallRepo;
     @Autowired MedicalRecordRepository records;
     @Autowired VetShiftRepository shifts;
-    @Autowired EntityManager em;
 
     User owner, otherOwner, manager, vet;
 
@@ -204,7 +201,6 @@ class AdmissionQueueTest {
         assertThat(service.scheduleArrival(auth(manager), next.getId(), futureWorkday(2), null,
                 freeStall("Q-017").getId(), ShiftType.MORNING, vet.getId()).status()).isEqualTo(AdmissionStatus.SCHEDULED);
         User trainer = user("trainer@queue.test", RoleCode.HEAD_TRAINER);
-        SignedContractFixture.persist(em, a, manager);
         var accepted = service.admit(auth(manager), a.getId(), null, trainer.getId(), vet.getId());
         assertThat(accepted.status()).isEqualTo(AdmissionStatus.ADMITTED);
         assertThat(accepted.exam().id()).isEqualTo(exam.getId());

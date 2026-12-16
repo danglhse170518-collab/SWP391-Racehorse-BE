@@ -64,9 +64,6 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "shift_type", length = 16)
     private com.rtms.entity.enums.ShiftType shiftType;
 
-    @Embedded
-    private AdmissionRescheduleRequest rescheduleRequest;
-
     /** Quản lý đã xác nhận đối chiếu giấy tờ gốc. */
     @Column(name = "papers_checked", nullable = false)
     @Builder.Default

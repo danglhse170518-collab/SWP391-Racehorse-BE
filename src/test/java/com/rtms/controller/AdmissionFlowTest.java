@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rtms.service.CloudinaryService;
 import com.rtms.service.EmailService;
-import com.rtms.support.ContractTestSupport;
 import com.rtms.support.EmailCodes;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,10 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -286,14 +282,6 @@ class AdmissionFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exam.admissionHealth.heartRateBpm").value(40))
                 .andExpect(jsonPath("$.exam.healthStatus").value("ELIGIBLE"));
-        call(put("/api/preventive-care/template"), vet, Map.of("dewormingEveryDays", 90,
-                "vaccines", List.of(Map.of("vaccine", "TETANUS", "firstAfterDays", 10,
-                        "primaryDoses", 2, "doseIntervalDays", 28, "boosterEveryDays", 365))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.configured").value(true));
-        call(get("/api/admissions/my"), owner, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(id))
-                .andExpect(jsonPath("$[0].status").value("SCHEDULED"))
-                .andExpect(jsonPath("$[0].exam").doesNotExist());
         String calendar = "/api/preventive-care?horseId=" + horseId;
         call(get(calendar), vet, null).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         call(get(examQueue).param("stage", "WAITING_EXAM"), vet, null).andExpect(status().isOk())
@@ -319,8 +307,6 @@ class AdmissionFlowTest {
                 .andExpect(jsonPath("$.queue.reason").value("NO_STAFF"))
                 .andExpect(jsonPath("$.exam.approvedForAdmission").value(true))
                 .andExpect(jsonPath("$.reservedStall.id").isNumber());
-        ContractTestSupport.signViaApi(mvc, json, id, "Bearer " + owner, "Bearer " + manager);
-        LocalDate admitted = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
         call(post("/api/horses/" + horseId + "/approve"), manager, Map.of("stallId", stallId))
                 .andExpect(status().isOk());
         call(get("/api/admissions/" + id), manager, null)
@@ -328,24 +314,18 @@ class AdmissionFlowTest {
                 .andExpect(jsonPath("$.status").value("ADMITTED"))
                 .andExpect(jsonPath("$.horse.lifeStatus").value("ACTIVE"))
                 .andExpect(jsonPath("$.horse.stallCode").value(stallCode))
-                .andExpect(jsonPath("$.horse.admittedAt").value(admitted.toString()));
-        LocalDate first = admitted.plusDays(10);
-        if (first.getDayOfWeek() == DayOfWeek.SUNDAY) first = first.minusDays(1);
+                .andExpect(jsonPath("$.horse.admittedAt").value(LocalDate.now().toString()));
         var schedules = body(call(get(calendar), vet, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].type").value("FARRIER"))
-                .andExpect(jsonPath("$[0].dueDate").value(admitted.toString()))
-                .andExpect(jsonPath("$[0].dailyHoof").value(true))
-                .andExpect(jsonPath("$[1].vaccine").value("TETANUS"))
-                .andExpect(jsonPath("$[1].dueDate").value(first.toString()))
-                .andExpect(jsonPath("$[1].overdue").value(false))
-                .andExpect(jsonPath("$[2].type").value("DEWORMING"))
-                .andExpect(jsonPath("$[2].nominalDueDate").value(admitted.plusDays(90).toString())));
+                .andExpect(jsonPath("$[0].dueDate").value("2024-12-13"))
+                .andExpect(jsonPath("$[1].dueDate").value("2025-02-28"))
+                .andExpect(jsonPath("$[1].overdue").value(true)));
         call(post("/api/preventive-care/" + schedules.get(1).get("id").asLong() + "/complete"), vet, null)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.nextScheduleId").isNumber());
         call(get(calendar), vet, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$[2].doseNumber").value(2))
-                .andExpect(jsonPath("$[2].nominalDueDate").value(admitted.plusDays(28).toString()));
+                .andExpect(jsonPath("$[2].dueDate").value(LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                        .plusMonths(6).toString()));
         call(get("/api/horses/" + horseId), owner, null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.trainingLocked").value(false))
                 .andExpect(jsonPath("$.stallCode").value(stallCode))
@@ -392,13 +372,6 @@ class AdmissionFlowTest {
         String ownerB = verifiedOwner(true);
         long id = createDossier(ownerA, uniqueChip());
 
-        call(get("/api/admissions/my"), ownerA, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value(id));
-        call(get("/api/admissions/my"), ownerB, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
-        call(get("/api/admissions/my"), login("groom@rtms.local", "Demo@123"), null)
-                .andExpect(status().isForbidden());
         call(get("/api/admissions/" + id), ownerB, null).andExpect(status().isNotFound());
         call(put("/api/admissions/" + id), ownerB, dossier("X", uniqueChip())).andExpect(status().isNotFound());
         call(get("/api/admissions"), ownerA, null).andExpect(status().isForbidden());

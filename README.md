@@ -153,8 +153,7 @@ Mở `/horse-workflow.html` trên máy chủ backend để thử với tài kho�
 2. Bác sĩ có thể gửi lưu ý chăm sóc cho Groom mà vẫn giữ lịch tập. Nếu chọn **Khóa huấn luyện**, bác sĩ phải nhập lý do. Chấn thương nhẹ đưa ngựa vào theo dõi. Mức vừa và nặng chuyển sang chấn thương. Mức nặng tự khóa tập. Bác sĩ cũng có thể đặt khóa khẩn cấp từ hồ sơ y tế.
 3. Khóa tập hủy buổi Vừa/Nặng đã lên lịch từ hôm nay, giữ lịch Nhẹ và cảnh báo buổi đang diễn ra. Chấn thương, cách ly hoặc khóa tập hủy các lượt đua còn hiệu lực chưa diễn ra. Hệ thống giữ khoản phí đã vào hóa đơn.
 4. Trong **Theo dõi điều trị**, bác sĩ tái khám và xác nhận hồi phục rồi gỡ khóa. HLV xếp lại các buổi đã hủy. Giáo án tiếp theo phải bắt đầu bằng Hồi phục.
-5. Trước khi nhận ngựa, bác sĩ lưu [mẫu chăm sóc dự phòng](API_FRONTEND.md#preventive-care) qua `PUT /api/preventive-care/template`. Ngày nhận ngựa là mốc tính lịch tiêm từng loại và tẩy giun. Ngựa đã nhận giữ phiên bản mẫu cũ. Lịch rơi vào Chủ nhật lùi về thứ Bảy, riêng kiểm tra móng thực hiện mỗi ngày. Nếu chưa có mẫu, hệ thống chỉ tự tạo lịch móng và trả cảnh báo khi nhận ngựa.
-6. Bác sĩ xem `GET /api/preventive-care/monitoring` để theo dõi ngựa theo khu chuồng, mở lịch một con bằng `GET /api/preventive-care?horseId={horseId}` và ghi nhận hoàn tất để tính kỳ sau từ ngày thực hiện. Xem [hướng dẫn V14](database/mysql/README.md#flow-03) khi nâng cấp cơ sở dữ liệu.
+5. Khi nhận ngựa, hệ thống tạo lịch từ các ngày chăm sóc gần nhất đã biết. Bác sĩ theo dõi lịch quá hạn và ghi nhận hoàn tất trong **Chăm sóc dự phòng**. **Sức khỏe theo khu chuồng** hiển thị trạng thái từng ngựa và khóa tập.
 
 ### Lịch khám định kỳ
 

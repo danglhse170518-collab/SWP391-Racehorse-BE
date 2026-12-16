@@ -15,7 +15,6 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -36,18 +35,6 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
             order by a.name, s.code, h.id
             """)
     List<Horse> findHorsesInActiveStalls();
-
-    // Chỉ ngựa đã có lịch móng của lần nhập hiện tại mới tham gia bộ đếm hằng ngày.
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-            select h from Horse h join h.stall s
-            where h.deleted = false and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE
-              and s.active = true and s.area.medicineStore = false and h.admittedAt < :day
-              and exists (select c.id from PreventiveCare c where c.horse = h and c.hoofCheckDay = h.admittedAt)
-              and not exists (select d.id from PreventiveCare d where d.horse = h and d.hoofCheckDay = :day)
-            order by h.id
-            """)
-    List<Horse> findMissingDailyHoofChecks(LocalDate day);
 
     @Query("""
             select h from Horse h join fetch h.stall s

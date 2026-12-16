@@ -93,14 +93,6 @@ public class AdmissionController {
         return admissionService.myDossiers(me);
     }
 
-    @Operation(summary = "[Chủ ngựa] Gửi lý do xin đổi lịch khám nhập chuồng")
-    @PostMapping("/{id}/reschedule-request")
-    @PreAuthorize("hasRole('HORSE_OWNER')")
-    public AdmissionResponse requestReschedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
-                                               @Valid @RequestBody ReasonRequest request) {
-        return admissionService.requestReschedule(me, id, request.reason());
-    }
-
     // ---------------------------------------------------------------- Xem chung
 
     @Operation(summary = "Chi tiết hồ sơ (chủ ngựa của hồ sơ, quản lý, bác sĩ thú y)")
@@ -155,20 +147,12 @@ public class AdmissionController {
                 request.shiftType(), request.vetId());
     }
 
-    @Operation(summary = "[Quản lý] Hẹn lại hoặc chấp thuận yêu cầu đổi lịch của chủ ngựa")
+    @Operation(summary = "[Quản lý] Ngựa không đến đúng hẹn: hẹn ngày khác")
     @PostMapping("/{id}/reschedule")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public AdmissionResponse reschedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                         @Valid @RequestBody ScheduleArrivalRequest request) {
         return admissionService.reschedule(me, id, request.arrivalDate(), request.shiftType(), request.vetId());
-    }
-
-    @Operation(summary = "[Quản lý] Từ chối yêu cầu đổi lịch và giữ buổi hẹn hiện tại")
-    @PostMapping("/{id}/reschedule-request/decline")
-    @PreAuthorize("hasRole('CLUB_MANAGER')")
-    public AdmissionResponse declineReschedule(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
-                                               @Valid @RequestBody ReasonRequest request) {
-        return admissionService.declineReschedule(me, id, request.reason());
     }
 
     @Operation(summary = "[Quản lý] Nhận hồ sơ nhưng chưa có ô chuồng / thiếu nhân sự: đưa vào hàng chờ (BR-56)")
