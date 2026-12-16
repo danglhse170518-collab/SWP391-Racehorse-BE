@@ -11,23 +11,27 @@ import com.rtms.entity.CareTask;
 import com.rtms.entity.GroomCoverage;
 import com.rtms.entity.GroomLeaveRequest;
 import com.rtms.entity.Horse;
+import com.rtms.entity.TrainingSession;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.CareTaskStatus;
 import com.rtms.entity.enums.CoverageMode;
 import com.rtms.entity.enums.GroomLeaveStatus;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.RoleCode;
+import com.rtms.entity.enums.SessionStatus;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.CareTaskRepository;
 import com.rtms.repository.GroomCoverageRepository;
 import com.rtms.repository.GroomLeaveRequestRepository;
 import com.rtms.repository.HorseRepository;
+import com.rtms.repository.TrainingSessionRepository;
 import com.rtms.repository.UserRepository;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -44,6 +48,7 @@ public class GroomAssignmentService {
     static final LocalDate OPEN_END = LocalDate.of(9999, 12, 31);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String LINK_GROOM = "/groom/care-tasks";
+    private static final String LINK_SESSIONS = "/training/schedule";
     private static final String LINK_MANAGER = "/manager/groom-leaves";
     private static volatile GroomAssignmentService instance;
 
@@ -54,6 +59,8 @@ public class GroomAssignmentService {
     private final CareTaskRepository careTasks;
     private final NotificationService notifications;
     private final AdmissionSettings settings;
+    private final TrainingSessionRepository trainingSessions;
+    private final Clock clock;
 
     @PostConstruct
     void register() {
@@ -238,6 +245,7 @@ public class GroomAssignmentService {
                 c.setPrimaryGroom(groom);
             }
         }
+        syncTrainingSessions(horse, today, OPEN_END);
         notifications.notify(groom, "Bạn phụ trách ngựa mới",
                 "Bạn là Groom chính của ngựa " + horse.getName() + " (ô " + horse.getStall().getCode() + ").", LINK_GROOM);
         if (old != null && old.isActive()) {
@@ -298,6 +306,7 @@ public class GroomAssignmentService {
                 .substitute(substitute).startDate(from).endDate(to).mode(mode).reason(reason).approvedBy(approver)
                 .leave(leave).createdAt(LocalDateTime.now()).build());
         moveTasks(horse, from, end, null, substitute, true);
+        syncTrainingSessions(horse, from, end);
         String period = period(from, to);
         notifications.notify(substitute, "Bạn được phân công trực thay",
                 "Trực thay chăm ngựa " + horse.getName() + " (ô " + horse.getStall().getCode() + ") " + period
@@ -330,6 +339,7 @@ public class GroomAssignmentService {
         c.setEndDate(returnDate.minusDays(1));
         c.setEndedAt(LocalDateTime.now());
         c.setEndedBy(actor);
+        if (moveBack) syncTrainingSessions(horse, returnDate, OPEN_END);
         if (c.getSubstitute().isActive()) {
             notifications.notify(c.getSubstitute(), "Kết thúc trực thay",
                     "Từ " + returnDate.format(DATE) + " bạn không còn trực thay ngựa " + horse.getName() + ".", LINK_GROOM);
@@ -359,6 +369,51 @@ public class GroomAssignmentService {
             moved++;
         }
         return moved;
+    }
+
+    /**
+     * Đưa Groom của các buổi tập chưa bắt đầu (Đã lên lịch hoặc Tạm chặn) của ngựa trong [from, to] về đúng người đang
+     * chăm ngựa vào ngày tập (trực thay hoặc Groom chính), rồi báo người nhận và người mất buổi, mỗi người một thông báo gộp.
+     */
+    private void syncTrainingSessions(Horse horse, LocalDate from, LocalDate to) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate start = from.isBefore(now.toLocalDate()) ? now.toLocalDate() : from;
+        if (start.isAfter(to)) return;
+        Map<Long, List<TrainingSession>> gained = new LinkedHashMap<>();
+        Map<Long, List<TrainingSession>> lost = new LinkedHashMap<>();
+        Map<Long, User> people = new HashMap<>();
+        List<TrainingSession> open = new ArrayList<>(trainingSessions.findOfHorse(horse.getId(), start, to,
+                EnumSet.of(SessionStatus.PLANNED, SessionStatus.BLOCKED)));
+        open.sort(Comparator.comparing(TrainingSession::getSessionDate).thenComparing(TrainingSession::getId));
+        for (TrainingSession s : open) {
+            if (TrainingRules.hasStarted(s, now)) continue;
+            User target = groomOn(horse, s.getSessionDate());
+            User old = s.getGroom();
+            if (target == null || (old != null && old.getId().equals(target.getId()))) continue;
+            s.setGroom(target);
+            people.put(target.getId(), target);
+            gained.computeIfAbsent(target.getId(), k -> new ArrayList<>()).add(s);
+            if (old != null) {
+                people.put(old.getId(), old);
+                lost.computeIfAbsent(old.getId(), k -> new ArrayList<>()).add(s);
+            }
+        }
+        gained.forEach((id, list) -> notifications.notify(people.get(id), "Bạn được giao buổi tập của ngựa " + horse.getName(),
+                "Bạn được giao " + list.size() + " buổi tập của ngựa " + horse.getName() + ": " + dates(list) + ".",
+                LINK_SESSIONS));
+        lost.forEach((id, list) -> {
+            User u = people.get(id);
+            if (u.isActive()) {
+                notifications.notify(u, "Buổi tập đã giao cho Groom khác", list.size() + " buổi tập của ngựa "
+                        + horse.getName() + " đã giao cho Groom khác: " + dates(list) + ".", LINK_SESSIONS);
+            }
+        });
+    }
+
+    private static String dates(List<TrainingSession> list) {
+        return list.stream().map(s -> s.getSessionDate().format(DATE) + (s.getShift() == null ? ""
+                : s.getShift() == com.rtms.entity.enums.ShiftType.MORNING ? " (sáng)" : " (chiều)"))
+                .collect(Collectors.joining(", "));
     }
 
     private ApiException limit(User groom, int current) {

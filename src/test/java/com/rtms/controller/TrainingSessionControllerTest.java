@@ -120,12 +120,12 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
     }
 
     @Test
-    void busyGroomGives409WithGroomAlreadyBookedCode() throws Exception {
+    void oneGroomCanTakeTwoHorsesInTheSameShift() throws Exception {
         createSession(THURSDAY, "LIGHT");
         Horse other = horse("HF2095", "Bão Cát", 5, HealthStatus.ELIGIBLE);
         TrainingPlan otherPlan = plan(other, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(30));
         mvc.perform(withBody(post("/api/training-plans/{id}/sessions", otherPlan.getId()).with(as(trainer)), sessionBody(THURSDAY, 1600, "LIGHT")))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("GROOM_ALREADY_BOOKED"));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.groomId").value(groom.getId()));
     }
 
     @Test
@@ -191,17 +191,18 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
     }
 
     @Test
-    void moveCancelAndAssignAreForTheTrainerOnly() throws Exception {
+    void moveAndCancelAreForTheTrainerOnlyAndTheGroomCannotBeChanged() throws Exception {
         long id = createSession(THURSDAY, "LIGHT");
         mvc.perform(withBody(put("/api/training-sessions/{id}", id).with(as(trainer)), sessionBody(FRIDAY, 1200, "LIGHT")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.sessionDate").value(FRIDAY.toString()));
         mvc.perform(withBody(put("/api/training-sessions/{id}", id).with(as(groom)), sessionBody(SATURDAY, 1200, "LIGHT")))
                 .andExpect(status().isForbidden());
 
+        // Head Trainer không còn đổi được Groom: endpoint đã bỏ, Groom luôn do hệ thống lấy theo ngày tập.
         mvc.perform(withBody(put("/api/training-sessions/{id}/groom", id).with(as(trainer)), Map.of("groomId", otherGroom.getId())))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.groomId").value(otherGroom.getId()));
-        mvc.perform(withBody(put("/api/training-sessions/{id}/groom", id).with(as(trainer)), Map.of("groomId", vet.getId())))
-                .andExpect(status().isBadRequest());
+                .andExpect(result -> org.assertj.core.api.Assertions.assertThat(result.getResponse().getStatus()).isNotEqualTo(200));
+        mvc.perform(get("/api/training-sessions/{id}", id).with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.groomId").value(groom.getId()));
 
         mvc.perform(withBody(post("/api/training-sessions/{id}/cancel", id).with(as(trainer)), Map.of("reason", " ")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.reason").exists());

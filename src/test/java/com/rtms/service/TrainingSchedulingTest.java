@@ -119,31 +119,60 @@ class TrainingSchedulingTest extends TrainingTestBase {
     // ---- 6.2 luật ngày -------------------------------------------------------------------------------
 
     @Test
-    void sundayIsRefusedButMondayAfterSaturdayIsAllowed() {
-        assertThatThrownBy(() -> book(plan, SUNDAY, ShiftType.MORNING, trainer))
-                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST)).hasMessageContaining("Chủ nhật");
+    void sundayCanBeBookedLikeAnyOtherDay() {
         assertThat(SUNDAY.getDayOfWeek()).isEqualTo(java.time.DayOfWeek.SUNDAY);
         assertThat(book(plan, SATURDAY, ShiftType.MORNING, trainer).sessionDate()).isEqualTo(SATURDAY);
+        assertThat(book(plan, SUNDAY, ShiftType.MORNING, trainer).sessionDate()).isEqualTo(SUNDAY);
+        assertThat(book(plan, SUNDAY, ShiftType.AFTERNOON, trainer).sessionDate()).isEqualTo(SUNDAY);
         assertThat(book(plan, MONDAY, ShiftType.MORNING, trainer).sessionDate()).isEqualTo(MONDAY);
     }
 
+    /** Đồng hồ test cố định ở 10:00 hôm nay: ca sáng (08:00) đã bắt đầu, ca chiều (13:00) chưa. */
     @Test
-    void todayIsRefusedAndTomorrowIsAllowedAtAnyTimeOfDay() {
+    void todayCanBeBookedOnlyForAShiftThatHasNotStarted() {
         assertThatThrownBy(() -> book(plan, TODAY, ShiftType.MORNING, trainer))
-                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST)).hasMessageContaining("ít nhất một ngày");
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST))
+                .hasMessageContaining("đã bắt đầu");
+        TrainingSessionResponse afternoon = book(plan, TODAY, ShiftType.AFTERNOON, trainer);
+        assertThat(afternoon.sessionDate()).isEqualTo(TODAY);
+        assertThat(afternoon.startTime()).isEqualTo(LocalTime.of(13, 0));
         assertThat(book(plan, THURSDAY, ShiftType.MORNING, trainer).id()).isNotNull();
+    }
+
+    @Test
+    void sameDayBookingStillKeepsTheOtherRules() {
+        TrainingPlan other = extraHorse("HF2002", otherTrainer);
+        book(plan, TODAY, ShiftType.AFTERNOON, trainer);
+        assertRejected(() -> book(other, TODAY, ShiftType.AFTERNOON, otherTrainer), HttpStatus.CONFLICT, "SHIFT_HELD", "giữ");
+        assertThatThrownBy(() -> book(plan, TODAY, ShiftType.AFTERNOON, trainer)).isInstanceOf(com.rtms.exception.ApiException.class);
+    }
+
+    @Test
+    void aSameDaySessionCanBeEditedAndCanceledUntilItsShiftStarts() {
+        TrainingSessionResponse s = book(plan, TODAY, ShiftType.AFTERNOON, trainer);
+        assertThat(sessionService.update(s.id(), req(FRIDAY, ShiftType.MORNING), auth(trainer)).sessionDate()).isEqualTo(FRIDAY);
+        TrainingSessionResponse again = book(plan, TODAY, ShiftType.AFTERNOON, trainer);
+        assertThat(sessionService.cancel(again.id(), "Bận", auth(trainer)).status()).isEqualTo(SessionStatus.CANCELED);
+    }
+
+    @Test
+    void aSessionCannotBeMovedIntoAShiftThatHasAlreadyStarted() {
+        TrainingSessionResponse s = book(plan, THURSDAY, ShiftType.MORNING, trainer);
+        assertThatThrownBy(() -> sessionService.update(s.id(), req(TODAY, ShiftType.MORNING), auth(trainer)))
+                .hasMessageContaining("đã bắt đầu");
     }
 
     @Test
     void bookingDateUsesTheVietnamCalendarEvenWhenUtcIsStillOnThePreviousDay() {
         // 18:30 UTC ngày 1/6 là 01:30 ngày 2/6 giờ Việt Nam.
         Clock clock = Clock.fixed(Instant.parse("2026-06-01T18:30:00Z"), ClockConfig.VIETNAM);
-        LocalDate vnToday = LocalDate.now(clock);
-        assertThat(vnToday).isEqualTo(LocalDate.of(2026, 6, 2));
+        java.time.LocalDateTime vnNow = java.time.LocalDateTime.now(clock);
+        assertThat(vnNow.toLocalDate()).isEqualTo(LocalDate.of(2026, 6, 2));
         assertThat(ClockConfig.VIETNAM).isEqualTo(new ClockConfig().clock().getZone());
-        assertThatThrownBy(() -> TrainingRules.requireBookableDate(LocalDate.of(2026, 6, 2), vnToday))
-                .hasMessageContaining("ít nhất một ngày");
-        TrainingRules.requireBookableDate(LocalDate.of(2026, 6, 3), vnToday);
+        // Ngày 1/6 đã qua theo lịch Việt Nam; 01:30 ngày 2/6 thì ca sáng (08:00) hôm nay chưa bắt đầu.
+        assertThatThrownBy(() -> TrainingRules.requireBookable(LocalDate.of(2026, 6, 1), LocalTime.of(13, 0), vnNow))
+                .hasMessageContaining("đã bắt đầu");
+        TrainingRules.requireBookable(LocalDate.of(2026, 6, 2), LocalTime.of(8, 0), vnNow);
     }
 
     @Test
@@ -253,11 +282,11 @@ class TrainingSchedulingTest extends TrainingTestBase {
     }
 
     @Test
-    void olderSessionOnSundayIsKeptButCannotMoveToAnotherSunday() {
+    void sessionOnSundayCanBeMovedToAnotherSunday() {
         TrainingSession legacy = session(plan, SUNDAY, LocalTime.of(9, 0), 1000, SessionIntensity.LIGHT, SessionStatus.PLANNED);
         assertThat(sessions.findById(legacy.getId())).isPresent();
-        assertThatThrownBy(() -> sessionService.update(legacy.getId(), req(SUNDAY.plusDays(7), ShiftType.MORNING), auth(trainer)))
-                .hasMessageContaining("Chủ nhật");
+        assertThat(sessionService.update(legacy.getId(), req(SUNDAY.plusDays(7), ShiftType.MORNING), auth(trainer))
+                .sessionDate()).isEqualTo(SUNDAY.plusDays(7));
     }
 
     // ---- 6.3 cảnh báo khám định kỳ ---------------------------------------------------------------------
@@ -316,17 +345,6 @@ class TrainingSchedulingTest extends TrainingTestBase {
         horse.setTrainingLocked(true);
         horses.save(horse);
         assertThat(sessionService.cancel(s.getId(), "Khoá", auth(trainer)).status()).isEqualTo(SessionStatus.CANCELED);
-    }
-
-    @Test
-    void groomMayChangeOnTheTrainingDayWhilePlannedButNotOnceStarted() {
-        TrainingSession s = onTheDay(SessionStatus.PLANNED);
-        assertThat(sessionService.assignGroom(s.getId(), otherGroom.getId(), auth(trainer)).groomId()).isEqualTo(otherGroom.getId());
-        assertThat(titlesOf(otherGroom)).contains("Bạn được giao chuẩn bị ngựa cho buổi tập");
-
-        TrainingSession running = session(plan, TODAY, LocalTime.of(13, 0), 1200, SessionIntensity.LIGHT, SessionStatus.IN_PROGRESS);
-        assertThatThrownBy(() -> sessionService.assignGroom(running.getId(), otherGroom.getId(), auth(trainer)))
-                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
     // ---- 7.2 lịch sử huỷ -------------------------------------------------------------------------------
@@ -452,121 +470,47 @@ class TrainingSchedulingTest extends TrainingTestBase {
         assertThat(held(THURSDAY, ShiftType.MORNING)).isTrue();
     }
 
-    // ---- flow2-backend-fixes: một Groom không bị giao hai buổi trùng ngày và ca (training-groom-booking) --------
+    // ---- Groom do hệ thống tự lấy theo ngày tập (HLV không chọn, không đổi) -----------------------------------
 
     private SaveTrainingSessionRequest reqWithGroom(LocalDate date, ShiftType shift, User g) {
         return new SaveTrainingSessionRequest(date, shift, 1200, null, Surface.TURF, SessionIntensity.LIGHT, g == null ? null : g.getId());
     }
 
-    private TrainingSessionResponse bookWithGroom(TrainingPlan p, LocalDate date, ShiftType shift, User g) {
-        return sessionService.create(p.getId(), reqWithGroom(date, shift, g), auth(trainer));
-    }
-
-    private long sessionCount() {
-        return sessions.count();
-    }
-
-    /** Buổi lưu thẳng (bỏ qua luật tạo) với trạng thái và Groom cho trước, ở ca sáng. */
-    private TrainingSession stored(TrainingPlan p, LocalDate date, ShiftType shift, User g, SessionStatus status) {
-        TrainingSession s = session(p, date, shift.start(), 1200, SessionIntensity.LIGHT, status);
-        s.setShift(shift);
-        s.setEndTime(shift.end());
-        s.setGroom(g);
-        return sessions.save(s);
+    @Test
+    void groomIsTakenFromTheHorseAndTheRequestedGroomIdIsIgnored() {
+        TrainingSessionResponse r = sessionService.create(plan.getId(), reqWithGroom(THURSDAY, ShiftType.MORNING, otherGroom), auth(trainer));
+        assertThat(r.groomId()).isEqualTo(groom.getId());
+        assertThat(titlesOf(groom)).contains("Bạn được giao chuẩn bị ngựa cho buổi tập");
+        assertThat(titlesOf(otherGroom)).doesNotContain("Bạn được giao chuẩn bị ngựa cho buổi tập");
     }
 
     @Test
-    void createWithABusyGroomInTheSameShiftIs409AndNothingIsSaved() {
+    void oneGroomCanHaveHorsesInTheSameShift() {
         TrainingPlan p2 = extraHorse("HF2002", trainer);
-        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        long before = sessionCount();
-        assertRejected(() -> bookWithGroom(p2, THURSDAY, ShiftType.MORNING, groom), HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
-        assertThat(sessionCount()).isEqualTo(before);
+        assertThat(book(plan, THURSDAY, ShiftType.MORNING, trainer).groomId()).isEqualTo(groom.getId());
+        assertThat(book(p2, THURSDAY, ShiftType.MORNING, trainer).groomId()).isEqualTo(groom.getId());
     }
 
     @Test
-    void sameGroomInADifferentShiftOrOnADifferentDayIsFine() {
-        TrainingPlan p2 = extraHorse("HF2002", trainer);
-        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        assertThat(bookWithGroom(p2, THURSDAY, ShiftType.AFTERNOON, groom).groomId()).isEqualTo(groom.getId());
-        assertThat(bookWithGroom(p2, FRIDAY, ShiftType.MORNING, groom).groomId()).isEqualTo(groom.getId());
-    }
-
-    @Test
-    void anotherGroomInTheSameShiftIsFine() {
-        TrainingPlan p2 = extraHorse("HF2002", trainer);
-        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        assertThat(bookWithGroom(p2, THURSDAY, ShiftType.MORNING, otherGroom).groomId()).isEqualTo(otherGroom.getId());
-    }
-
-    @Test
-    void editingWithoutMovingDoesNotConflictWithItself() {
-        TrainingSessionResponse s = bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        TrainingSessionResponse edited = sessionService.update(s.id(), new SaveTrainingSessionRequest(THURSDAY, ShiftType.MORNING,
-                1500, null, Surface.TURF, SessionIntensity.LIGHT, groom.getId()), auth(trainer));
-        assertThat(edited.distanceM()).isEqualTo(1500);
+    void editingKeepsTheGroomOfTheHorse() {
+        TrainingSessionResponse s = book(plan, THURSDAY, ShiftType.MORNING, trainer);
+        TrainingSessionResponse edited = sessionService.update(s.id(), reqWithGroom(FRIDAY, ShiftType.AFTERNOON, otherGroom), auth(trainer));
         assertThat(edited.groomId()).isEqualTo(groom.getId());
     }
 
     @Test
-    void movingOrEditingIntoAShiftWhereTheGroomIsBusyIs409() {
-        TrainingPlan p2 = extraHorse("HF2002", trainer);
-        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        TrainingSessionResponse other = bookWithGroom(p2, THURSDAY, ShiftType.AFTERNOON, groom);
-        // dời sang ca đã có buổi của Groom
-        assertRejected(() -> sessionService.update(other.id(), reqWithGroom(THURSDAY, ShiftType.MORNING, groom), auth(trainer)),
-                HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
-        // đổi Groom trong lúc sửa sang người đang bận ca đó
-        TrainingSessionResponse free = bookWithGroom(p2, FRIDAY, ShiftType.MORNING, otherGroom);
-        bookWithGroom(plan, FRIDAY, ShiftType.MORNING, groom);
-        assertRejected(() -> sessionService.update(free.id(), reqWithGroom(FRIDAY, ShiftType.MORNING, groom), auth(trainer)),
-                HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
-        assertThat(sessions.findById(free.id()).orElseThrow().getGroom().getId()).isEqualTo(otherGroom.getId());
+    void aHorseWithoutAnyGroomCannotBeScheduled() {
+        horse.getStall().setGroom(null);
+        horse.setGroom(null);
+        horses.save(horse);
+        long before = sessions.count();
+        assertRejected(() -> book(plan, THURSDAY, ShiftType.MORNING, trainer), HttpStatus.CONFLICT, "NO_GROOM_ASSIGNED", "chưa có Groom");
+        assertThat(sessions.count()).isEqualTo(before);
     }
 
     @Test
-    void canceledAndMissedSessionsDoNotBlockTheGroom() {
-        TrainingPlan p2 = extraHorse("HF2002", trainer);
-        TrainingSessionResponse first = bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        sessionService.cancel(first.id(), "Mưa", auth(trainer));
-        assertThat(bookWithGroom(p2, THURSDAY, ShiftType.MORNING, groom).status()).isEqualTo(SessionStatus.PLANNED);
-
-        stored(plan, FRIDAY, ShiftType.AFTERNOON, groom, SessionStatus.MISSED);
-        assertThat(bookWithGroom(p2, FRIDAY, ShiftType.AFTERNOON, groom).status()).isEqualTo(SessionStatus.PLANNED);
-    }
-
-    @Test
-    void aBlockedSessionStillBlocksTheGroom() {
-        TrainingPlan p2 = extraHorse("HF2002", trainer);
-        stored(plan, THURSDAY, ShiftType.MORNING, groom, SessionStatus.BLOCKED);
-        assertRejected(() -> bookWithGroom(p2, THURSDAY, ShiftType.MORNING, groom), HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
-    }
-
-    @Test
-    void changingToABusyGroomIs409AndKeepsThePreviousGroom() {
-        TrainingPlan p2 = extraHorse("HF2002", trainer);
-        bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        TrainingSessionResponse mine = bookWithGroom(p2, THURSDAY, ShiftType.MORNING, otherGroom);
-        assertRejected(() -> sessionService.assignGroom(mine.id(), groom.getId(), auth(trainer)),
-                HttpStatus.CONFLICT, "GROOM_ALREADY_BOOKED", "");
-        assertThat(sessions.findById(mine.id()).orElseThrow().getGroom().getId()).isEqualTo(otherGroom.getId());
-    }
-
-    @Test
-    void changingToAFreeGroomOrKeepingTheSameGroomWorks() {
-        TrainingSessionResponse mine = bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        assertThat(sessionService.assignGroom(mine.id(), groom.getId(), auth(trainer)).groomId()).isEqualTo(groom.getId());
-        assertThat(sessionService.assignGroom(mine.id(), otherGroom.getId(), auth(trainer)).groomId()).isEqualTo(otherGroom.getId());
-    }
-
-    @Test
-    void groomHasSessionSeesActiveSessionsAndHonoursTheExcludedOne() {
-        TrainingSessionResponse a = bookWithGroom(plan, THURSDAY, ShiftType.MORNING, groom);
-        assertThat(shiftService.groomHasSession(groom.getId(), THURSDAY, ShiftType.MORNING, null)).isTrue();
-        assertThat(shiftService.groomHasSession(groom.getId(), THURSDAY, ShiftType.MORNING, a.id())).isFalse();
-        assertThat(shiftService.groomHasSession(groom.getId(), THURSDAY, ShiftType.AFTERNOON, null)).isFalse();
-        assertThat(shiftService.groomHasSession(otherGroom.getId(), THURSDAY, ShiftType.MORNING, null)).isFalse();
-        sessionService.cancel(a.id(), "Mưa", auth(trainer));
-        assertThat(shiftService.groomHasSession(groom.getId(), THURSDAY, ShiftType.MORNING, null)).isFalse();
+    void thereIsNoEndpointLeftForTheHeadTrainerToChangeTheGroom() {
+        assertThat(java.util.Arrays.stream(TrainingSessionService.class.getDeclaredMethods()).map(java.lang.reflect.Method::getName))
+                .doesNotContain("assignGroom");
     }
 }
