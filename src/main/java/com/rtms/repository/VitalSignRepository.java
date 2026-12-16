@@ -24,4 +24,13 @@ public interface VitalSignRepository extends JpaRepository<VitalSign, Long> {
             order by v.recordedAt desc, v.id desc
             """)
     List<VitalSign> findWeighedByHorse(@Param("horseId") Long horseId, Pageable pageable);
+
+    /** Như {@link #findWeighedByHorse} nhưng chỉ lấy chỉ số của buổi Đã tập mà HLV đã lưu đánh giá (cân nặng hiển thị cho chủ ngựa). */
+    @Query("""
+            select v from VitalSign v join v.session s
+            where s.plan.horse.id = :horseId and s.status = com.rtms.entity.enums.SessionStatus.DONE
+              and s.evaluatedAt is not null and v.weightKg is not null
+            order by v.recordedAt desc, v.id desc
+            """)
+    List<VitalSign> findWeighedOfEvaluatedByHorse(@Param("horseId") Long horseId, Pageable pageable);
 }

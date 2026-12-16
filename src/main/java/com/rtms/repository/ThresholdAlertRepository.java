@@ -23,6 +23,14 @@ public interface ThresholdAlertRepository extends JpaRepository<ThresholdAlert, 
 
     long countByHorse_IdAndHandledAtIsNull(Long horseId);
 
+    /** Cảnh báo chưa xử lý của ngựa thuộc buổi Đã tập mà HLV đã lưu đánh giá (số hiển thị cho chủ ngựa); ngựa phải khớp ở cả cảnh báo và buổi tập. */
+    @Query("""
+            select count(a) from ThresholdAlert a join a.vitalSign v join v.session s
+            where a.horse.id = :horseId and s.plan.horse.id = :horseId and a.handledAt is null
+              and s.status = com.rtms.entity.enums.SessionStatus.DONE and s.evaluatedAt is not null
+            """)
+    long countOpenOfEvaluatedSessions(@Param("horseId") Long horseId);
+
     long countByHandledAtIsNull();
 
     List<ThresholdAlert> findTop20ByHandledAtIsNullOrderByIdDesc();

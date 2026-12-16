@@ -64,9 +64,20 @@ public class HorseWeightService {
     @Transactional(readOnly = true)
     public Summary summary(Horse horse) {
         PageRequest page = PageRequest.of(0, HISTORY_SIZE);
+        return merge(horse, vitalSigns.findWeighedByHorse(horse.getId(), page), page);
+    }
+
+    /** Như {@link #summary} nhưng chỉ dùng cân sau buổi tập đã được HLV đánh giá (chủ ngựa); chênh lệch tính trên danh sách đã lọc. */
+    @Transactional(readOnly = true)
+    public Summary summaryForOwner(Horse horse) {
+        PageRequest page = PageRequest.of(0, HISTORY_SIZE);
+        return merge(horse, vitalSigns.findWeighedOfEvaluatedByHorse(horse.getId(), page), page);
+    }
+
+    private Summary merge(Horse horse, List<VitalSign> weighedVitals, PageRequest page) {
         List<Reading> all = new ArrayList<>();
         // Chỉ số sau buổi tập xếp trước để cùng ngày thì được coi là mới hơn (sắp xếp bên dưới ổn định).
-        for (VitalSign v : vitalSigns.findWeighedByHorse(horse.getId(), page)) {
+        for (VitalSign v : weighedVitals) {
             all.add(new Reading(v.getRecordedAt().toLocalDate(), v.getWeightKg(), Source.VITAL_SIGN));
         }
         for (MedicalRecord m : medicalRecords
