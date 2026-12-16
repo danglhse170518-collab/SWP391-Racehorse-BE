@@ -210,6 +210,7 @@ Huỷ token hiện tại.
 | `POST` | `/api/admissions/{id}/documents` | Upload giấy tờ (PDF, JPG, PNG; tối đa 10 MB) | `multipart/form-data`: query `docType` (mặc định `OTHER`) + part `file` |
 | `DELETE` | `/api/admissions/{id}/documents/{docId}` | Xoá một file giấy tờ | — |
 | `POST` | `/api/admissions/{id}/submit` | Nộp hoặc nộp lại bản bị trả. Cần hồ sơ cá nhân đầy đủ, ảnh ngựa và ít nhất một giấy tờ | — |
+| `POST` | `/api/admissions/{id}/reschedule-request` | Xin đổi lịch đã hẹn trước khi đối chiếu giấy tờ hoặc ghi phiếu khám | `{"reason":"Tôi bận vào ngày hẹn"}` |
 | `GET` | `/api/admissions/my` | Danh sách hồ sơ của tôi (`List<AdmissionResponse>`) | — |
 
 - **`DossierRequest`:**
@@ -249,7 +250,8 @@ Huỷ token hiện tại.
 | `GET` | `/api/admissions` | Hàng chờ duyệt (mặc định `SUBMITTED` + `SCHEDULED`) | Query: `status` (có thể truyền nhiều), `page=0`, `size=20` → `PageResponse<AdmissionResponse>` |
 | `POST` | `/api/admissions/{id}/return` | Trả hồ sơ cho chủ ngựa bổ sung | `{ "reason": "..." }` |
 | `POST` | `/api/admissions/{id}/schedule` | Hẹn ngày ngựa đến | `{ "arrivalDate": "2026-12-10", "shiftType": "MORNING" }` |
-| `POST` | `/api/admissions/{id}/reschedule` | Đổi lịch trước khi đối chiếu hoặc khám | arrivalDate, shiftType và vetId tùy chọn |
+| `POST` | `/api/admissions/{id}/reschedule` | Đổi lịch trước khi đối chiếu hoặc khám. Đổi ngày hoặc buổi hẹn sẽ chấp thuận yêu cầu đang chờ của chủ ngựa. | `arrivalDate`, `shiftType`, `vetId` tùy chọn |
+| `POST` | `/api/admissions/{id}/reschedule-request/decline` | Từ chối yêu cầu và giữ lịch hiện tại | `{"reason":"Các ca còn lại trong tuần đã kín"}` |
 | `POST` | `/api/admissions/{id}/wait` | Hồ sơ đã khám đủ điều kiện được chờ nhân sự, giữ ô đã đặt | { "queueReason": "NO_STAFF" } |
 | `POST` | `/api/admissions/{id}/papers-check` | Đối chiếu giấy tờ. Chỉ gửi mã quét khi hồ sơ đã khai microchip | `{ "scannedMicrochipId": "123456789012345", "papersMatch": true }` |
 | `POST` | `/api/admissions/{id}/admit` | Nhận ngựa và xếp ô chuồng | `{ "stallId": 1 }` |
@@ -276,6 +278,9 @@ Huỷ token hiện tại.
   ```
 
 ### Cấu trúc `AdmissionResponse`
+
+Chủ ngựa và quản lý thấy yêu cầu mới nhất trong `rescheduleRequest`, gồm `reason`, `requestedAt`, `status`, `resolvedAt` và `resolutionReason` nếu có. `PENDING` giữ nguyên lịch và ô chuồng. Chỉ cho gửi một yêu cầu đang chờ trên mỗi hồ sơ. Khi quản lý xử lý, trạng thái chuyển sang `APPROVED` hoặc `DECLINED` và chủ ngựa nhận thông báo. Yêu cầu chưa xử lý chuyển sang `CLOSED` nếu quản lý đối chiếu giấy tờ theo lịch hiện tại, hủy hoặc từ chối hồ sơ.
+
 ```json
 {
   "id": 1,
@@ -652,9 +657,11 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 - Tái khám với {"diagnosis":"Đã hồi phục","recovered":true}. Sau đó gửi POST /api/horses/{horseId}/training-lock/lift kèm reason. Phiếu mới nhất phải xác nhận hồi phục sau lần đặt khóa này. Nếu thiếu phiếu, API trả 409. HLV và chủ ngựa được thông báo sau khi gỡ.
 - GET /api/horses/{horseId}/training-lock trả lịch sử và recoveryRecordId cho bác sĩ, quản lý, HLV và chủ của ngựa.
 
+<a id="preventive-care"></a>
 ### Nhập chuồng và chăm sóc dự phòng
 
 - POST /api/admissions/{id}/exam nhận thêm heartRateBpm, respiratoryRate, temperatureC và ba ngày lastVaccinationDate, lastDewormingDate, lastFarrierDate. Gửi đủ bộ ba chỉ số hoặc bỏ cả bộ nếu dùng client cũ. Phí khám nhập chuồng chỉ được ghi khi nhận ngựa. Khám định kỳ, khám sự cố và tái khám nhận examFee tùy chọn.
+<<<<<<< HEAD
 - Khi nhận ngựa, mỗi ngày chăm sóc đã biết tạo một lịch standardInterval. Tiêm phòng sau 6 tháng, tẩy giun sau 3 tháng và chăm sóc móng sau 6 tuần. Đọc từ care.vaccination_months, care.deworming_months và care.farrier_weeks trong system_settings.
 - Bác sĩ tạo lịch qua POST /api/preventive-care với {"horseId":12,"type":"VACCINATION","schedule":{"dueDate":"2030-02-10","repeatEveryDays":90,"note":"Tiêm nhắc"}}. Có ba loại VACCINATION, DEWORMING và FARRIER. Bỏ repeatEveryDays để tạo lịch thủ công một lần.
 - Bác sĩ và quản lý xem GET /api/preventive-care với horseId và status tùy chọn. Giao diện tô đỏ lịch có overdue bằng true. Bác sĩ sửa qua PUT /api/preventive-care/{id} với nội dung schedule, hoàn tất qua POST /api/preventive-care/{id}/complete hoặc hủy qua POST /api/preventive-care/{id}/cancel.
@@ -760,3 +767,79 @@ curl -X POST "$API/api/training-sessions/123/evaluate" -H "Authorization: Bearer
 - Giới hạn Spring multipart chung (`UPLOAD_MAX_FILE_SIZE`, `UPLOAD_MAX_REQUEST_SIZE`) áp dụng trước giới hạn video: nếu đặt nhỏ hơn `maxVideoFileBytes` thì video bị `413` dù `/api/upload-limits` báo số lớn hơn.
 - MOV cũ không có `ftyp` hoặc file gửi với Content-Type rỗng/`application/octet-stream` bị `415`.
 - Cloudinary: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`; key cần quyền upload video và thư mục `rtms/training/videos`. Gói miễn phí giới hạn video 100 MB.
+=======
+- Ba ngày trên là bệnh sử. Khi Club Manager xác nhận nhập chuồng thành công (`ADMITTED`), backend dùng `horse.admittedAt` theo giờ Việt Nam làm ngày 0. Đặt lịch hẹn, ghi phiếu khám, kết luận đạt hay giữ ô đều chưa tạo lịch. Chuyển ô sau đó không đặt lại bộ đếm.
+- Lịch khám định kỳ theo khu và ca trực vẫn do quản lý cấu hình qua `/api/routine-exams`. Bộ đếm dưới đây do bác sĩ cấu hình một lần cho toàn trại.
+
+#### 1. Mẫu chung của bác sĩ
+
+Chỉ `VETERINARIAN` dùng được `GET /api/preventive-care/template` và `PUT /api/preventive-care/template`. GET trả `configured`, `templateId`, `createdAt`, `createdBy`, `hoofEveryDays` (luôn là 1), `dewormingEveryDays`, `availableVaccines` (mảng `{code,name}`) và `vaccines` (các loại đã bật). Danh mục gồm `TETANUS`, `EQUINE_FLU`, `EHV_1_4`, `RABIES` và `ENCEPHALITIS_WEST_NILE`. Dùng tên hiển thị từ API.
+
+**Nếu `configured=false`**, hiển thị lời nhắc cấu hình trước khi nhận ngựa. Ngựa nhận lúc đó chỉ có lịch móng. Phản hồi `POST /api/admissions/{id}/admit` hoặc `POST /api/horses/{horseId}/approve` có cảnh báo trong `warnings`. Bác sĩ có thể tạo lịch thủ công cho ngựa này. Lần lưu mẫu đầu tiên cũng chỉ áp dụng cho những ngựa nhận sau đó.
+
+PUT nhận **toàn bộ mẫu** và trả cấu trúc giống GET. Mỗi lần lưu sinh `templateId` mới. Ngựa đang có lịch vẫn theo phiên bản ban đầu kể cả các mũi nhắc, dù bác sĩ đổi chu kỳ hoặc tắt loại vắc-xin đó sau này. Ví dụ sau dùng số liệu giả để kiểm thử giao diện.
+
+```json
+{
+  "dewormingEveryDays": 90,
+  "vaccines": [
+    {"vaccine": "TETANUS", "firstAfterDays": 6, "primaryDoses": 2, "doseIntervalDays": 28, "boosterEveryDays": 360},
+    {"vaccine": "RABIES", "firstAfterDays": 15, "primaryDoses": 1, "boosterEveryDays": 300}
+  ]
+}
+```
+
+| Trường | Quy tắc |
+|---|---|
+| `vaccines` | Bắt buộc. Mỗi mã xuất hiện tối đa một lần. Bỏ loại tắt khỏi mảng. Gửi `[]` để tắt toàn bộ vắc-xin. |
+| `firstAfterDays` | Số ngày từ ngày nhập chuồng tới mũi đầu của riêng loại này. |
+| `primaryDoses` | Số mũi cơ bản, số nguyên dương. |
+| `doseIntervalDays` | Khoảng cách giữa các mũi cơ bản. Bắt buộc khi có từ hai mũi. Bỏ trống khi chỉ có một mũi. |
+| `boosterEveryDays` | Chu kỳ nhắc sau khi hoàn tất mũi cơ bản cuối cùng và sau từng mũi nhắc. |
+| `dewormingEveryDays` | Chu kỳ tẩy giun. Lần đầu tính từ ngày nhập chuồng, các lần sau từ ngày thực hiện. |
+
+Tất cả số ngày là số nguyên từ 1 đến 3650. Dữ liệu sai trả `400`. Chỉ sinh một lịch đang chờ cho mỗi loại đã bật. Sau mỗi lần hoàn tất, lấy ngày `completedAt` theo giờ Việt Nam cộng số ngày của bước tiếp theo. Lịch tiêm và tẩy giun tự động có `nominalDueDate` là ngày tính được và `dueDate` là ngày thực hiện dự kiến sau khi chuyển Chủ nhật về thứ Bảy. Ví dụ nhập ngày 07/12/2026, cộng 6 ngày được Chủ nhật 13/12, nên lịch hiển thị thứ Bảy 12/12. Nếu thực hiện vào 14/12 thì khoảng cách tiếp theo bắt đầu từ 14/12.
+
+#### 2. Bảng theo dõi và lịch từng ngựa
+
+`GET /api/preventive-care/monitoring` chỉ dành cho bác sĩ. Kết quả gồm `today` và `areas[]`. Mỗi khu có `areaId`, `areaName`, `horseCount` và `horses[]`. Chỉ lấy ngựa đang ở ô hoạt động trong khu nuôi, kể cả ngựa chưa có lịch. Sắp xếp theo tên khu và mã ô. Ví dụ một phần tử `horses[]` vào ngày 12/12/2026 khi ngựa đã hoàn tất các lần kiểm tra móng trước đó.
+
+```json
+{
+  "horseId": 12, "horseCode": "H012", "horseName": "Mây",
+  "stallId": 3, "stallCode": "A-03", "healthStatus": "ELIGIBLE",
+  "admittedAt": "2026-12-07", "daysSinceAdmission": 5,
+  "scheduledCount": 4, "overdueCount": 0, "nextDueDate": "2026-12-12", "daysRemaining": 0
+}
+```
+
+`scheduledCount` gồm tất cả lịch đang chờ, kể cả quá hạn. `nextDueDate` là hạn sớm nhất trong số đó. `daysRemaining` âm khi quá hạn, 0 khi đến hạn hôm nay, dương khi còn ngày, `null` khi không có lịch chờ. `daysSinceAdmission` có thể là `null` nếu hồ sơ cũ thiếu ngày nhập.
+
+Khi chọn ngựa, gọi `GET /api/preventive-care?horseId=12&status=SCHEDULED`. Bác sĩ và quản lý có thể xem API danh sách này. Bỏ `status` để xem cả lịch sử, hoặc lọc `COMPLETED`, `CANCELED`. Mảng sắp xếp theo `dueDate` rồi `id`. Ví dụ một phần tử.
+
+```json
+{
+  "id": 51, "horseId": 12, "horseName": "Mây", "type": "VACCINATION",
+  "status": "SCHEDULED", "templateId": 7, "vaccine": "TETANUS", "vaccineName": "Uốn ván",
+  "doseNumber": 1, "primaryDoses": 2, "booster": false, "nextIntervalDays": 28, "dailyHoof": false,
+  "nominalDueDate": "2026-12-13", "dueDate": "2026-12-12", "daysRemaining": 0,
+  "overdue": false, "standardInterval": true, "repeatEveryDays": null, "note": null,
+  "completedAt": null, "completedBy": null, "nextScheduleId": null
+}
+```
+
+- `doseNumber` đếm liên tục từ 1. Với `booster=true`, số thứ tự mũi nhắc bằng `doseNumber - primaryDoses`. Với lịch theo mẫu, `nextIntervalDays` là số ngày từ lúc thực hiện đến hạn lý thuyết của lần kế tiếp, theo đúng phiên bản gắn với ngựa. Lịch thủ công và lịch cũ có thể thiếu thông tin mũi và vắc-xin.
+- `FARRIER` kèm `dailyHoof=true` là việc kiểm tra móng từng ngày, kể cả Chủ nhật. Tạo lần đầu ngay khi nhận ngựa. Lúc 00:00 giờ Việt Nam và khi khởi động lại, backend tạo việc còn thiếu cho hôm nay dù hôm qua chưa hoàn tất. Không tạo lại việc đã hoàn tất hoặc hủy trong ngày.
+- `standardInterval=true` có thể là lịch chuẩn cũ. Dùng `templateId` để nhận biết tiêm và tẩy giun theo mẫu, `dailyHoof` để nhận biết lịch móng hằng ngày. Lịch đã có trước nâng cấp tiếp tục theo quy tắc cũ.
+
+#### 3. Thao tác của bác sĩ
+
+| Thao tác | API và kết quả |
+|---|---|
+| Tạo thủ công | `POST /api/preventive-care` với `{"horseId":12,"type":"VACCINATION","schedule":{"dueDate":"2030-02-11","repeatEveryDays":90,"note":"Tiêm nhắc"}}`. Chọn `VACCINATION`, `DEWORMING` hoặc `FARRIER`. Bỏ `repeatEveryDays` để tạo một lần. Lịch tự nhập giữ ngày bác sĩ chọn. |
+| Sửa khi đang chờ | `PUT /api/preventive-care/{id}` với `{"dueDate":"2030-02-11","note":"..."}`. Lịch theo mẫu vẫn lùi Chủ nhật khi đổi ngày. Không gửi `repeatEveryDays` cho lịch theo mẫu hoặc móng hằng ngày. Lịch móng hằng ngày cố định ngày. |
+| Hoàn tất | `POST /api/preventive-care/{id}/complete` không có body. Phản hồi có `completedAt`, `completedBy` và `nextScheduleId` nếu vừa tạo kỳ tiếp theo. Lịch móng hằng ngày chờ tác vụ lúc 00:00. |
+| Hủy | `POST /api/preventive-care/{id}/cancel` không có body. Hủy lịch tiêm hoặc tẩy giun dừng chuỗi đó. Hủy kiểm tra móng hôm nay vẫn có việc ngày mai. |
+
+Chỉ xử lý lịch `SCHEDULED`. Khi gặp `409` hãy tải lại. Backend nhắc lúc 07:00 giờ Việt Nam trước hạn 7 ngày, 1 ngày và nhắc bù một lần nếu đã đến hạn mà chưa nhắc lần cuối. Bác sĩ phụ trách nhận thông báo. Nếu không có người phù hợp, gửi cho các bác sĩ đang hoạt động. Với lịch tiêm theo mẫu, thông báo ghi tên vắc-xin và số mũi.
+>>>>>>> b3a7791 (update change date)

@@ -350,8 +350,8 @@ public class HorseServiceImpl implements HorseService {
         HorseAdmission admission = admissions.findTopByHorse_IdOrderByIdDesc(id)
                 .filter(a -> a.getStatus() == AdmissionStatus.SCHEDULED || a.isWaitingForStaffAfterExam())
                 .orElseThrow(() -> ApiException.conflict("Cần chuyển hồ sơ cho thú y và có kết quả khám trước khi xếp chuồng."));
-        admissionService.admit(user, admission.getId(), request.stallId(), request.trainerId(), request.vetId());
-        return HorseResponse.from(horse);
+        var result = admissionService.admit(user, admission.getId(), request.stallId(), request.trainerId(), request.vetId());
+        return HorseResponse.from(horse, result.warnings());
     }
 
     @Override

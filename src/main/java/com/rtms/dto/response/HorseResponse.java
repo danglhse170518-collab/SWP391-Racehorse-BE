@@ -1,5 +1,6 @@
 package com.rtms.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.rtms.entity.Horse;
 import com.rtms.entity.enums.HorseBreed;
 import com.rtms.entity.enums.HealthStatus;
@@ -10,6 +11,7 @@ import com.rtms.entity.enums.LifeStatus;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record HorseResponse(
         Long id,
@@ -44,9 +46,13 @@ public record HorseResponse(
         String stableAreaName,
         ParentInfo sire,
         ParentInfo dam,
+<<<<<<< HEAD
         /** Gói dịch vụ: BASIC hoặc ADVANCED (ngựa cũ chưa chọn gói được tính là ADVANCED). */
         String servicePackage,
         String servicePackageLabel
+=======
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> warnings
+>>>>>>> b3a7791 (update change date)
 ) {
 
     public record ParentInfo(Long id, String code, String name, String registrationNo,
@@ -58,6 +64,10 @@ public record HorseResponse(
     }
 
     public static HorseResponse from(Horse h) {
+        return from(h, null);
+    }
+
+    public static HorseResponse from(Horse h, List<String> warnings) {
         return new HorseResponse(
                 h.getId(),
                 h.getCode(),
@@ -91,8 +101,12 @@ public record HorseResponse(
                 h.getStall() == null ? null : h.getStall().getArea().getName(),
                 parent(h.getSire()),
                 parent(h.getDam()),
+<<<<<<< HEAD
                 h.effectivePackage().name(),
                 h.effectivePackage().label()
+=======
+                warnings
+>>>>>>> b3a7791 (update change date)
         );
     }
 }

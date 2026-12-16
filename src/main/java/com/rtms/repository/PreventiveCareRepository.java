@@ -23,6 +23,22 @@ public interface PreventiveCareRepository extends JpaRepository<PreventiveCare, 
             """)
     List<PreventiveCare> calendar(Long horseId, PreventiveCare.Status status);
 
+    interface PendingSummary {
+        Long getHorseId();
+        int getScheduledCount();
+        int getOverdueCount();
+        LocalDate getNextDueDate();
+    }
+
+    @Query("""
+            select c.horse.id as horseId, count(c) as scheduledCount, min(c.dueDate) as nextDueDate,
+                   sum(case when c.dueDate < :today then 1 else 0 end) as overdueCount
+            from PreventiveCare c
+            where c.status = :status
+            group by c.horse.id
+            """)
+    List<PendingSummary> summarizeByHorse(PreventiveCare.Status status, LocalDate today);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select c from PreventiveCare c

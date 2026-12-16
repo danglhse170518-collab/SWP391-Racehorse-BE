@@ -9,6 +9,7 @@ import com.rtms.entity.*;
 import com.rtms.entity.enums.*;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.*;
+import com.rtms.support.SignedContractFixture;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -157,6 +158,7 @@ class HorseRegistrationWorkflowTest {
         admissionService.recordExam(principal(users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow()),
                 admission.getId(), new AdmissionExamRequest(null, "Exam", HealthStatus.ELIGIBLE, true, null, null, cleared,
                         null, null, null, null, null, null));
+        if (cleared) SignedContractFixture.persist(em, admission, users.getReferenceById(manager().id()));
         return id;
     }
 
@@ -175,6 +177,7 @@ class HorseRegistrationWorkflowTest {
         assertThat(approved.registrationStatus()).isEqualTo(HorseRegistrationStatus.APPROVED);
         assertThat(approved.lifeStatus()).isEqualTo(LifeStatus.ACTIVE);
         assertThat(approved.stallId()).isEqualTo(stall.getId());
+        assertThat(approved.warnings()).anyMatch(w -> w.contains("Chưa có mẫu chăm sóc dự phòng"));
         assertThat(stall.getStatus()).isEqualTo(StallStatus.OCCUPIED);
         assertThat(admissions.findAll()).anySatisfy(a -> {
             assertThat(a.getHorse().getId()).isEqualTo(id);
@@ -235,12 +238,24 @@ class HorseRegistrationWorkflowTest {
                 assertThat(registered).filteredOn(h -> h.getRegistrationStatus() == HorseRegistrationStatus.APPROVED).hasSize(1);
                 assertThat(registered).filteredOn(h -> h.getRegistrationStatus() == HorseRegistrationStatus.SUBMITTED).hasSize(1);
                 assertThat(stalls.findById(fixture.stall()).orElseThrow().getStatus()).isEqualTo(StallStatus.OCCUPIED);
+                var admitted = registered.stream().filter(h -> h.getRegistrationStatus() == HorseRegistrationStatus.APPROVED)
+                        .findFirst().orElseThrow();
+                var hoofChecks = em.createQuery("""
+                                select c from PreventiveCare c where c.horse.id in :ids and c.hoofCheckDay is not null
+                                """, PreventiveCare.class)
+                        .setParameter("ids", List.of(fixture.first(), fixture.second())).getResultList();
+                assertThat(hoofChecks).singleElement().satisfies(c -> {
+                    assertThat(c.getHorse().getId()).isEqualTo(admitted.getId());
+                    assertThat(c.getHoofCheckDay()).isEqualTo(admitted.getAdmittedAt());
+                });
             });
         } finally {
             pool.shutdownNow();
             pool.awaitTermination(10, TimeUnit.SECONDS);
             tx.executeWithoutResult(status -> {
                 var ids = List.of(fixture.first(), fixture.second());
+                em.createQuery("delete from PreventiveCare c where c.horse.id in :ids").setParameter("ids", ids).executeUpdate();
+                SignedContractFixture.deleteForHorses(em, ids);
                 em.createQuery("delete from HorseAdmission a where a.horse.id in :ids").setParameter("ids", ids).executeUpdate();
                 em.createQuery("delete from StallAssignment a where a.horse.id in :ids").setParameter("ids", ids).executeUpdate();
                 em.createQuery("delete from MedicalRecord m where m.horse.id in :ids").setParameter("ids", ids).executeUpdate();

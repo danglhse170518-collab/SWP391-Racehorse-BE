@@ -97,7 +97,15 @@ Trước khi lưu, hiển thị tác động để bác sĩ kiểm tra. Mức nh
 | Lịch tập và thi đấu | Hiển thị `CANCELED` là **Đã hủy**. Giữ buổi Nhẹ trên lịch và vẫn kiểm tra điều kiện tập. Với buổi `IN_PROGRESS` được cảnh báo, HLV phụ trách có thể dừng qua `POST /api/training-sessions/{sessionId}/cancel` kèm `reason`. Sau gỡ khóa, HLV xếp lại lịch và chọn `RECOVERY` cho giáo án mới đầu tiên. Không tự khôi phục buổi tập hoặc lượt đua. |
 | Chi phí và thông báo | Chủ ngựa và quản lý xem `GET /api/horses/{horseId}/costs?month=YYYY-MM` với nhóm `MEDICAL`. Khi hủy lượt đua, phí đã lập hóa đơn vẫn được giữ. Dùng `GET /api/notifications` và `POST /api/notifications/{id}/read` để mở đúng màn hình theo quyền và đánh dấu đã đọc. |
 
-Lịch tự động chỉ phát sinh khi ngựa chính thức được nhận và có ngày chăm sóc gần nhất. Với lịch chuẩn, giữ `standardInterval` do backend trả về. Hoàn tất xong, tải lại danh sách để xem kỳ mới theo `nextScheduleId`. Backend tính chu kỳ và gửi nhắc trước 7 ngày và 1 ngày. FE không tự tạo lịch hoặc gửi nhắc lần nữa.
+### Bộ đếm chăm sóc dự phòng của bác sĩ
+
+**Luồng thao tác** — Mở *Chăm sóc dự phòng* → chọn khu chuồng → chọn ngựa → xem lịch và ghi nhận thực hiện. Bác sĩ có thêm nút *Cấu hình mẫu chung*. Xem [hợp đồng API và JSON mẫu](API_FRONTEND.md#preventive-care). Lịch khám định kỳ theo ca của Club Manager tiếp tục ở màn hình riêng.
+
+1. **Cấu hình mẫu chung.** Đọc `GET /api/preventive-care/template`. Dùng `availableVaccines` để vẽ các ô chọn và `vaccines` để đánh dấu loại đã bật. Với mỗi loại được chọn, nhập số ngày tới mũi đầu, số mũi cơ bản, khoảng cách giữa các mũi nếu có nhiều mũi và chu kỳ nhắc. Cho nhập chu kỳ tẩy giun riêng. Hiển thị kiểm tra móng mỗi ngày, kể cả Chủ nhật, dưới dạng chỉ đọc.
+2. **Lưu mẫu.** Gửi `PUT /api/preventive-care/template` một lần với tất cả loại đang bật. Hiển thị rõ *Mẫu mới chỉ áp dụng cho ngựa nhập chuồng sau khi lưu*. Nếu `configured=false`, nhắc bác sĩ cấu hình để có lịch tiêm và tẩy giun tự động. Trên màn hình xác nhận nhập chuồng, hiển thị `warnings[]` do API trả về.
+3. **Danh sách theo khu.** Tải `GET /api/preventive-care/monitoring`. Mỗi `areaId` là một nhóm có tên khu và số ngựa. Mỗi `horseId` là một dòng với mã ô, mã và tên ngựa, sức khỏe, ngày nhập, số ngày đã ở chuồng, số lịch chờ, số lịch trễ và hạn gần nhất. Giữ cả ngựa chưa có lịch. Nếu `daysRemaining` là `null`, hiện *Chưa có lịch chờ*. Nếu bằng 0, hiện *Hôm nay*. Nếu âm, hiện *Quá hạn N ngày* theo trị tuyệt đối.
+4. **Chi tiết từng ngựa.** Dùng `GET /api/preventive-care?horseId={horseId}&status=SCHEDULED`. Hiển thị theo `dueDate`. Nếu khác `nominalDueDate` và cả hai có giá trị, thêm chú thích *Đã lùi từ Chủ nhật về thứ Bảy*. Với `vaccineName` hiển thị *Mũi X/Y* hoặc *Nhắc lần N*. Dùng `dailyHoof` để nhận biết kiểm tra móng hằng ngày. Lịch cũ không có tên vắc-xin vẫn hiển thị theo `type`.
+5. **Ghi nhận.** Cho sửa ngày tiêm và tẩy giun theo mẫu nhưng ẩn ô chu kỳ. Khóa ngày và chu kỳ của việc kiểm tra móng hằng ngày. Cảnh báo trước khi hủy vì hủy tiêm hoặc tẩy giun sẽ dừng chuỗi đó. Sau thao tác, tải lại chi tiết và bảng theo khu. Nếu có `nextScheduleId`, đánh dấu kỳ mới. Backend tính ngày và gửi thông báo. FE chỉ cần làm mới dữ liệu khi sang ngày theo giờ Việt Nam.
 
 ## 4. Kiểm tra trước khi bàn giao
 
@@ -109,3 +117,5 @@ Lịch tự động chỉ phát sinh khi ngựa chính thức được nhận v�
 - [ ] Thử chấn thương nặng với một buổi Nhẹ, một buổi Vừa/Nặng, một buổi đang diễn ra và một lượt đua sắp tới. Kiểm tra cảnh báo, lịch bị hủy, tồn kho, chi phí và thông báo sau khi tải lại.
 - [ ] Thử gỡ khóa khi chưa tái khám, sau khi hồi phục và sau khi có đợt khóa mới. Kiểm tra lịch đã hủy không tự quay lại. Thử sửa phiếu sau 24 giờ và thêm ghi chú.
 - [ ] Thử lịch quá hạn và hoàn tất một lịch có chu kỳ. Kiểm tra chỉ có một kỳ kế tiếp. Đăng nhập lại bằng HLV, quản lý và chủ ngựa để kiểm tra các nút chỉ dành cho bác sĩ đã được ẩn.
+- [ ] Tạo mẫu A, nhận ngựa thứ nhất và đổi sang mẫu B trước khi nhận ngựa thứ hai. Hoàn tất trễ mũi đầu của ngựa thứ nhất. Kiểm tra ngày mũi sau tính từ ngày thực hiện theo mẫu A. Ngựa thứ hai dùng mẫu B.
+- [ ] Thử một khu có ba ngựa, trong đó một ngựa chưa có lịch. Kiểm tra đủ ba dòng và đúng ô khi chuyển ngựa sang khu khác. Thử lịch tiêm và tẩy giun rơi vào Chủ nhật, kiểm tra hạn chuyển về thứ Bảy và việc kiểm tra móng Chủ nhật vẫn xuất hiện.

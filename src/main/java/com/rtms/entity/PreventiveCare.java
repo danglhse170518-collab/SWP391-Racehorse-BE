@@ -7,7 +7,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "preventive_care", indexes = @Index(name = "ix_preventive_care_due", columnList = "status, due_date"))
+@Table(name = "preventive_care",
+        uniqueConstraints = @UniqueConstraint(name = "uq_care_hoof_day", columnNames = {"horse_id", "hoof_check_day"}),
+        indexes = @Index(name = "ix_preventive_care_due", columnList = "status, due_date"))
 @Getter
 @Setter
 @Builder
@@ -30,6 +32,18 @@ public class PreventiveCare {
     private Status status;
     @Column(name = "due_date", nullable = false)
     private LocalDate dueDate;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "template_id")
+    private PreventiveCareTemplate template;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 40)
+    private PreventiveCareTemplate.Vaccine vaccine;
+    @Column(name = "dose_number")
+    private Integer doseNumber;
+    @Column(name = "nominal_due_date")
+    private LocalDate nominalDueDate;
+    @Column(name = "hoof_check_day")
+    private LocalDate hoofCheckDay;
     @Column(name = "repeat_every_days")
     private Integer repeatEveryDays;
     @Column(length = 500)
@@ -45,4 +59,10 @@ public class PreventiveCare {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "completed_by")
     private User completedBy;
+
+    /** Khoảng cách tính từ ngày thực hiện, luôn đọc từ mẫu lúc nhận ngựa. */
+    public Integer nextIntervalDays() {
+        if (template == null) return null;
+        return vaccine == null ? template.getDewormingEveryDays() : template.getVaccines().get(vaccine).daysAfter(doseNumber);
+    }
 }
