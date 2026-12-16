@@ -104,5 +104,12 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
     List<TrainingSession> findAwaitingVitalsCompletedBetween(@Param("from") java.time.LocalDateTime from,
                                                              @Param("to") java.time.LocalDateTime to);
 
+    /** Buổi Đã tập và HLV đã lưu đánh giá (evaluatedAt khác null), mới nhất trước: thể trạng ngựa hiển thị cho chủ ngựa. Lọc trước khi phân trang. */
+    @Query("select s from TrainingSession s where s.plan.horse.id = :horseId "
+            + "and s.status = com.rtms.entity.enums.SessionStatus.DONE and s.evaluatedAt is not null "
+            + "order by s.sessionDate desc, s.id desc")
+    List<TrainingSession> findEvaluatedDoneOfHorse(@Param("horseId") Long horseId,
+                                                   org.springframework.data.domain.Pageable pageable);
+
     List<TrainingSession> findTop10ByPlan_Horse_IdAndStatusOrderBySessionDateDescIdDesc(Long horseId, SessionStatus status);
 }

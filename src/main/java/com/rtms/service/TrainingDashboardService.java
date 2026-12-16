@@ -8,6 +8,7 @@ import com.rtms.dto.response.TrainingDashboardResponse;
 import com.rtms.entity.Horse;
 import com.rtms.entity.TrainingSession;
 import com.rtms.entity.VitalSign;
+import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.SessionStatus;
 import com.rtms.repository.ThresholdAlertRepository;
 import com.rtms.repository.TrainingLockRepository;
@@ -61,8 +62,13 @@ public class TrainingDashboardService {
     public HorseFitnessResponse fitness(Long horseId, AuthUser user) {
         Horse horse = horseService.getById(horseId);
         TrainingAccess.checkCanView(horse, user);
-        List<TrainingSession> recent = sessions.findByPlan_Horse_IdAndStatusInOrderBySessionDateDescIdDesc(horseId,
-                List.of(SessionStatus.DONE), PageRequest.of(0, FITNESS_SESSIONS));
+        // Vai trò lấy từ tài khoản đã xác thực. Chủ ngựa chỉ thấy buổi DONE đã được HLV đánh giá, lọc ngay ở truy vấn.
+        boolean owner = user.role() == RoleCode.HORSE_OWNER;
+        PageRequest firstPage = PageRequest.of(0, FITNESS_SESSIONS);
+        List<TrainingSession> recent = owner
+                ? sessions.findEvaluatedDoneOfHorse(horseId, firstPage)
+                : sessions.findByPlan_Horse_IdAndStatusInOrderBySessionDateDescIdDesc(horseId,
+                        List.of(SessionStatus.DONE), firstPage);
         Map<Long, VitalSign> latestVital = recent.isEmpty() ? Map.of()
                 : vitalSigns.findBySession_IdIn(recent.stream().map(TrainingSession::getId).toList()).stream()
                 .collect(Collectors.toMap(v -> v.getSession().getId(), Function.identity(),
@@ -75,14 +81,14 @@ public class TrainingDashboardService {
                     v == null ? null : v.getRecordedAt());
         }).toList();
         boolean locked = horse.isTrainingLocked() || locks.existsByHorse_IdAndLiftedAtIsNull(horseId);
-        HorseWeightService.Summary weight = weightService.summary(horse);
+        HorseWeightService.Summary weight = owner ? weightService.summaryForOwner(horse) : weightService.summary(horse);
         HorseWeightService.Reading current = weight.current();
         List<HorseFitnessResponse.WeightReading> weightHistory = weight.history().stream()
                 .map(r -> new HorseFitnessResponse.WeightReading(r.date(), r.weightKg(), r.source().name(),
                         r.source().label())).toList();
         return new HorseFitnessResponse(horse.getId(), horse.getCode(), horse.getName(), horse.getHealthStatus(),
                 horse.getHealthStatus() == null ? null : horse.getHealthStatus().label(), locked,
-                alerts.countByHorse_IdAndHandledAtIsNull(horseId), rows,
+                owner ? alerts.countOpenOfEvaluatedSessions(horseId) : alerts.countByHorse_IdAndHandledAtIsNull(horseId), rows,
                 current == null ? null : current.weightKg(), current == null ? null : current.date(),
                 current == null ? null : current.source().name(), current == null ? null : current.source().label(),
                 weight.changeKg(), weight.changePct(), weightHistory);
