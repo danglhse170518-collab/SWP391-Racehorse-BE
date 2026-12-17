@@ -242,6 +242,10 @@ Huỷ token hiện tại.
 | `GET` | `/api/admissions/{id}` | Chi tiết hồ sơ (bao gồm `documents` và `exam`) |
 | `GET` | `/api/admissions/{id}/documents/{docId}/file` | Xem / tải trực tiếp file giấy tờ |
 
+Chủ ngựa có thể gọi `POST /api/admissions/{id}/reschedule-request` với `{ "reason": "Bận ngày hẹn" }` trước khi đối chiếu giấy tờ hoặc khám. Chủ ngựa có thể tiếp tục theo lịch đang hẹn. Trong khi chờ quản lý xử lý, ngày hẹn, ca khám, bác sĩ và ô đã giữ vẫn có hiệu lực.
+
+`AdmissionResponse.rescheduleRequest` hiển thị cho chủ ngựa và quản lý. Các trạng thái là `PENDING`, `APPROVED`, `DECLINED` và `CLOSED`. Trạng thái `CLOSED` áp dụng khi hồ sơ tiếp tục đối chiếu giấy tờ hoặc kết thúc trước khi xử lý yêu cầu.
+
 ### Quản lý câu lạc bộ (`CLUB_MANAGER`)
 
 | Method | Endpoint | Mô tả | Request |
@@ -249,7 +253,8 @@ Huỷ token hiện tại.
 | `GET` | `/api/admissions` | Hàng chờ duyệt (mặc định `SUBMITTED` + `SCHEDULED`) | Query: `status` (có thể truyền nhiều), `page=0`, `size=20` → `PageResponse<AdmissionResponse>` |
 | `POST` | `/api/admissions/{id}/return` | Trả hồ sơ cho chủ ngựa bổ sung | `{ "reason": "..." }` |
 | `POST` | `/api/admissions/{id}/schedule` | Hẹn ngày ngựa đến | `{ "arrivalDate": "2026-12-10", "shiftType": "MORNING" }` |
-| `POST` | `/api/admissions/{id}/reschedule` | Đổi lịch trước khi đối chiếu hoặc khám | arrivalDate, shiftType và vetId tùy chọn |
+| `POST` | `/api/admissions/{id}/reschedule` | Đổi lịch trước khi đối chiếu hoặc khám. Nếu có yêu cầu đang chờ, chuyển yêu cầu sang `APPROVED` | arrivalDate, shiftType và vetId tùy chọn |
+| `POST` | `/api/admissions/{id}/reschedule-request/decline` | Từ chối yêu cầu đổi lịch và giữ lịch hiện tại | `{ "reason": "..." }` |
 | `POST` | `/api/admissions/{id}/wait` | Hồ sơ đã khám đủ điều kiện được chờ nhân sự, giữ ô đã đặt | { "queueReason": "NO_STAFF" } |
 | `POST` | `/api/admissions/{id}/papers-check` | Đối chiếu giấy tờ. Chỉ gửi mã quét khi hồ sơ đã khai microchip | `{ "scannedMicrochipId": "123456789012345", "papersMatch": true }` |
 | `POST` | `/api/admissions/{id}/admit` | Nhận ngựa và xếp ô chuồng | `{ "stallId": 1 }` |
@@ -454,13 +459,13 @@ Chỉ vai trò `VETERINARIAN` gọi được hai API kiểm tra. Ngựa phải �
 
 #### Cấu hình lịch khám theo khu chuồng
 
-Club Manager chọn khu chuồng, ngày bắt đầu, số tuần giữa hai đợt và ca khám từng ngày. Mỗi khu có một cấu hình, mỗi ngày có tối đa một ca khám cho khu đó. Ví dụ khám sáng thứ Hai và chiều thứ Năm, lặp hai tuần một lần.
+Club Manager chọn khu chuồng, ngày bắt đầu và ca khám thứ Hai. Mỗi khu đã cấu hình chỉ khám định kỳ một lần mỗi tuần, trừ ngày nghỉ CLB.
 
 ```json
 {
   "startDate": "2026-12-14",
-  "intervalWeeks": 2,
-  "shifts": {"MONDAY": "MORNING", "THURSDAY": "AFTERNOON"}
+  "intervalWeeks": 1,
+  "shifts": {"MONDAY": "MORNING"}
 }
 ```
 
@@ -473,7 +478,7 @@ Club Manager chọn khu chuồng, ngày bắt đầu, số tuần giữa hai đ�
 | Bác sĩ | `GET /api/routine-exams/schedule` | Xem các ngựa cần khám ở khu thuộc đúng ca đang được giao. Chủ nhật xem được cả lịch thứ Hai hôm sau. Nhóm theo `areaId` và `scheduledFor`, hiện `shiftType`, `onDuty` và trạng thái `UPCOMING`, `DUE`, `OVERDUE` hoặc `COMPLETED`. |
 | Bác sĩ | `GET /api/routine-exams/reminders` | Thông báo lịch còn thuộc ca của mình. Đánh dấu đã đọc qua `POST /api/notifications/{id}/read`. |
 
-- `intervalWeeks` là số nguyên dương. Tuần bắt đầu từ thứ Hai. Nếu ngày áp dụng đã qua tất cả các ngày được chọn trong tuần, chu kỳ tính từ tuần sau. Nhận từ `MONDAY` đến `SATURDAY` với ca `MORNING` (08:00–12:00) hoặc `AFTERNOON` (13:00–17:00).
+- Cố định `intervalWeeks=1` và chỉ gửi `MONDAY` với `MORNING` hoặc `AFTERNOON`. Lịch cũ được chuẩn hóa khi sinh tuần, mặc định sáng nếu chưa chọn ca thứ Hai.
 - Máy chủ sinh lịch lúc 00:00 thứ Hai theo giờ Việt Nam, tạo trước cả thứ Hai kế tiếp để kịp nhắc vào Chủ nhật. Hệ thống cũng tạo lịch khi lưu cấu hình và khi khởi động lại. Khu chưa cấu hình không có lịch tự động. Ngày nghỉ trong lịch CLB được ẩn khỏi lịch khám và không gửi nhắc ca.
 - Hệ thống kiểm tra 5 phút một lần trong ngày trước khám. Mỗi bác sĩ trực đúng ca nhận một thông báo cho mỗi khu, ngày và ca có ngựa cần khám. Nếu ca trống, quản lý được nhắc bổ sung lịch trực qua `POST /api/vet-shifts`. Không truyền mã bác sĩ vào lịch lặp. Khi đổi lịch trực, quyền khám và danh sách người nhận cũng đổi theo.
 - Khi ghi phiếu theo lịch, gửi thêm `scheduledFor` và `stallId`. Máy chủ kiểm tra lại ca trực và ô đang có ngựa. Lịch đến hạn hoặc quá hạn trong tuần hiện tại mới được lưu. Bác sĩ ngoài ca nhận `403`. Khi đã có kết quả hoặc lịch không còn hợp lệ, API trả `409`. Tải lại danh sách để thấy phiếu đồng nghiệp đã lưu. Phiếu ngoài lịch vẫn dùng dữ liệu cũ và không đánh dấu hoàn thành lượt khám.
@@ -567,12 +572,16 @@ Manager không thấy bản nháp qua danh sách ngựa. Đường đọc trực
 | API | Quyền và dữ liệu |
 |---|---|
 | GET /api/vet-shifts?weekOf=2030-01-07 | Quản lý xem toàn bộ. Thú y chỉ xem ca của mình. Ngày bất kỳ trong tuần được quy về thứ Hai. |
-| POST /api/vet-shifts/generate-week?weekOf=2030-01-07 | Quản lý tự xếp ngày thứ Hai đến thứ Bảy, bỏ ngày lễ và giữ các ca đã có bác sĩ hoạt động. Mỗi buổi còn trống được bổ sung một bác sĩ. |
+| POST /api/vet-shifts/generate-week?weekOf=2030-01-07 | Giữ ca đã có bác sĩ hoạt động và bỏ qua ngày lễ. Thứ Hai đến thứ Bảy bổ sung một bác sĩ cho mỗi ca trống. Chủ nhật xếp cùng một bác sĩ cho cả hai ca cấp cứu. |
 | POST /api/vet-shifts | Quản lý tạo lịch bằng JSON gồm vetId, shiftDate và shiftType. |
 | PUT hoặc DELETE /api/vet-shifts/{id} | Quản lý cập nhật hoặc xóa ca. Body PUT giống POST. Nếu ca có hồ sơ khám chưa xong, hệ thống báo quản lý. |
 | GET /api/club-holidays | Quản lý xem ngày nghỉ. |
 | PUT hoặc DELETE /api/club-holidays/{date} | Quản lý lưu ngày nghỉ với JSON {"name":"Tên ngày lễ"} hoặc xóa ngày nghỉ. Phải dời hoặc xóa ca đã xếp trước khi lưu ngày nghỉ. |
 | PUT /api/admissions/{id}/assigned-vet | Quản lý gửi {"vetId":42}. Người thay thế phải đang trực buổi hẹn. API chỉ cho đổi trước khi có phiếu khám. |
+
+Ca Chủ nhật có `emergencyOnly: true`. Hiển thị “Trực cấp cứu” và loại ca này khỏi danh sách khám nhập chuồng và khám định kỳ. Nếu tuần đã có lịch, gọi lại `generate-week` để bổ sung ca trống. Để đổi người trực cả ngày, xóa hai ca cũ rồi xếp lại cùng một bác sĩ cho cả hai ca.
+
+API chăm sóc dự phòng trả HTTP 400 nếu đặt hoặc đổi lịch `VACCINATION` sang Chủ nhật, hoặc xác nhận hoàn thành tiêm phòng vào Chủ nhật theo giờ Việt Nam. Lịch tiêm tự sinh trùng Chủ nhật chuyển sang thứ Hai.
 
 MORNING áp dụng từ 08:00 đến 12:00. AFTERNOON áp dụng từ 13:00 đến 17:00. Ba API đặt hẹn refer-to-vet, schedule và reschedule đều cần arrivalDate và shiftType. Truyền vetId khi muốn chọn bác sĩ đúng ca hoặc bỏ trống để hệ thống tự chọn. Nếu có ô nhưng chưa có bác sĩ trực, API trả HTTP 409 để quản lý bổ sung lịch. API chi tiết hồ sơ trả shiftType, assignedVetId và assignedVetName. Chỉ bác sĩ được giao nhận thông báo về buổi hẹn.
 
@@ -618,7 +627,7 @@ Xem [hướng dẫn triển khai FE](FE_FLOW_03.md) để biết từng vai trò
 | Bác sĩ lập phiếu | PATCH /api/medical-records/{id} | Trong 24 giờ, sửa các trường lâm sàng. Chỉ đổi mức độ của bệnh án mới nhất khi chưa hồi phục. Không điều chỉnh thuốc hay phí đã ghi |
 | Bác sĩ | POST /api/medical-records/{id}/notes | Thêm ghi chú bằng đối tượng có trường note, kể cả sau 24 giờ |
 
-Báo cáo được gửi tới bác sĩ phụ trách đang hoạt động. Nếu không có, hệ thống gửi cho toàn bộ bác sĩ đang hoạt động. Nếu không có bác sĩ nhận, API trả 409. Khi tiếp nhận, bác sĩ chuyển báo cáo sang IN_PROGRESS và Groom nhận thông báo. Khi bác sĩ lưu bệnh án, hệ thống đóng báo cáo và gửi lại tình trạng, lưu ý, thông tin khóa tập và ngày tái khám nếu có.
+Báo cáo Groom ưu tiên bác sĩ phụ trách ngựa nếu đang trực và khả dụng. Nếu người đó ngoài ca, bác sĩ đang trực nhận báo cáo. Nếu không có người trực khả dụng, hệ thống báo Manager và các bác sĩ hoạt động. Khi tiếp nhận, bác sĩ chuyển báo cáo sang IN_PROGRESS và Groom nhận thông báo. Khi bác sĩ lưu bệnh án, hệ thống đóng báo cáo và gửi lại tình trạng, lưu ý, thông tin khóa tập và ngày tái khám nếu có.
 
 Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay supplyId bằng mã thuốc có tồn thực tế.
 
@@ -649,7 +658,7 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 
 - Bác sĩ gửi POST /api/horses/{horseId}/training-lock với {"reason":"Nghi chấn thương"}. Hệ thống ghi nhận khóa, hủy buổi Vừa/Nặng từ hôm nay và giữ lịch Nhẹ. Kiểm tra sức khỏe vẫn áp dụng khi bắt đầu tập. Kết quả có canceledSessions, inProgressSessionIds và warnings. Trường blockedSessions luôn bằng 0 để tương thích.
 - Buổi IN_PROGRESS được cảnh báo. HLV phụ trách có thể dừng và hủy buổi khi đang khóa. Buổi đã hủy không tự xếp lại.
-- Tái khám với {"diagnosis":"Đã hồi phục","recovered":true}. Sau đó gửi POST /api/horses/{horseId}/training-lock/lift kèm reason. Phiếu mới nhất phải xác nhận hồi phục sau lần đặt khóa này. Nếu thiếu phiếu, API trả 409. HLV và chủ ngựa được thông báo sau khi gỡ.
+- Tái khám với {"diagnosis":"Đã hồi phục","recovered":true}. Sau đó gửi POST /api/horses/{horseId}/training-lock/lift kèm reason. Phiếu mới nhất phải xác nhận hồi phục sau lần đặt khóa này và checklist mới nhất trong hôm nay của đợt khóa phải có kết luận READY_FOR_CLEARANCE. Nếu thiếu phiếu, API trả 409. HLV và chủ ngựa được thông báo sau khi gỡ.
 - GET /api/horses/{horseId}/training-lock trả lịch sử và recoveryRecordId cho bác sĩ, quản lý, HLV và chủ của ngựa.
 
 ### Nhập chuồng và chăm sóc dự phòng
@@ -779,3 +788,155 @@ Groom được giao báo ngựa có vấn đề và xin huỷ; Head Trainer ph�
 - Giới hạn Spring multipart chung (`UPLOAD_MAX_FILE_SIZE`, `UPLOAD_MAX_REQUEST_SIZE`) áp dụng trước giới hạn video: nếu đặt nhỏ hơn `maxVideoFileBytes` thì video bị `413` dù `/api/upload-limits` báo số lớn hơn.
 - MOV cũ không có `ftyp` hoặc file gửi với Content-Type rỗng/`application/octet-stream` bị `415`.
 - Cloudinary: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`; key cần quyền upload video và thư mục `rtms/training/videos`. Gói miễn phí giới hạn video 100 MB.
+
+## Lịch cá nhân bác sĩ
+
+- `GET /api/vet-shifts/timetable?weekOf=2026-12-16` trả về lịch của bác sĩ đăng nhập. Manager thêm `&vetId=<id>` để chọn một bác sĩ. Dùng ID người dùng thực tế.
+- `patients` là ngựa đang cần theo dõi do bác sĩ phụ trách. `slots` gồm 14 ca từ thứ Hai đến Chủ nhật, mỗi ca có `date`, `shift`, `start`, `end`, `onDuty`, `emergencyOnly` và `tasks`. Mỗi task có `type`, `label`, `sourceId`, `horse` và `status`. Ca rỗng nghĩa là chưa có nhiệm vụ. Giờ Việt Nam.
+- `ALERT_DUTY` và `ADMISSION_DUTY` là trách nhiệm trực. `INCIDENT` và `ADMISSION` là báo cáo và hồ sơ thực tế. Chủ nhật chỉ trực cấp cứu. `ROUND` là vòng khám theo khu.
+- `patients` và `PRIMARY_CARE` chỉ hiển thị ngựa cần theo dõi điều trị hoặc đang khóa tập. Dùng nhãn “Cần theo dõi” và trạng thái checklist trong ngày. Ngựa khỏe vẫn có thể có phiếu tiêm hoặc việc phát sinh. Đọc tất cả `slots[].tasks` kể cả khi `patients` rỗng. Lịch dự phòng và tái khám chọn ca không trực, ưu tiên sáng, chuyển sang chiều nếu trực sáng. Nếu hết ca, hiển thị `needsRescheduling`.
+- Trong khung 08:00–12:00 và 13:00–17:00, ưu tiên bác sĩ phụ trách ngựa đang trực, sau đó chọn bác sĩ trực khả dụng có ID nhỏ nhất. Khi nhận xử lý, kiểm tra lại ca hiện tại. Người đã nhận được hoàn tất vụ việc. Nếu không có bác sĩ trực khả dụng, báo cho Manager và toàn bộ bác sĩ hoạt động. Báo cáo có thêm `dutyVetId`, `dutyVetName`.
+
+### Bàn giao sau sự cố Groom
+
+Chủ nhật, cả hai ca chỉ nhận cảnh báo Groom. Bác sĩ đã tiếp nhận có quyền khám và kê đơn. Nếu bác sĩ khám khác bác sĩ phụ trách, khi lưu bệnh án thành công, hệ thống thông báo tình trạng, chẩn đoán, thông tin có đơn thuốc và ngày tái khám (nếu có) cho bác sĩ phụ trách. Liên kết thông báo mở sự cố gốc. Người khám được lưu trên bệnh án và đơn thuốc, phân công ngựa giữ nguyên.
+
+Lịch của bác sĩ phụ trách có mục `FOLLOW_UP` với `sourceId` là ID bệnh án khi ngựa cần theo dõi tiếp. Ngày tái khám không có ca chăm sóc phù hợp được đưa vào `needsRescheduling`. Khi chưa hẹn ngày, lịch gợi ý ca chăm sóc tiếp theo. Bác sĩ tự khám ngựa phụ trách không nhận thêm thông báo bàn giao.
+
+### Lịch cá nhân Groom
+
+- `GET /api/groom-shifts/timetable?weekOf=2026-12-16` lấy tuần chứa ngày chọn. Groom chỉ xem lịch của mình. Manager thêm `&groomId=<id>`.
+- Kết quả chứa `groomId`, `groomName`, `monday` và 7 phần tử `days`. Mỗi ngày gồm `date`, `onLeave`, `horses` và `tasks`. Ngựa có `name`, `code`, `stall` và `covering`. Danh sách ngựa tính theo phân công và người thay từng ngày.
+- Nhiệm vụ có `type`, `label`, `horse`, `time`, `end`, `sourceId` và `status`. Với TRAINING, dùng ID buổi tập và giờ bắt đầu/kết thúc. Với phiếu chăm sóc, time là hạn thực hiện. Giá trị null nghĩa là chưa có giờ. Công việc có phiếu vẫn hiện nếu trùng ngày nghỉ để đối chiếu bàn giao.
+- `PROJECTED` là việc dự kiến, không có ID để xác nhận. Hiển thị kiểm tra tình trạng 07:00 và 16:00 từ hôm nay. Các ngày tương lai có dự kiến dọn chuồng, bữa ăn theo khẩu phần, liều thuốc theo đơn. API chỉ đọc, phiếu thực tế do chức năng chăm sóc sinh.
+- Trong lịch bác sĩ, `VACCINATION` ghi tên ngựa và ID phiếu, hiển thị theo ca chăm sóc ngày đến hạn. Phiếu không có ca phù hợp nằm trong `needsRescheduling`.
+
+### Checklist hằng ngày khi theo dõi chấn thương
+
+Bác sĩ xem `GET /api/horses/{id}/injury-checks?weekOf=2026-12-16`. Trường `days` là danh sách ngày cần theo dõi trong đợt hiện tại. `history` lưu các phiếu của tuần đã chọn, kể cả sau khi mở khóa. Lịch bác sĩ phụ trách trả về `dailyChecks` riêng, gồm ngày, ngựa, mã phiếu mới nhất, kết luận và trạng thái. Hiển thị cả Chủ nhật để theo dõi liên tục, không tạo ca khám định kỳ hay tiêm phòng.
+
+- `DUE` cần kiểm tra hôm nay, `MISSED` đã qua ngày mà không có phiếu, `UPCOMING` dự kiến, `DONE` đã ghi nhận. DONE chưa có nghĩa là đủ điều kiện tập lại.
+- `POST /api/horses/{id}/injury-checks` lưu phiếu mới bằng thời gian máy chủ theo giờ Việt Nam và tài khoản đăng nhập. Bác sĩ phụ trách hoặc bác sĩ trực được chỉ định có thể ghi nhận. Khi chưa phân công bác sĩ chính, bác sĩ đang hoạt động có thể ghi nhận. Không ghi lùi ngày. Có thể đánh giá lại trong ngày, các phiên bản cũ được giữ nguyên.
+
+```json
+{
+  "appetite": "NORMAL",
+  "behavior": "NORMAL",
+  "injurySite": "ABNORMAL",
+  "discomfort": "ABNORMAL",
+  "mobility": "NOT_ASSESSED",
+  "decision": "CONTINUE_MONITORING",
+  "note": "Tiếp tục theo dõi. Chưa đánh giá vận động."
+}
+```
+
+Năm mục mặc định gồm ăn uống, hành vi, vùng chấn thương, dấu hiệu đau hoặc khó chịu và vận động. Khi theo dõi thường ngày có thể chỉ gửi các mục phù hợp. Mục mặc định không gửi được lưu là NOT_ASSESSED. Mỗi mục dùng NORMAL, ABNORMAL hoặc NOT_ASSESSED. Ghi chú bắt buộc, tối đa 1000 ký tự. Bác sĩ chọn CONTINUE_MONITORING, REQUEST_REVIEW hoặc READY_FOR_CLEARANCE. Chỉ cho phép đề nghị mở khóa khi cả năm mục mặc định và mọi mục bổ sung trên phiếu đều NORMAL. REQUEST_REVIEW chỉ ghi nhận đề nghị, không tự đặt lịch tái khám.
+
+Khi gỡ khóa, backend kiểm tra phiếu mới nhất hôm nay thuộc đúng đợt khóa, điều kiện tái khám và tình trạng ngựa. Các ngày bỏ sót được đánh dấu để bác sĩ xem xét. API không tự gỡ khóa. Ngày mới cần phiếu mới nếu ngựa vẫn khóa.
+
+#### Tùy chỉnh theo từng ngựa và từng ngày
+
+Gửi một phiếu hoàn chỉnh cho mỗi lần đánh giá. Dùng lại POST hiện tại. Có thể thêm, bỏ, đổi tên, sắp xếp lại mục riêng trong `items`. Mỗi lần lưu tạo phiên bản mới, không thay đổi lịch sử. Không tự sao chép kết quả hôm trước. Khi muốn dùng lại danh sách, lấy `history[0].answers.items` từ tuần có phiếu gần nhất, chỉ sao chép nhãn và yêu cầu nhập kết quả mới.
+
+```json
+{
+  "appetite": "NORMAL",
+  "items": [
+    {"label": "Tình trạng băng chân trái", "finding": "NORMAL", "note": "Băng khô"},
+    {"label": "Dáng đứng", "finding": "NOT_ASSESSED"}
+  ],
+  "decision": "CONTINUE_MONITORING",
+  "note": "Theo dõi chân trái"
+}
+```
+
+Cần ít nhất một mục mặc định hoặc một mục riêng. Tối đa 30 mục riêng, mỗi nhãn tối đa 120 ký tự, không trùng nhau sau khi chuẩn hóa khoảng trắng và chữ hoa/thường. Ghi chú từng mục tối đa 500 ký tự. Phiếu cũ không có items vẫn đọc được. Chạy migration V19 sau V18 nếu dùng SQL thủ công.
+
+### Chức năng theo quyền VETERINARIAN
+
+| Nhóm | Thao tác | API chính |
+|---|---|---|
+| Lịch | Xem ca trực, lịch cá nhân và checklist từng ngày | `/api/vet-shifts`, `/api/vet-shifts/timetable` |
+| Hồ sơ ngựa | Xem thông tin, bệnh sử, giấy tờ theo quyền | `/api/horses/{id}`, `/api/horses/{id}/medical-history`, `/api/horses/{id}/documents` |
+| Nhập chuồng | Xem hàng đợi, hồ sơ được giao, lập phiếu khám và kết luận | `/api/admissions/exam-queue`, `/api/admissions/{id}/exam`, `/api/admissions/{id}/exam-decision` |
+| Định kỳ | Xem lịch, nhắc việc, khám và xem lịch sử | `/api/routine-exams/schedule`, `/api/routine-exams/reminders`, `/api/horses/{id}/routine-exams` |
+| Dự phòng | Xem, đặt, sửa, hoàn tất, hủy lịch tiêm, tẩy giun, kiểm tra móng | `/api/preventive-care` |
+| Sự cố | Đọc cảnh báo Groom, tiếp nhận, khám, kê đơn, đóng và phản hồi | `/api/incidents`, `/api/incidents/{id}/exam` |
+| Điều trị | Bản đồ sức khỏe, danh sách theo dõi, vị trí chấn thương, tái khám, kê đơn, lịch sử | `/api/treatment/health-map`, `/api/treatment/queue`, `/api/horses/{id}/treatment-exams` |
+| Bệnh án | Chỉnh sửa theo quyền, bổ sung ghi chú | `/api/medical-records/{id}`, `/api/medical-records/{id}/notes` |
+| Theo dõi | Ghi checklist tùy chỉnh, xem phiên bản và ngày bỏ sót | `/api/horses/{id}/injury-checks` |
+| Huấn luyện | Đặt khóa, xem lịch sử, mở khóa khi đủ điều kiện | `/api/horses/{horseId}/training-lock` |
+| Dinh dưỡng | Xem khẩu phần, duyệt hoặc trả lại đề xuất | `/api/diet-plans`, `/api/horses/{horseId}/diet` |
+| Chăm sóc | Xem việc theo ngày, tạo việc bổ sung, xem nhật ký | `/api/care-tasks`, `/api/horses/{horseId}/care-log` |
+| Chỉ số | Xem buổi chờ nhập, ghi chỉ số sinh tồn, xem và xử lý cảnh báo | `/api/training-sessions/pending-vitals`, `/api/training-sessions/{sessionId}/vital-signs`, `/api/threshold-alerts` |
+| Theo dõi tập luyện | Xem giáo án, mẫu, ngựa thiếu giáo án, buổi tập, tổng quan, thể lực và báo cáo tuần | `/api/training-plans`, `/api/training-templates`, `/api/training-sessions`, `/api/training/dashboard`, `/api/horses/{id}/fitness`, `/api/horses/{id}/weekly-report` |
+| Kho thuốc | Xem danh mục, tồn kho, gửi và xem yêu cầu của mình | `/api/supplies`, `/api/supplies/stocks`, `/api/supply-requests` |
+| Đua | Xem giải, hồ sơ đăng ký và lịch sử đua | `/api/races`, `/api/race-entries`, `/api/horses/{horseId}/race-history` |
+| Tài khoản | Đăng nhập, đăng xuất, xem hồ sơ, đổi mật khẩu, xem và đánh dấu thông báo đã đọc | `/api/auth`, `/api/notifications` |
+
+Quyền theo vai trò còn chịu kiểm tra theo hồ sơ, phân công và trạng thái xử lý trong service. Manager xếp ca trực. Bác sĩ chỉ xem lịch cá nhân.
+
+### Mẫu checklist theo bệnh án, giai đoạn và ca
+
+`POST /api/horses/{id}/injury-checks/plans` tạo phiên bản mới trong đợt theo dõi hiện tại. Chỉ bác sĩ có quyền ghi checklist mới được tạo mẫu. Hệ thống lấy bệnh án gắn với khóa đang mở gần nhất. Nếu chưa có khóa, dùng bệnh án sự cố mới nhất, hoặc bệnh án gần nhất khi chưa có sự cố.
+
+Ví dụ minh họa dữ liệu, ngày bắt đầu phải từ hôm nay theo giờ Việt Nam.
+
+```json
+{
+  "stage": "Theo dõi ban đầu",
+  "shift": "MORNING",
+  "effectiveFrom": "2026-12-17",
+  "labels": ["Tình trạng băng chân trái", "Thay đổi so với lần khám trước"]
+}
+```
+
+- `stage` do bác sĩ đặt, tối đa 100 ký tự. `labels` chứa tối đa 30 tên mục bổ sung theo thứ tự hiển thị. Mỗi tên tối đa 120 ký tự, không được trùng. Gửi danh sách rỗng để dừng mẫu từ ngày chọn và dùng lại phiếu tự do cho ca đó.
+- Mẫu MORNING và AFTERNOON độc lập. Muốn đổi cả hai ca, lưu hai phiên bản. Với mỗi ca, lấy ngày hiệu lực gần nhất không sau ngày xem, sau đó lấy phiên bản có ID lớn nhất nếu cùng ngày. Phiên bản đã hẹn cho ngày tương lai vẫn có hiệu lực khi đến ngày. Không sửa ngược ca đã qua.
+- GET lịch tuần trả `dailyChecks[].shifts[]`. GET checklist theo tuần trả `days[].shifts[]`. Mỗi phần tử có `template`, `status`, `checkId`. Dùng `template.labels` tạo các dòng trống. Không sao chép kết quả y tế của ca trước. Đọc `history[].template` để xem đúng phiên bản đã sử dụng.
+- Gửi `POST /api/horses/{id}/injury-checks?planId={template.id}` với body theo cấu trúc Form. Mỗi nhãn trong mẫu phải xuất hiện một lần ở `items[].label`, có thể bổ sung mục phát sinh. Cho phép ghi NOT_ASSESSED nếu chưa đánh giá. ID cũ, khác ca hay khác ngựa trả 409. Khi không gửi planId, backend tự chọn mẫu hiện hành và vẫn kiểm tra các mục bắt buộc.
+- Mốc phân nhóm phiếu là 13:00 giờ Việt Nam theo ShiftType.of. Quyền bác sĩ trực thay vẫn phụ thuộc giờ trực thực tế. Một phiếu sáng không hoàn thành mẫu chiều. Khi đổi mẫu hiện tại, bác sĩ phải lưu phiếu theo phiên bản mới trước khi đề nghị gỡ khóa. Vẫn cần kết luận tái khám theo quy trình cũ.
+- Nếu quản lý schema thủ công, áp dụng V20 sau V18 và V19 trước khi chạy backend.
+
+### Ưu tiên lịch tái khám trên thời khóa biểu bác sĩ
+
+Nếu bệnh án điều trị mới nhất (INCIDENT hoặc FOLLOW_UP) có followUpDate, không hiển thị ngựa đó ở “Theo dõi điều trị hằng ngày”. Backend bỏ ngựa này khỏi patients, dailyChecks và các thẻ PRIMARY_CARE. Lịch FOLLOW_UP vẫn hiển thị theo ngày hẹn hoặc trong needsRescheduling nếu chưa có ca phù hợp. Nếu dailyChecks rỗng, ẩn cả tiêu đề và danh sách. Khi tái khám và tiếp tục điều trị nhưng không đặt ngày mới, theo dõi hằng ngày xuất hiện lại. Lịch sử, checklist trong hồ sơ điều trị và kiểm tra điều kiện mở khóa vẫn giữ nguyên.
+
+## Kế hoạch theo dõi theo từng bệnh án
+
+Khi gọi `POST /api/incidents/{id}/exam` hoặc `POST /api/horses/{id}/treatment-exams`, thêm trường `monitoring` vào dữ liệu khám. Ví dụ dưới đây minh họa riêng phần lịch.
+
+```json
+{
+  "monitoring": {
+    "mode": "INTERVAL",
+    "startDate": "2030-02-11",
+    "endDate": "2030-02-15",
+    "intervalDays": 2,
+    "shiftType": "MORNING",
+    "stage": "Phục hồi",
+    "note": "Ghi nhận thay đổi so với lần kiểm tra trước"
+  }
+}
+```
+
+| mode | Dữ liệu và cách hiển thị |
+|---|---|
+| DAILY | Chọn ngày bắt đầu, ngày kết thúc và ca MORNING hoặc AFTERNOON. Tính cả hai ngày. |
+| INTERVAL | Như DAILY, thêm intervalDays nguyên từ 2. Ví dụ trên có lịch ngày 11, 13 và 15. |
+| APPOINTMENT | Gửi followUpDate ở cấp ngoài monitoring. Chỉ hiện FOLLOW_UP vào ngày hẹn, có thể chọn ca. |
+| NONE | Dành cho ngựa không cần theo dõi hoặc đã được xác nhận hồi phục. |
+
+Không bắt đầu hoặc hẹn vào Chủ nhật. Lịch lặp bỏ qua Chủ nhật và giữ nguyên chu kỳ. Phiếu khám mới thay thế lịch hiện hành. Các phiên bản cũ của ứng dụng bỏ qua trường monitoring vẫn dùng quy tắc cũ.
+
+Đọc `GET /api/horses/{id}/monitoring-plan` để lấy kế hoạch hiện hành và status. Dùng dailyChecks theo ngày và ca do máy chủ trả về. Không tự tạo thêm lịch theo danh sách ngựa. Kiểm tra needsRescheduling nếu không xếp được ca.
+
+| status | Hành động trên giao diện |
+|---|---|
+| SCHEDULED, ACTIVE, DUE | Hiện lịch sắp tới, đang theo dõi hoặc đến ngày tái khám. |
+| REVIEW_REQUIRED | Đã qua ngày kết thúc. Mở phiếu tái khám để gia hạn, đổi giai đoạn, hẹn ngày hoặc xác nhận khỏi bệnh. |
+| OVERDUE | Giữ ngày hẹn cũ và nhắc bác sĩ xử lý. |
+| WAITING_UNLOCK | Đã xác nhận hồi phục, còn khóa tập. Kiểm tra điều kiện mở khóa thủ công. |
+| CLOSED | Kết thúc theo dõi. |
+
+Lịch tuần trả thêm `attention` cho REVIEW_REQUIRED, OVERDUE và WAITING_UNLOCK. Hiển thị riêng các mục này ngay cả khi không có lịch trong tuần. Hết đợt không tự mở khóa, hủy đơn thuốc hoặc kết thúc công việc của Groom.

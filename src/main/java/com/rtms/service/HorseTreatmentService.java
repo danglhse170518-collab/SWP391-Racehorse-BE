@@ -42,9 +42,11 @@ public class HorseTreatmentService {
     private final UserRepository users;
     private final AuditLogService audit;
     private final IncidentService incidents;
+    private final NotificationService notifications;
     private final EmergencyTrainingLockService emergencyLocks;
     private final TrainingLockService locks;
     private final PrescriptionService prescriptions;
+    private final TreatmentMonitoringService monitoring;
     private final CostEntryService costs;
 
     public static final List<String> INJURY_LOCATIONS = List.of(
@@ -97,6 +99,28 @@ public class HorseTreatmentService {
             feedback += " Lưu ý của bác sĩ: " + request.careWarning().strip();
         }
         incidents.close(me, incidentId, feedback);
+        var primary = horse.getVet();
+        if (primary != null && !primary.getId().equals(me.id())) {
+            var exam = result.exam();
+            String summary = incident.getHandledBy().getFullName() + " đã khám " + horse.getName()
+                    + " (bệnh án #" + exam.id() + "). Tình trạng: " + exam.healthStatus().label() + ".";
+            if (request.followUpDate() != null) summary += " Tái khám ngày " + CareAccess.date(request.followUpDate()) + ".";
+            if ((request.medicines() != null && !request.medicines().isEmpty())
+                    || (request.prescription() != null && !request.prescription().isBlank())) {
+                summary += " Đã kê đơn, xem chi tiết trong bệnh án.";
+            }
+            summary += " Chẩn đoán: " + exam.diagnosis();
+            if (summary.length() > 1000) {
+                int cut = Character.isHighSurrogate(summary.charAt(998)) ? 998 : 999;
+                summary = summary.substring(0, cut) + "…";
+            }
+            if (primary.isActive() && primary.getRole().getCode() == com.rtms.entity.enums.RoleCode.VETERINARIAN) {
+                notifications.notify(primary, "Bàn giao theo dõi sau khám sự cố", summary, "/vet/incidents/" + incidentId);
+            } else {
+                notifications.notifyRole(com.rtms.entity.enums.RoleCode.CLUB_MANAGER, "Cần phân công bác sĩ theo dõi",
+                        "Bác sĩ phụ trách ngựa " + horse.getName() + " không khả dụng.", "/manager/incidents/" + incidentId);
+            }
+        }
         return result;
     }
 
@@ -165,6 +189,7 @@ public class HorseTreatmentService {
         } else {
             raceEntries.cancelForMedicalRestriction(horse);
         }
+        monitoring.save(exam, request.monitoring());
         audit.log(vet, recovered ? "HORSE_TREATMENT_RECOVERY" : "HORSE_TREATMENT_EXAM",
                 "medical_records", exam.getId(), horse.getCode());
         return new Examination(HorseMedicalHistoryResponse.from(exam), lock);

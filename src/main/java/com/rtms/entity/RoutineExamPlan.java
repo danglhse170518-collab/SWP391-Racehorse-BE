@@ -8,7 +8,6 @@ import lombok.Setter;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -45,12 +44,7 @@ public class RoutineExamPlan {
 
     public ShiftType shiftOn(LocalDate date) {
         if (date.isBefore(startDate) || date.isBefore(updatedOn)) return null;
-        LocalDate anchor = startDate.with(DayOfWeek.MONDAY);
-        // Nếu tuần đầu đã hết các ngày được chọn, tính chu kỳ từ tuần kế tiếp.
-        if (shifts.keySet().stream().allMatch(day -> day.compareTo(startDate.getDayOfWeek()) < 0)) {
-            anchor = anchor.plusWeeks(1);
-        }
-        if (ChronoUnit.WEEKS.between(anchor, date) % intervalWeeks != 0) return null;
-        return shifts.get(date.getDayOfWeek());
+        if (date.getDayOfWeek() != DayOfWeek.MONDAY) return null;
+        return shifts.getOrDefault(DayOfWeek.MONDAY, ShiftType.MORNING);
     }
 }

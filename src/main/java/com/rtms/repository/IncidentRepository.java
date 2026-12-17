@@ -36,5 +36,8 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
                           @Param("urgent") Boolean urgent, @Param("groomId") Long groomId,
                           @Param("horseIds") java.util.Collection<Long> horseIds, Pageable pageable);
 
+    java.util.List<Incident> findByDutyVet_IdAndReportedAtBetweenOrderByReportedAt(
+            Long vetId, java.time.LocalDateTime from, java.time.LocalDateTime to);
+
     long countByStatusNot(IncidentStatus status);
 }

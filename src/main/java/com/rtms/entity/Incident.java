@@ -46,6 +46,10 @@ public class Incident {
     @Builder.Default
     private IncidentStatus status = IncidentStatus.OPEN;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "duty_vet_id")
+    private User dutyVet;
+
     @Column(name = "reported_at", nullable = false)
     private LocalDateTime reportedAt;
 

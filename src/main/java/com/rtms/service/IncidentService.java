@@ -43,6 +43,7 @@ public class IncidentService {
     private static final String LINK_VET = "/vet/incidents/";
     private static final String LINK_GROOM = "/groom/incidents/";
 
+    private final VetDutyService duty;
     private final IncidentRepository incidentRepository;
     private final HorseService horseService;
     private final HorseRepository horses;
@@ -123,14 +124,12 @@ public class IncidentService {
         if (horse.getStall() == null || !horse.getStall().isActive()) {
             throw ApiException.conflict("Ô chuồng của ngựa không còn hoạt động.");
         }
-        User vet = horse.getVet();
-        List<User> recipients = vet != null && vet.isActive() && vet.getRole().getCode() == RoleCode.VETERINARIAN
-                ? List.of(vet) : userRepository.findByRole_CodeAndActiveTrue(RoleCode.VETERINARIAN);
-        if (recipients.isEmpty()) {
-            throw ApiException.conflict("Chưa có bác sĩ đang hoạt động để nhận báo cáo. Vui lòng liên hệ quản lý.");
-        }
+        LocalDateTime reportedAt = duty.now();
+        User assigned = duty.onCall(reportedAt, horse.getVet());
+        List<User> recipients = assigned == null
+                ? userRepository.findByRole_CodeAndActiveTrue(RoleCode.VETERINARIAN) : List.of(assigned);
         Incident incident = Incident.builder().horse(horse).reportedBy(groom).incidentType(type).description(text)
-                .urgent(type.urgent()).reportedAt(LocalDateTime.now()).build();
+                .urgent(type.urgent()).reportedAt(reportedAt).dutyVet(assigned).build();
         for (MultipartFile f : files) {
             CloudinaryService.Asset asset = cloudinary.upload(f, true);
             cloudinary.trackReplacement(asset, null); // xoá ảnh nếu transaction lỗi
@@ -141,6 +140,10 @@ public class IncidentService {
 
         String content = preview(groom.getFullName() + " báo về ngựa " + horse.getName() + " (ô "
                 + horse.getStall().getCode() + ")" + (text == null ? "." : ": " + text));
+        if (assigned == null) {
+            notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Chưa có bác sĩ trực " + horse.getName(),
+                    content, "/manager/incidents/" + incident.getId());
+        }
         for (User recipient : recipients) {
             notificationService.notify(recipient, title, content, LINK_VET + incident.getId());
         }
@@ -177,6 +180,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse acknowledge(AuthUser me, Long id) {
         Incident i = lockIncident(id);
+        if (i.getStatus() == IncidentStatus.OPEN) duty.requireResponder(i, me.id());
         if (i.getStatus() != IncidentStatus.OPEN) throw ApiException.conflict("Sự cố này đã có bác sĩ nhận xử lý.");
         User vet = userRepository.getReferenceById(me.id());
         notifications.findByUser_IdAndLinkAndReadFalse(me.id(), LINK_VET + id).forEach(n -> n.setRead(true));
@@ -192,6 +196,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse close(AuthUser me, Long id, String note) {
         Incident i = lockIncident(id);
+        if (i.getStatus() == IncidentStatus.OPEN) duty.requireResponder(i, me.id());
         if (i.getStatus() == IncidentStatus.IN_PROGRESS && !i.getHandledBy().getId().equals(me.id())) {
             throw ApiException.forbidden("Chỉ bác sĩ đã tiếp nhận mới được đóng sự cố.");
         }

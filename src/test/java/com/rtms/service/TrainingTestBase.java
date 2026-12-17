@@ -129,4 +129,13 @@ public abstract class TrainingTestBase {
     protected static LocalDateTime hoursAgo(long hours) {
         return LocalDateTime.now().minusHours(hours);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    protected InjuryCheckService injuryChecks;
+
+    protected InjuryCheckService.Form clearChecklist() {
+        var ok = com.rtms.entity.InjuryCheck.Finding.NORMAL;
+        return new InjuryCheckService.Form(ok, ok, ok, ok, ok,
+                com.rtms.entity.InjuryCheck.Decision.READY_FOR_CLEARANCE, "Đã kiểm tra hôm nay");
+    }
 }

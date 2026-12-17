@@ -78,15 +78,20 @@ public class VetShiftService {
         Map<Long, Integer> load = new HashMap<>();
         week.forEach(s -> load.merge(s.getVet().getId(), 1, Integer::sum));
         Set<LocalDate> closedDates = new HashSet<>();
-        holidays.findAllById(monday.datesUntil(monday.plusDays(6)).toList()).forEach(h -> closedDates.add(h.getDate()));
+        holidays.findAllById(monday.datesUntil(monday.plusDays(7)).toList()).forEach(h -> closedDates.add(h.getDate()));
 
-        for (LocalDate day : monday.datesUntil(monday.plusDays(6)).toList()) {
+        for (LocalDate day : monday.datesUntil(monday.plusDays(7)).toList()) {
             if (closedDates.contains(day)) continue;
+            boolean sunday = day.getDayOfWeek() == DayOfWeek.SUNDAY;
+            User emergencyVet = sunday ? week.stream().filter(s -> day.equals(s.getShiftDate()))
+                    .map(VetShift::getVet).filter(User::isActive).findFirst().orElse(null) : null;
             for (ShiftType type : ShiftType.values()) {
                 List<VetShift> existing = shifts.findByShiftDateAndShiftTypeAndVet_ActiveTrue(day, type);
                 if (!existing.isEmpty()) continue;
                 if (vets.isEmpty()) throw ApiException.conflict("Chưa có bác sĩ thú y đang hoạt động để xếp lịch.");
-                User vet = lightest(vets, candidate -> load.getOrDefault(candidate.getId(), 0));
+                User vet = emergencyVet != null ? emergencyVet
+                        : lightest(vets, candidate -> load.getOrDefault(candidate.getId(), 0));
+                if (sunday) emergencyVet = vet;
                 shifts.save(new VetShift(vet, day, type));
                 load.merge(vet.getId(), 1, Integer::sum);
             }
@@ -115,7 +120,7 @@ public class VetShiftService {
     public void requireWorkday(LocalDate date, ShiftType type) {
         if (date == null || type == null) throw ApiException.badRequest("Vui lòng chọn ngày và buổi hẹn.");
         if (date.getDayOfWeek() == DayOfWeek.SUNDAY || holidays.existsById(date)) {
-            throw ApiException.badRequest("Chủ nhật và ngày lễ không có ca trực thú y.");
+            throw ApiException.badRequest("Không nhận lịch khám thường vào Chủ nhật hoặc ngày lễ.");
         }
     }
 
@@ -147,7 +152,16 @@ public class VetShiftService {
     }
 
     private User validateSlot(VetShiftRequest request, Long currentId) {
-        requireWorkday(request.shiftDate(), request.shiftType());
+        LocalDate day = request.shiftDate();
+        if (day != null && day.getDayOfWeek() == DayOfWeek.SUNDAY && request.shiftType() != null) {
+            if (holidays.existsById(day)) throw ApiException.badRequest("Không xếp ca ngày lễ.");
+            if (shifts.calendar(day, day, null).stream().anyMatch(s -> !s.getId().equals(currentId)
+                    && s.getVet().isActive() && !s.getVet().getId().equals(request.vetId()))) {
+                throw ApiException.conflict("Chủ nhật chỉ có một bác sĩ trực cấp cứu cho cả ngày.");
+            }
+        } else {
+            requireWorkday(day, request.shiftType());
+        }
         User vet = users.findById(request.vetId())
                 .filter(u -> u.isActive() && u.getRole().getCode() == RoleCode.VETERINARIAN)
                 .orElseThrow(() -> ApiException.badRequest("Cần chọn bác sĩ thú y đang hoạt động."));

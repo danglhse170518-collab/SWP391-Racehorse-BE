@@ -511,13 +511,17 @@ class HorseControllerTest {
         var actor = as(RoleCode.VETERINARIAN, vet.getId());
         var horse = horses.saveAndFlush(Horse.builder().name("Ngựa lịch dự phòng").code("HR-PREV")
                 .sex(HorseSex.MALE).lifeStatus(LifeStatus.ACTIVE).vet(vet).build());
-        var due = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(3);
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var due = today.plusDays(3).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
         var json = new ObjectMapper();
         var payload = java.util.Map.of("horseId", horse.getId(), "type", "VACCINATION",
                 "schedule", java.util.Map.of("dueDate", due.toString(), "repeatEveryDays", 90));
         mvc.perform(post("/api/preventive-care").with(as(RoleCode.HORSE_OWNER, ownerId()))
                         .contentType("application/json").content(json.writeValueAsString(payload)))
                 .andExpect(status().isForbidden());
+        mvc.perform(post("/api/preventive-care").with(actor).contentType("application/json")
+                        .content(json.writeValueAsString(payload).replace(due.toString(), due.minusDays(1).toString())))
+                .andExpect(status().isBadRequest());
         var created = mvc.perform(post("/api/preventive-care").with(actor).contentType("application/json")
                         .content(json.writeValueAsString(payload)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("SCHEDULED")).andReturn();
@@ -534,6 +538,12 @@ class HorseControllerTest {
         org.assertj.core.api.Assertions.assertThat(notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(
                 vet.getId(), link, org.springframework.data.domain.PageRequest.of(0, 10)).getTotalElements()).isEqualTo(2);
         String complete = "/api/preventive-care/" + id + "/complete";
+        if (today.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
+            mvc.perform(post(complete).with(actor)).andExpect(status().isBadRequest());
+            return;
+        }
+        var next = today.plusDays(90);
+        if (next.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) next = next.plusDays(1);
         mvc.perform(post(complete).with(actor))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.nextScheduleId").isNumber());
@@ -541,7 +551,7 @@ class HorseControllerTest {
         mvc.perform(get("/api/preventive-care").with(actor).param("horseId", horse.getId().toString()).param("status", "SCHEDULED"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].type").value("VACCINATION"))
-                .andExpect(jsonPath("$[0].dueDate").value(due.minusDays(3).plusDays(90).toString()));
+                .andExpect(jsonPath("$[0].dueDate").value(next.toString()));
     }
 
 }

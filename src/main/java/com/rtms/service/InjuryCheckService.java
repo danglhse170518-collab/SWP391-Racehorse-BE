@@ -1,0 +1,282 @@
+package com.rtms.service;
+
+import com.rtms.entity.*;
+import com.rtms.entity.InjuryCheck.Decision;
+import com.rtms.entity.InjuryCheck.Finding;
+import com.rtms.entity.enums.*;
+import com.rtms.exception.ApiException;
+import com.rtms.repository.*;
+import jakarta.validation.constraints.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.*;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class InjuryCheckService {
+    private final HorseRepository horses;
+    private final UserRepository users;
+    private final TrainingLockRepository locks;
+    private final InjuryCheckRepository checks;
+    private final TreatmentMonitoringService monitoring;
+    private final InjuryCheckPlanRepository plans;
+    private final MedicalRecordRepository medical;
+    private final VetDutyService duty;
+    private final Clock clock;
+    private final AuditLogService audit;
+
+    public record PlanRequest(@NotBlank @Size(max = 100) String stage, @NotNull ShiftType shift,
+                              @NotNull LocalDate effectiveFrom,
+                              @NotNull @Size(max = 30) List<@NotBlank @Size(max = 120) String> labels) {}
+    public record Template(Long id, Long recordId, String stage, ShiftType shift,
+                           LocalDate effectiveFrom, List<String> labels, Long authorId) {
+        static Template from(InjuryCheckPlan p) {
+            return new Template(p.getId(), p.getRecord().getId(), p.getStage(), p.getShift(),
+                    p.getEffectiveFrom(), List.copyOf(p.getLabels()), p.getAuthor().getId());
+        }
+    }
+
+    public record Item(@NotBlank @Size(max = 120) String label, @NotNull Finding finding,
+                       @Size(max = 500) String note) {}
+
+    public record Form(Finding appetite, Finding behavior, Finding injurySite, Finding discomfort,
+                       Finding mobility, @NotNull Decision decision, @NotBlank @Size(max = 1000) String note,
+                       @Size(max = 30) List<@NotNull @jakarta.validation.Valid Item> items) {
+        public Form {
+            if (items == null) items = List.of();
+        }
+
+        public Form(Finding appetite, Finding behavior, Finding injurySite, Finding discomfort,
+                    Finding mobility, Decision decision, String note) {
+            this(appetite, behavior, injurySite, discomfort, mobility, decision, note, List.of());
+        }
+    }
+
+    private static Finding result(Finding finding) {
+        return finding == null ? Finding.NOT_ASSESSED : finding;
+    }
+
+    private static List<InjuryCheck.Item> validateItems(Form form) {
+        var core = Arrays.asList(form.appetite(), form.behavior(), form.injurySite(), form.discomfort(), form.mobility());
+        if (core.stream().allMatch(Objects::isNull) && form.items().isEmpty()) {
+            throw ApiException.badRequest("Cần ít nhất một mục kiểm tra.");
+        }
+        var labels = new HashSet<String>();
+        var items = new ArrayList<InjuryCheck.Item>();
+        for (var item : form.items()) {
+            String label = item.label().strip().replaceAll("\\s+", " ");
+            if (!labels.add(label.toLowerCase(Locale.ROOT))) {
+                throw ApiException.badRequest("Tên mục kiểm tra bị trùng: " + label);
+            }
+            items.add(new InjuryCheck.Item(label, item.finding(), item.note() == null ? null : item.note().strip()));
+        }
+        if (form.decision() == Decision.READY_FOR_CLEARANCE &&
+                (core.stream().anyMatch(f -> f != Finding.NORMAL)
+                        || items.stream().anyMatch(i -> i.getFinding() != Finding.NORMAL))) {
+            throw ApiException.badRequest("Cần đủ 5 mục gốc và mọi mục bổ sung đều bình thường để đề nghị mở khóa.");
+        }
+        return items;
+    }
+
+    public record Entry(Long id, Long horseId, Long lockId, Long vetId, String vetName,
+                        LocalDateTime checkedAt, Template template, Form answers) {
+        static Entry from(InjuryCheck c) {
+            return new Entry(c.getId(), c.getHorse().getId(), lockIdOf(c), c.getVet().getId(),
+                    c.getVet().getFullName(), c.getCheckedAt(), c.getPlan() == null ? null : Template.from(c.getPlan()), new Form(c.getAppetite(), c.getBehavior(),
+                    c.getInjurySite(), c.getDiscomfort(), c.getMobility(), c.getDecision(), c.getNote(),
+                    c.getItems().stream().map(i -> new Item(i.getLabel(), i.getFinding(), i.getNote())).toList()));
+        }
+    }
+
+    public record ShiftCheck(Template template, Long checkId, String status) {}
+    public record Daily(Long horseId, String horseName, LocalDate date, String status, Long checkId,
+                        Decision decision, List<ShiftCheck> shifts) {}
+    public record Week(LocalDate monday, List<Daily> days, List<Entry> history) {}
+
+    private static Long lockIdOf(InjuryCheck c) {
+        return c.getTrainingLock() == null ? null : c.getTrainingLock().getId();
+    }
+
+    private TrainingLock current(Long id) {
+        return locks.findByHorse_IdAndLiftedAtIsNull(id).stream()
+                .max(Comparator.comparing(TrainingLock::getId)).orElse(null);
+    }
+
+    private boolean tracking(Horse h, TrainingLock active) {
+        return h.getLifeStatus() == LifeStatus.ACTIVE && !h.isDeleted()
+                && (active != null || h.isTrainingLocked() || HorseTreatmentService.needsFollowUp(h));
+    }
+
+    private List<InjuryCheck> between(Long id, LocalDate start, LocalDate endExclusive) {
+        return checks.findByHorse_IdAndCheckedAtGreaterThanEqualAndCheckedAtLessThanOrderByCheckedAtDescIdDesc(
+                id, start.atStartOfDay(), endExclusive.atStartOfDay());
+    }
+
+    public Week week(Long id, LocalDate date) {
+        var h = horses.findById(id).filter(x -> !x.isDeleted())
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        return week(h, date);
+    }
+
+    Week week(Horse h, LocalDate date) {
+        var monday = date.with(DayOfWeek.MONDAY);
+        var today = LocalDate.now(clock);
+        var active = current(h.getId());
+        var history = between(h.getId(), monday, monday.plusWeeks(1));
+        var days = new ArrayList<Daily>();
+        var lastExam = monitoring.latest(h.getId());
+        var schedule = monitoring.plan(lastExam);
+        if (tracking(h, active) && (lastExam == null || lastExam.getFollowUpDate() == null)
+                && (lastExam == null || !Boolean.TRUE.equals(lastExam.getRecovered()) || HorseTreatmentService.needsFollowUp(h))
+                && (schedule == null || schedule.recurring())) {
+            Long lockId = active == null ? null : active.getId();
+            var since = active != null ? active.getPlacedAt().toLocalDate()
+                    : medical.findFirstByHorse_IdAndExamTypeInOrderByExamDateDescIdDesc(h.getId(),
+                            List.of(ExamType.INCIDENT, ExamType.FOLLOW_UP))
+                    .map(r -> r.getExamDate().toLocalDate()).orElse(today);
+            var versions = versions(h, active, monday.plusDays(6));
+            for (var day : monday.datesUntil(monday.plusWeeks(1)).toList()) {
+                if (schedule == null ? day.isBefore(since) : !schedule.scheduled(day)) continue;
+                var latest = history.stream().filter(c -> Objects.equals(lockId, lockIdOf(c))
+                        && c.getCheckedAt().toLocalDate().equals(day)
+                        && (schedule == null || ShiftType.of(c.getCheckedAt().toLocalTime()) == schedule.getShiftType()))
+                        .findFirst().orElse(null);
+                String status = latest != null ? "DONE" : day.isBefore(today) ? "MISSED"
+                        : day.isEqual(today) ? "DUE" : "UPCOMING";
+                var byShift = new ArrayList<ShiftCheck>();
+                for (var shift : ShiftType.values()) {
+                    if (schedule != null && shift != schedule.getShiftType()) continue;
+                    var plan = selected(versions, day, shift);
+                    if (plan == null || plan.getLabels().isEmpty()) continue;
+                    var done = history.stream().filter(c -> c.getCheckedAt().toLocalDate().equals(day)
+                            && c.getPlan() != null && plan.getId().equals(c.getPlan().getId())).findFirst().orElse(null);
+                    var now = LocalDateTime.now(clock);
+                    String state = done != null ? "DONE" : day.isBefore(today) ? "MISSED" : day.isAfter(today)
+                            ? "UPCOMING" : shift == ShiftType.of(now.toLocalTime()) ? "DUE"
+                            : shift == ShiftType.MORNING ? "MISSED" : "UPCOMING";
+                    byShift.add(new ShiftCheck(Template.from(plan), done == null ? null : done.getId(), state));
+                }
+                if (!byShift.isEmpty()) {
+                    status = byShift.stream().anyMatch(x -> x.status().equals("DUE")) ? "DUE"
+                            : byShift.stream().anyMatch(x -> x.status().equals("MISSED")) ? "MISSED"
+                            : byShift.stream().anyMatch(x -> x.status().equals("UPCOMING")) ? "UPCOMING" : "DONE";
+                }
+                days.add(new Daily(h.getId(), h.getName(), day, status,
+                        latest == null ? null : latest.getId(), latest == null ? null : latest.getDecision(), byShift));
+            }
+        }
+        return new Week(monday, days, history.stream().map(Entry::from).toList());
+    }
+
+    private User authorizedVet(Horse h, Long vetId, LocalDateTime now) {
+        var vet = users.findById(vetId).filter(v -> v.isActive() && v.getRole().getCode() == RoleCode.VETERINARIAN)
+                .orElseThrow(() -> ApiException.forbidden("Cần bác sĩ đang hoạt động."));
+        if (h.getVet() != null && !vetId.equals(h.getVet().getId())) {
+            var responder = duty.onCall(now, h.getVet());
+            if (responder == null || !responder.getId().equals(vetId)) {
+                throw ApiException.forbidden("Chỉ bác sĩ phụ trách hoặc bác sĩ trực thay được ghi nhận.");
+            }
+        }
+        return vet;
+    }
+
+    private MedicalRecord episode(Horse h, TrainingLock active) {
+        if (active != null) return active.getRecord();
+        return medical.findFirstByHorse_IdAndExamTypeInOrderByExamDateDescIdDesc(h.getId(), List.of(ExamType.INCIDENT))
+                .orElseGet(() -> medical.findFirstByHorse_IdOrderByExamDateDescIdDesc(h.getId()).orElse(null));
+    }
+
+    private List<InjuryCheckPlan> versions(Horse h, TrainingLock active, LocalDate through) {
+        var record = episode(h, active);
+        return record == null ? List.of() : plans.findByRecord_IdAndEffectiveFromLessThanEqualOrderByEffectiveFromDescIdDesc(
+                record.getId(), through);
+    }
+
+    private static InjuryCheckPlan selected(List<InjuryCheckPlan> versions, LocalDate day, ShiftType shift) {
+        return versions.stream().filter(p -> p.getShift() == shift && !p.getEffectiveFrom().isAfter(day))
+                .findFirst().orElse(null);
+    }
+
+    @Transactional
+    public Template plan(Long id, Long vetId, PlanRequest request) {
+        var horse = horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        var active = current(id);
+        if (!tracking(horse, active)) throw ApiException.conflict("Ngựa không trong đợt theo dõi.");
+        var now = LocalDateTime.now(clock);
+        var vet = authorizedVet(horse, vetId, now);
+        var record = episode(horse, active);
+        if (record == null) throw ApiException.conflict("Cần lập bệnh án trước khi tạo mẫu.");
+        if (request.effectiveFrom().isBefore(now.toLocalDate()) ||
+                (request.effectiveFrom().equals(now.toLocalDate()) && request.shift() == ShiftType.MORNING
+                        && ShiftType.of(now.toLocalTime()) == ShiftType.AFTERNOON)) {
+            throw ApiException.badRequest("Không thể thay đổi mẫu của ca đã qua.");
+        }
+        var labels = new ArrayList<String>();
+        var seen = new HashSet<String>();
+        for (var raw : request.labels()) {
+            String label = raw.strip().replaceAll("\\s+", " ");
+            if (!seen.add(label.toLowerCase(Locale.ROOT))) throw ApiException.badRequest("Tên mục kiểm tra bị trùng.");
+            labels.add(label);
+        }
+        var plan = plans.save(InjuryCheckPlan.builder().record(record).author(vet).createdAt(now)
+                .effectiveFrom(request.effectiveFrom()).shift(request.shift()).stage(request.stage().strip())
+                .labels(labels).build());
+        audit.log(vet, "INJURY_CHECK_PLAN", "injury_check_plans", plan.getId(), plan.getStage());
+        return Template.from(plan);
+    }
+
+    @Transactional
+    public Entry submit(Long id, Long vetId, Form form) {
+        return submit(id, vetId, form, null);
+    }
+
+    @Transactional
+    public Entry submit(Long id, Long vetId, Form form, Long planId) {
+        var h = horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        var active = current(id);
+        if (!tracking(h, active)) throw ApiException.conflict("Ngựa không trong đợt theo dõi.");
+        var now = LocalDateTime.now(clock);
+        var vet = authorizedVet(h, vetId, now);
+        var template = selected(versions(h, active, now.toLocalDate()), now.toLocalDate(), ShiftType.of(now.toLocalTime()));
+        if (planId != null && (template == null || !template.getId().equals(planId))) {
+            throw ApiException.conflict("Mẫu không còn áp dụng cho ngựa hoặc ca này. Hãy tải lại lịch.");
+        }
+        var items = validateItems(form);
+        if (template != null) {
+            var supplied = items.stream().map(i -> i.getLabel().toLowerCase(Locale.ROOT)).toList();
+            for (var label : template.getLabels()) {
+                if (!supplied.contains(label.toLowerCase(Locale.ROOT))) {
+                    throw ApiException.badRequest("Thiếu mục của ca này: " + label);
+                }
+            }
+        }
+        var saved = checks.save(InjuryCheck.builder().plan(template).horse(h).trainingLock(active).vet(vet).checkedAt(now)
+                .appetite(result(form.appetite())).behavior(result(form.behavior())).injurySite(result(form.injurySite()))
+                .discomfort(result(form.discomfort())).mobility(result(form.mobility()))
+                .items(items).decision(form.decision()).note(form.note().strip()).build());
+        if (form.decision() != Decision.READY_FOR_CLEARANCE) h.setTreatmentFollowUp(true);
+        audit.log(vet, "INJURY_CHECK", "injury_checks", saved.getId(), form.decision().name());
+        return Entry.from(saved);
+    }
+
+    void requireClearance(Long horseId) {
+        var active = current(horseId);
+        Long lockId = active == null ? null : active.getId();
+        var today = LocalDate.now(clock);
+        var latest = between(horseId, today, today.plusDays(1)).stream()
+                .filter(c -> Objects.equals(lockIdOf(c), lockId)).findFirst()
+                .orElseThrow(() -> ApiException.conflict("Cần checklist hôm nay cho đợt khóa hiện tại."));
+        var currentPlan = selected(versions(latest.getHorse(), active, today), today, ShiftType.of(LocalTime.now(clock)));
+        if (currentPlan != null && !currentPlan.getLabels().isEmpty()
+                && (latest.getPlan() == null || !currentPlan.getId().equals(latest.getPlan().getId()))) {
+            throw ApiException.conflict("Cần hoàn thành mẫu checklist hiện hành của ca này.");
+        }
+        if (latest.getDecision() != Decision.READY_FOR_CLEARANCE) {
+            throw ApiException.conflict("Checklist mới nhất chưa đề nghị mở khóa tập luyện.");
+        }
+    }
+}

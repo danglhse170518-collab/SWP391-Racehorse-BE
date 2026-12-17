@@ -20,6 +20,15 @@ import java.util.List;
 @PreAuthorize("hasRole('CLUB_MANAGER')")
 public class VetShiftController {
     private final VetShiftService service;
+    private final com.rtms.service.VetTimetableService timetable;
+
+    @GetMapping("/api/vet-shifts/timetable")
+    @PreAuthorize("hasAnyRole('CLUB_MANAGER','VETERINARIAN')")
+    public com.rtms.service.VetTimetableService.Week timetable(
+            @RequestParam LocalDate weekOf, @RequestParam(required = false) Long vetId,
+            @AuthenticationPrincipal AuthUser actor) {
+        return timetable.week(weekOf, vetId, actor);
+    }
 
     @GetMapping("/api/vet-shifts")
     @PreAuthorize("hasAnyRole('CLUB_MANAGER','VETERINARIAN')")

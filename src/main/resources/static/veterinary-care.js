@@ -252,12 +252,48 @@ const veterinary = (() => {
       { MONITORING: 'Theo dõi', ELIGIBLE: 'Đủ sức khỏe' }) : null;
     const recovered = !incident && field(values, 'Xác nhận đã hồi phục', 'checkbox');
     const { group, severity, location, follow } = await injuryFields(form);
+    const schedule = grid(form, 'Kế hoạch theo dõi');
+    const mode = field(schedule, 'Hình thức', 'select', {}, {
+      DAILY: 'Hằng ngày', INTERVAL: 'Cách ngày theo chu kỳ', APPOINTMENT: 'Chỉ hẹn tái khám',
+      ...(incident && !locked ? { NONE: 'Không cần theo dõi' } : {})
+    });
+    schedule.append(follow.parentElement);
+    const start = field(schedule, 'Từ ngày', 'date', { min: today(), required: true });
+    const end = field(schedule, 'Đến hết ngày', 'date', { required: true });
+    const interval = field(schedule, 'Số ngày giữa hai lần', 'number', { min: 2, required: true });
+    const shift = field(schedule, 'Ca kiểm tra', 'select', {}, { MORNING: 'Sáng', AFTERNOON: 'Chiều' });
+    const stage = field(schedule, 'Giai đoạn', 'text', { maxLength: 100 });
+    const note = field(schedule, 'Lưu ý theo dõi', 'textarea', { maxLength: 500 });
+    schedule.append(element('p', 'Chủ nhật chỉ trực cấp cứu. Hết đợt theo dõi, bác sĩ cần đánh giá lại.'));
+    function refreshPlan() {
+      schedule.hidden = schedule.disabled = !!recovered?.checked;
+      const repeat = ['DAILY', 'INTERVAL'].includes(mode.value);
+      for (const input of [start, end, interval, shift, stage, note, follow]) {
+        const visible = input === follow ? mode.value === 'APPOINTMENT' :
+          input === interval ? mode.value === 'INTERVAL' :
+          input === start || input === end ? repeat : mode.value !== 'NONE';
+        input.disabled = input.parentElement.hidden = !visible;
+      }
+      follow.required = mode.value === 'APPOINTMENT';
+      end.min = start.value || today();
+    }
+    start.onchange = refreshPlan;
+    mode.onchange = () => {
+      if (health && !health.disabled) health.value = mode.value === 'NONE' ? 'ELIGIBLE' : 'MONITORING';
+      refreshPlan();
+    };
+    if (health) health.onchange = () => {
+      if (health.value === 'ELIGIBLE') mode.value = 'NONE';
+      else if (mode.value === 'NONE') mode.value = 'DAILY';
+      refreshPlan();
+    };
     const lock = !locked && field(group, 'Khóa huấn luyện', 'checkbox');
     const reason = !locked && field(group, 'Lý do khóa', 'text', { maxLength: 500 });
     const warning = element('p');
     warning.className = 'danger';
     group.append(warning);
     function update() {
+      refreshPlan();
       group.hidden = group.disabled = !!recovered?.checked;
       location.required = !!severity.value;
       if (lock) {
@@ -267,7 +303,16 @@ const veterinary = (() => {
         reason.required = lock.checked && !lock.disabled;
         reason.placeholder = lock.disabled ? 'Mặc định là Chấn thương nặng' : 'Nhập lý do khi chọn khóa tập';
       }
-      if (health) health.disabled = !!severity.value || locked || !!lock?.checked;
+      if (health) {
+        health.disabled = !!severity.value || locked || !!lock?.checked;
+        const none = mode.querySelector('option[value="NONE"]');
+        if (none) none.disabled = health.disabled;
+        if (health.disabled && mode.value === 'NONE') {
+          mode.value = 'DAILY';
+          health.value = 'MONITORING';
+          refreshPlan();
+        }
+      }
       warning.textContent = locked ? 'Ngựa đang bị khóa huấn luyện.' : lock.checked
         ? 'Khóa tập sẽ hủy buổi Vừa, Nặng đã lên lịch và lượt đua sắp tới. HLV cần xếp lại sau khi gỡ khóa.'
         : severity.value === 'MODERATE' ? 'Chấn thương sẽ hủy lượt đăng ký đua sắp tới.' : '';
@@ -286,7 +331,12 @@ const veterinary = (() => {
         symptoms: symptoms.value.trim() || null, diagnosis: diagnosis.value.trim(), treatmentPlan: plan.value.trim() || null,
         weightKg: weight.value ? weight.valueAsNumber : null, examFee: fee.value ? fee.valueAsNumber : null,
         recovered: incident ? null : healed, severity: healed ? null : severity.value || null,
-        injuryLocation: healed ? null : location.value || null, followUpDate: healed ? null : follow.value || null,
+        injuryLocation: healed ? null : location.value || null, followUpDate: healed || follow.disabled ? null : follow.value,
+        monitoring: healed || mode.value === 'NONE' ? { mode: 'NONE' } : {
+          mode: mode.value, shiftType: shift.value, stage: stage.value.trim(), note: note.value.trim(),
+          startDate: start.disabled ? null : start.value, endDate: end.disabled ? null : end.value,
+          intervalDays: interval.disabled ? null : interval.valueAsNumber
+        },
         placeLock: !healed && !!lock?.checked, lockReason: !healed && lock?.checked ? reason.value.trim() : null,
         careWarning: incident ? careWarning.value.trim() || null : null,
         healthStatus: health?.value || null, medicines: prescription()
@@ -294,9 +344,8 @@ const veterinary = (() => {
       const path = incident ? '/incidents/' + incident.id + '/exam' : '/horses/' + horse.id + '/treatment-exams';
       const result = await api(path, 'POST', body);
       form.remove();
-      const exam = result.exam || result;
       await loadList(page);
-      await openTreatment(horse, !healed && (exam.healthStatus !== 'ELIGIBLE' || !!exam.followUpDate));
+      await openTreatment(horse, !healed && mode.value !== 'NONE');
       const message = incident ? 'Đã lưu bệnh án và thông báo kết quả cho Groom.'
         : healed && locked ? 'Đã xác nhận hồi phục. Bác sĩ có thể gỡ khóa.' : 'Đã lưu bệnh án.';
       notice([message, result.lock ? 'Đã khóa tập và hủy ' + result.lock.canceledSessions + ' buổi.' : '',
@@ -345,6 +394,20 @@ const veterinary = (() => {
       }));
     } else controls.append(element('p', 'Cần tái khám xác nhận hồi phục trước khi gỡ khóa.'));
     detail.append(controls);
+    if (latest) {
+      const m = await api(base + '/monitoring-plan');
+      const states = { ACTIVE: 'Đang theo dõi', REVIEW_REQUIRED: 'Hết đợt, cần khám đánh giá lại',
+        WAITING_UNLOCK: 'Đã hồi phục, chờ bác sĩ mở khóa', OVERDUE: 'Quá hạn tái khám',
+        DUE: 'Tái khám hôm nay', SCHEDULED: 'Đã lên lịch' };
+      if (states[m.status]) {
+        const summary = element('p', [states[m.status], m.stage,
+          m.followUpDate || (m.startDate && (m.startDate + ' đến ' + m.endDate)),
+          !m.followUpDate && m.intervalDays && ('Mỗi ' + m.intervalDays + ' ngày'),
+          { MORNING: 'Ca sáng', AFTERNOON: 'Ca chiều' }[m.shiftType], m.note].filter(Boolean).join(' · '));
+        if (['REVIEW_REQUIRED', 'OVERDUE'].includes(m.status)) summary.className = 'danger';
+        detail.append(summary);
+      }
+    }
     if (incident || (canRecord && !cleared)) detail.append(await clinicalForm(horse, incident, locked));
     if (locks.length) {
       const box = element('details');
@@ -497,8 +560,6 @@ const veterinary = (() => {
     detail.scrollIntoView({ block: 'start' });
   }
 
-  const workingDays = { MONDAY: 'Thứ Hai', TUESDAY: 'Thứ Ba', WEDNESDAY: 'Thứ Tư',
-    THURSDAY: 'Thứ Năm', FRIDAY: 'Thứ Sáu', SATURDAY: 'Thứ Bảy' };
   const shiftNames = { MORNING: 'Sáng 08:00–12:00', AFTERNOON: 'Chiều 13:00–17:00' };
 
   async function planForm(selected) {
@@ -508,17 +569,14 @@ const veterinary = (() => {
     const panel = byId('routine-config');
     panel.replaceChildren();
     if (!areas.length) return panel.append(element('p', 'Chưa có khu chuồng để lên lịch.'));
-    panel.append(element('p', 'Chọn từ một đến sáu ngày trong tuần. Lịch được tạo lúc 00:00 thứ Hai. Tất cả bác sĩ trực đúng ca đều nhận thông báo trước một ngày và có thể khám.'));
+    panel.append(element('p', 'Khám định kỳ vào thứ Hai hằng tuần, trừ ngày nghỉ của câu lạc bộ. Lịch được tạo lúc 00:00 thứ Hai. Tất cả bác sĩ trực đúng ca đều nhận thông báo trước một ngày và có thể khám.'));
     const form = element('form');
     const settings = grid(form, 'Khu chuồng và chu kỳ');
     const area = field(settings, 'Khu chuồng', 'select', { required: true });
     areas.forEach(a => area.add(new Option(a.name + (data.plans.some(p => p.areaId === a.id) ? ' · Đã cấu hình' : ''), a.id)));
     if (selected && areas.some(a => String(a.id) === String(selected))) area.value = selected;
     const start = field(settings, 'Áp dụng từ ngày', 'date', { required: true });
-    const period = field(settings, 'Lặp lại sau số tuần', 'number', { required: true, min: 1, step: 1 });
-    const days = grid(form, 'Ngày và ca khám');
-    const shifts = Object.entries(workingDays).map(([day, label]) =>
-      [day, field(days, label, 'select', {}, { '': 'Không khám', ...shiftNames })]);
+    const mondayShift = field(settings, 'Ca khám thứ Hai hằng tuần', 'select', { required: true }, shiftNames);
     const summary = element('p');
     const upcoming = element('div');
     const apiPath = () => '/routine-exams/plans/' + area.value;
@@ -536,9 +594,7 @@ const veterinary = (() => {
     form.addEventListener('submit', event => {
       event.preventDefault();
       run(async () => {
-        const chosen = Object.fromEntries(shifts.filter(([, control]) => control.value).map(([day, control]) => [day, control.value]));
-        if (!Object.keys(chosen).length) throw new Error('Vui lòng chọn ít nhất một ca khám.');
-        await api(apiPath(), 'PUT', { startDate: start.value, intervalWeeks: period.valueAsNumber, shifts: chosen });
+        await api(apiPath(), 'PUT', { startDate: start.value, intervalWeeks: 1, shifts: { MONDAY: mondayShift.value } });
         await planForm(area.value);
         notice('Đã lưu lịch khám. Kiểm tra phân công theo ca ở danh sách bên dưới.');
       });
@@ -547,11 +603,10 @@ const veterinary = (() => {
       const plan = data.plans.find(p => p.areaId === Number(area.value));
       start.value = plan?.startDate || data.today;
       start.min = start.value < data.today ? start.value : data.today;
-      period.value = plan?.intervalWeeks || 1;
-      shifts.forEach(([day, select]) => select.value = plan?.shifts[day] || '');
+      mondayShift.value = plan?.shifts.MONDAY || 'MORNING';
       stop.hidden = !plan;
-      summary.textContent = plan ? 'Đang áp dụng từ ' + date(plan.startDate) + ', lặp mỗi ' + plan.intervalWeeks + ' tuần.'
-        : 'Khu này chưa có lịch. Nhập 1 để khám hằng tuần hoặc 2 để khám cách tuần.';
+      summary.textContent = plan ? 'Khám thứ Hai hằng tuần, áp dụng từ ' + date(plan.startDate) + '.'
+        : 'Khu này chưa có lịch. Chọn ca và lưu để bắt đầu khám thứ Hai hằng tuần.';
       const rounds = data.rounds.filter(r => r.areaId === Number(area.value));
       upcoming.replaceChildren(element('h3', 'Phân công tuần này và thứ Hai kế tiếp'));
       if (!rounds.length) upcoming.append(element('p', 'Chưa có lượt khám trong khoảng này.'));

@@ -11,7 +11,7 @@ public record IncidentResponse(Long id, Long horseId, String horseCode, String h
                                Long reportedById, String reportedByName, String type, String typeLabel,
                                String description, boolean urgent, String status, String statusLabel,
                                LocalDateTime reportedAt, List<String> photos, String handledByName,
-                               LocalDateTime handledAt, String handlingNote, Long handledById) {
+                               LocalDateTime handledAt, String handlingNote, Long handledById, Long dutyVetId, String dutyVetName) {
 
     public static IncidentResponse from(Incident i) {
         var h = i.getHorse();
@@ -22,6 +22,8 @@ public record IncidentResponse(Long id, Long horseId, String horseCode, String h
                 i.getStatus().name(), i.getStatus().label(), i.getReportedAt(),
                 i.getPhotos().stream().map(IncidentPhoto::getPhotoUrl).toList(),
                 i.getHandledBy() == null ? null : i.getHandledBy().getFullName(), i.getHandledAt(), i.getHandlingNote(),
-                i.getHandledBy() == null ? null : i.getHandledBy().getId());
+                i.getHandledBy() == null ? null : i.getHandledBy().getId(),
+                i.getDutyVet() == null ? null : i.getDutyVet().getId(),
+                i.getDutyVet() == null ? null : i.getDutyVet().getFullName());
     }
 }

@@ -67,7 +67,7 @@ Trước khi lưu, hiển thị tác động để bác sĩ kiểm tra. Mức nh
 2. Tải `GET /api/horses/{horseId}/medical-history` và `GET /api/horses/{horseId}/training-lock`. Lịch sử khóa trả mảng. Khóa có `liftedAt` rỗng vẫn đang mở. Hiện người đặt, lý do, thời điểm, người gỡ, `liftReason` và `recoveryRecordId`.
 3. **Khóa khẩn cấp** chỉ hiện khi chưa khóa. Gửi `POST /api/horses/{horseId}/training-lock` kèm `{"reason":"…"}`. Nếu bác sĩ đã chọn đặt khóa trong phiếu khám thì không gọi lại API này.
 4. **Lưu tái khám** gọi `POST /api/horses/{horseId}/treatment-exams`. Trường hợp hồi phục có thể gửi `{"diagnosis":"Đã hồi phục","recovered":true}`. Tải lại bệnh án mới nhất và trạng thái khóa.
-5. **Gỡ khóa** là thao tác riêng. Chỉ cho phép khi ngựa đang khóa, đã đủ điều kiện, phiếu mới nhất là `FOLLOW_UP` có `recovered=true` và được lập sau lần đặt khóa hiện tại. Gửi `POST /api/horses/{horseId}/training-lock/lift` với lý do bắt buộc từ 1–500 ký tự. Nếu bị từ chối, hiển thị lý do và tải lại dữ liệu. Không dùng kết quả hồi phục của đợt trước.
+5. **Gỡ khóa** là thao tác riêng. Xem `GET /api/horses/{horseId}/injury-checks?weekOf=YYYY-MM-DD` và ghi checklist qua POST cùng đường dẫn. Cần phiếu mới nhất hôm nay của đúng đợt khóa có kết luận `READY_FOR_CLEARANCE`. Chỉ cho phép khi ngựa đang khóa, đã đủ điều kiện, phiếu mới nhất là `FOLLOW_UP` có `recovered=true` và được lập sau lần đặt khóa hiện tại. Gửi `POST /api/horses/{horseId}/training-lock/lift` với lý do bắt buộc từ 1–500 ký tự. Nếu bị từ chối, hiển thị lý do và tải lại dữ liệu. Không dùng kết quả hồi phục của đợt trước.
 
 | Lệnh lưu | Đọc phản hồi ở đâu? |
 |---|---|
@@ -88,7 +88,7 @@ Trước khi lưu, hiển thị tác động để bác sĩ kiểm tra. Mức nh
 | Màn hình | Nội dung cần làm |
 |---|---|
 | Khám nhập chuồng | Trong hàng chờ `GET /api/admissions/exam-queue`, phân biệt `WAITING_EXAM` với `WAITING_CONCLUSION`. Khi lập phiếu, gửi `POST /api/admissions/{admissionId}/exam` với cân nặng và bộ ba `heartRateBpm` (20–250), `respiratoryRate` (4–150), `temperatureC` (35–42, tối đa một chữ số thập phân). Thêm ba ngày gần nhất `lastVaccinationDate`, `lastDewormingDate`, `lastFarrierDate`, không chọn ngày tương lai. Ngày chưa biết để trống. Nếu đã có phiếu, chỉ gửi kết luận qua `/exam-decision`. |
-| Club Manager cấu hình lịch | Tải `GET /api/routine-exams/plans` và `GET /api/stable-areas`. Chọn khu nuôi ngựa, ngày áp dụng, chu kỳ tuần và ca theo từng ngày thứ Hai đến thứ Bảy. Lưu bằng `PUT /api/routine-exams/plans/{areaId}`. Cho phép dừng lặp bằng `DELETE` cùng đường dẫn. Hiện tất cả bác sĩ `onDuty` của mỗi lượt và cho bổ sung ca trực còn trống. |
+| Club Manager cấu hình lịch | Tải `GET /api/routine-exams/plans` và `GET /api/stable-areas`. Chọn khu nuôi ngựa, ngày áp dụng, ca sáng hoặc chiều vào thứ Hai hằng tuần (`intervalWeeks=1`, `shifts` chỉ có `MONDAY`). Lưu bằng `PUT /api/routine-exams/plans/{areaId}`. Cho phép dừng lặp bằng `DELETE` cùng đường dẫn. Hiện tất cả bác sĩ `onDuty` của mỗi lượt và cho bổ sung ca trực còn trống. |
 | Nhắc lịch định kỳ | Mở `GET /api/routine-exams/reminders` và lọc lịch theo cả khu lẫn ngày khi bấm thông báo. Tất cả bác sĩ trực ca đó nhận lịch trước một ngày. Khi nhận `409` do đồng nghiệp đã lưu phiếu, tải lại danh sách và hiển thị **Đã khám**. |
 | Khám định kỳ | Tải `GET /api/routine-exams/schedule`. Gửi `POST /api/horses/{horseId}/routine-exams` với `healthStatus`, `weightKg` và các trường tùy chọn `note`, `examFee`, `injuryLocations`. Cho chọn nhiều vị trí như phiếu sự cố, không bắt buộc mức độ. Khi khám theo lịch, giữ đúng `scheduledFor` và `stallId`. Nếu đang điều trị, hướng bác sĩ sang tái khám để xác nhận hồi phục. |
 | Chỉ số sau tập | `GET /api/training-sessions/pending-vitals` trả các buổi Vừa/Nặng còn hạn. Hiển thị hạn `deadline` do API trả. Gửi `POST /api/training-sessions/{sessionId}/vital-signs` với nhịp tim và thân nhiệt bắt buộc, nhịp thở, tốc độ và cân nặng tùy chọn. Hiện `alerts[]` sau khi lưu. |
@@ -109,3 +109,7 @@ Lịch tự động chỉ phát sinh khi ngựa chính thức được nhận v�
 - [ ] Thử chấn thương nặng với một buổi Nhẹ, một buổi Vừa/Nặng, một buổi đang diễn ra và một lượt đua sắp tới. Kiểm tra cảnh báo, lịch bị hủy, tồn kho, chi phí và thông báo sau khi tải lại.
 - [ ] Thử gỡ khóa khi chưa tái khám, sau khi hồi phục và sau khi có đợt khóa mới. Kiểm tra lịch đã hủy không tự quay lại. Thử sửa phiếu sau 24 giờ và thêm ghi chú.
 - [ ] Thử lịch quá hạn và hoàn tất một lịch có chu kỳ. Kiểm tra chỉ có một kỳ kế tiếp. Đăng nhập lại bằng HLV, quản lý và chủ ngựa để kiểm tra các nút chỉ dành cho bác sĩ đã được ẩn.
+
+### Phiếu theo ca trong hồ sơ điều trị
+
+Trong màn hình theo dõi ngựa, hiển thị giai đoạn và từng ca từ `days[].shifts`. Khi bác sĩ chọn đổi mẫu, cho nhập tên giai đoạn, ca, ngày áp dụng và danh sách nhãn theo thứ tự. Lưu phiên bản mới bằng `POST /api/horses/{id}/injury-checks/plans`. Phiếu trả lời gửi kèm `?planId=` của mẫu đã tải. Nếu nhận 409, tải lại danh sách mục và yêu cầu bác sĩ xem lại nội dung trước khi lưu. Xem chi tiết hợp đồng trong API_FRONTEND.md.

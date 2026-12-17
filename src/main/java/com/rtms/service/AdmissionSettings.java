@@ -23,7 +23,7 @@ public class AdmissionSettings {
     }
 
     public int vetMaxHorses() {
-        return intValue("vet.max_horses", 40);
+        return intValue("vet.max_horses", 5);
     }
 
     public int queueConfirmAfterDays() {

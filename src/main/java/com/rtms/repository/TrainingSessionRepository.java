@@ -11,6 +11,9 @@ import java.util.Collection;
 import java.util.List;
 
 public interface TrainingSessionRepository extends JpaRepository<TrainingSession, Long> {
+    java.util.List<TrainingSession> findByGroom_IdAndSessionDateBetween(Long id, java.time.LocalDate start,
+                                                                      java.time.LocalDate end);
+
 
     /** Nạp buổi có khoá ghi (FOR UPDATE): các yêu cầu cùng buổi xếp hàng, ví dụ nhập sinh hiệu. */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)

@@ -7,6 +7,7 @@ import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.response.AdmissionResponse;
 import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.entity.AdmissionDocument;
+import com.rtms.entity.AdmissionRescheduleRequest;
 import com.rtms.entity.Horse;
 import com.rtms.entity.HorseAdmission;
 import com.rtms.entity.MedicalRecord;
@@ -202,13 +203,34 @@ public class AdmissionService {
                 .map(a -> AdmissionResponse.summary(a, queuePosition(a))).toList();
     }
 
+    @Transactional
+    public AdmissionResponse requestReschedule(AuthUser me, Long id, String reason) {
+        HorseAdmission admission = editableLocked(id, me.id());
+        if (admission.getStatus() != AdmissionStatus.SCHEDULED || admission.getArrivalDate() == null
+                || admission.isPapersChecked() || admission.getExamRecord() != null) {
+            throw ApiException.conflict("Chỉ yêu cầu đổi lịch khi hồ sơ đã hẹn, chưa đối chiếu giấy tờ và chưa khám.");
+        }
+        if (hasPendingReschedule(admission)) {
+            throw ApiException.conflict("Hồ sơ đã có yêu cầu đổi lịch đang chờ quản lý xử lý.");
+        }
+        String detail = reason.trim();
+        admission.setRescheduleRequest(new AdmissionRescheduleRequest(detail, LocalDateTime.now()));
+        auditLogService.log(user(me), "ADMISSION_RESCHEDULE_REQUEST", "horse_admissions", id, detail);
+        notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Chủ ngựa yêu cầu đổi lịch khám",
+                "Chủ ngựa của " + admission.getHorse().getName() + " đề nghị đổi lịch ngày "
+                        + admission.getArrivalDate().format(VN_DATE) + ". Xem hồ sơ để đọc lý do.",
+                "/manager/admissions/" + id);
+        return AdmissionResponse.appointment(admission);
+    }
+
     // ------------------------------------------------------------------ Xem chung
 
     @Transactional(readOnly = true)
     public AdmissionResponse get(AuthUser me, Long id) {
         HorseAdmission a = readable(me, id);
         return AdmissionResponse.detail(a, queuePosition(a), null,
-                previousRaceRepository.findByHorse_IdOrderByRaceDateDesc(a.getHorse().getId()));
+                previousRaceRepository.findByHorse_IdOrderByRaceDateDesc(a.getHorse().getId()),
+                me.role() != RoleCode.VETERINARIAN);
     }
 
     public record DocumentFile(Resource resource, String contentType, String fileName) {}
@@ -335,9 +357,10 @@ public class AdmissionService {
             throw ApiException.badRequest("Giấy tờ gốc không khớp với hồ sơ. Hãy từ chối hồ sơ kèm lý do.");
         }
         a.setPapersChecked(true);
+        resolvePendingReschedule(a, AdmissionRescheduleRequest.Status.CLOSED, "Đã đối chiếu giấy tờ theo lịch hiện tại.");
         auditLogService.log(user(me), "ADMISSION_PAPERS_CHECK", "horse_admissions", a.getId(),
                 scanned == null ? "Đã đối chiếu giấy tờ." : "Đã đối chiếu giấy tờ và microchip " + scanned);
-        return AdmissionResponse.from(a);
+        return AdmissionResponse.appointment(a);
     }
 
     @Transactional
@@ -440,18 +463,48 @@ public class AdmissionService {
             throw ApiException.badRequest("Ngày ngựa đến không được ở quá khứ.");
         }
         LocalDate old = a.getArrivalDate();
+        if (hasPendingReschedule(a) && arrivalDate.equals(old) && shiftType == a.getShiftType()) {
+            throw ApiException.badRequest("Vui lòng chọn ngày hoặc buổi hẹn khác khi chấp thuận yêu cầu.");
+        }
         User assigned = vetShifts.chooseForAdmission(arrivalDate, shiftType, vetId, a.getId());
         a.setArrivalDate(arrivalDate);
         a.setShiftType(shiftType);
         a.setAssignedVet(assigned);
         a.setPapersChecked(false);
+        resolvePendingReschedule(a, AdmissionRescheduleRequest.Status.APPROVED, null);
         String date = arrivalDate.format(VN_DATE);
         auditLogService.log(user(me), "ADMISSION_RESCHEDULE", "horse_admissions", a.getId(),
                 (old == null ? "" : old.format(VN_DATE)) + " -> " + date);
         notifyOwner(a, "Đã đổi ngày đưa ngựa đến",
-                "Vui lòng đưa ngựa " + a.getHorse().getName() + " cùng giấy tờ gốc đến câu lạc bộ ngày " + date + ".");
+                "Vui lòng đưa ngựa " + a.getHorse().getName() + " cùng giấy tờ gốc đến câu lạc bộ ngày "
+                        + date + " (" + shiftType.start() + "–" + shiftType.end() + ").");
         notifyAssignedVet(a, "Đổi lịch khám nhập chuồng");
-        return AdmissionResponse.from(a);
+        return AdmissionResponse.appointment(a);
+    }
+
+    @Transactional
+    public AdmissionResponse declineReschedule(AuthUser me, Long id, String reason) {
+        HorseAdmission admission = withStatus(id, AdmissionStatus.SCHEDULED);
+        if (!hasPendingReschedule(admission)) {
+            throw ApiException.conflict("Hồ sơ không có yêu cầu đổi lịch đang chờ xử lý.");
+        }
+        String detail = reason.trim();
+        resolvePendingReschedule(admission, AdmissionRescheduleRequest.Status.DECLINED, detail);
+        auditLogService.log(user(me), "ADMISSION_RESCHEDULE_DECLINE", "horse_admissions", id, detail);
+        notifyOwner(admission, "Yêu cầu đổi lịch khám bị từ chối",
+                "Lịch hẹn hiện tại của ngựa " + admission.getHorse().getName() + " vẫn được giữ. Lý do: " + detail);
+        return AdmissionResponse.appointment(admission);
+    }
+
+    private boolean hasPendingReschedule(HorseAdmission admission) {
+        return admission.getRescheduleRequest() != null
+                && admission.getRescheduleRequest().getStatus() == AdmissionRescheduleRequest.Status.PENDING;
+    }
+
+    private void resolvePendingReschedule(HorseAdmission admission, AdmissionRescheduleRequest.Status status, String reason) {
+        if (hasPendingReschedule(admission)) {
+            admission.getRescheduleRequest().resolve(status, LocalDateTime.now(), reason);
+        }
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -560,6 +613,7 @@ public class AdmissionService {
         a.setStatus(AdmissionStatus.CANCELLED);
         a.setCancelledAt(LocalDateTime.now());
         a.setDecisionReason(reason);
+        resolvePendingReschedule(a, AdmissionRescheduleRequest.Status.CLOSED, "Hồ sơ nhập chuồng đã bị hủy.");
         releaseStall(a);
         Horse h = a.getHorse();
         h.setLifeStatus(LifeStatus.NOT_ADMITTED);
@@ -575,6 +629,7 @@ public class AdmissionService {
         a.setDecidedBy(manager);
         a.setDecidedAt(LocalDateTime.now());
         a.setDecisionReason(reason.trim());
+        resolvePendingReschedule(a, AdmissionRescheduleRequest.Status.CLOSED, "Hồ sơ nhập chuồng đã bị từ chối.");
         a.getHorse().setRegistrationStatus(HorseRegistrationStatus.REJECTED);
         a.getHorse().setRegistrationReviewReason(reason.trim());
         a.getHorse().setRegistrationReviewedBy(manager);
@@ -751,10 +806,17 @@ public class AdmissionService {
 
     /** Serialize legacy edits/reviews with the newer horse approval flow. */
     private HorseAdmission editableLocked(Long id) {
+        return editableLocked(id, null);
+    }
+
+    private HorseAdmission editableLocked(Long id, Long ownerId) {
         Long horseId = admissionRepository.findHorseId(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng."));
         Horse horse = horseRepository.findForUpdate(horseId)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        if (ownerId != null && (horse.getOwner() == null || !horse.getOwner().getId().equals(ownerId))) {
+            throw ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng.");
+        }
         HorseAdmission admission = admissionRepository.findForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy hồ sơ nhập chuồng."));
         if (horse.getLifeStatus() == LifeStatus.ACTIVE || horse.getStall() != null) {

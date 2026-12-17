@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface CareTaskRepository extends JpaRepository<CareTask, Long> {
+    List<CareTask> findByTaskDateBetween(LocalDate start, LocalDate end);
+
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from CareTask t where t.id = :id")

@@ -2,14 +2,18 @@ package com.rtms.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rtms.config.security.JwtService;
+import com.rtms.entity.Horse;
 import com.rtms.entity.HorseAdmission;
 import com.rtms.entity.User;
 import com.rtms.entity.VetShift;
 import com.rtms.entity.enums.ShiftType;
-import java.time.LocalDate;
 import com.rtms.entity.StableArea;
 import com.rtms.entity.Stall;
 import com.rtms.entity.enums.AdmissionStatus;
+import com.rtms.entity.enums.HorseRegistrationStatus;
+import com.rtms.entity.enums.HorseSex;
+import com.rtms.entity.enums.LifeStatus;
+import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.StallStatus;
 import com.rtms.repository.*;
 import com.rtms.service.CloudinaryService;
@@ -23,6 +27,12 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,6 +48,7 @@ class OwnerAdmissionJourneyTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
+    @Autowired RoleRepository roles;
     @Autowired HorseRepository horses;
     @Autowired StallRepository stalls;
     @Autowired VetShiftRepository shifts;
@@ -253,6 +264,92 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(get("/api/horses/" + horseId).header("Authorization", ownerHeader))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.lifeStatus").value("ACTIVE"));
     }
+    @Test
+    void ownerRequestsNewAppointmentAndManagerDeclinesOrApprovesWithoutLosingTheReservation() throws Exception {
+        var ownerRole = roles.findByCode(RoleCode.HORSE_OWNER).orElseThrow();
+        var owner = users.save(User.builder().role(ownerRole).email("reschedule-owner@journey.test")
+                .fullName("Chủ ngựa hẹn lại").passwordHash("unused").active(true).emailVerified(true).build());
+        var outsider = users.save(User.builder().role(ownerRole).email("reschedule-outsider@journey.test")
+                .fullName("Chủ ngựa khác").passwordHash("unused").active(true).emailVerified(true).build());
+        var manager = users.findByEmailIgnoreCase("admin@rtms.local").orElseThrow();
+        manager.setMustChangePassword(false);
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        String ownerHeader = "Bearer " + jwt.issue(owner).value();
+        String managerHeader = "Bearer " + jwt.issue(manager).value();
+        String vetHeader = "Bearer " + jwt.issue(vet).value();
+        var horse = horses.save(Horse.builder().name("Ngựa xin dời lịch").sex(HorseSex.MALE).owner(owner)
+                .lifeStatus(LifeStatus.PENDING_ADMISSION).registrationStatus(HorseRegistrationStatus.SUBMITTED).build());
+        var admission = admissions.save(HorseAdmission.builder().horse(horse).status(AdmissionStatus.SUBMITTED).build());
+        var area = areas.save(StableArea.builder().name("Khu xin dời lịch").build());
+        var stall = stalls.save(Stall.builder().area(area).code("JOURNEY-REBOOK").build());
+        LocalDate monday = LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+        LocalDate tuesday = monday.plusDays(1);
+        shifts.saveAll(List.of(new VetShift(vet, monday, ShiftType.MORNING),
+                new VetShift(vet, tuesday, ShiftType.AFTERNOON)));
+        String path = "/api/admissions/" + admission.getId();
+        String requestPath = path + "/reschedule-request";
+        String reason = "Xe vận chuyển không đến kịp";
+        String payload = json.writeValueAsString(Map.of("reason", reason));
+
+        mvc.perform(post(requestPath).header("Authorization", ownerHeader)
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isConflict());
+        mvc.perform(post(path + "/schedule").header("Authorization", managerHeader)
+                        .contentType("application/json").content(json.writeValueAsString(Map.of(
+                                "arrivalDate", monday, "shiftType", "MORNING", "stallId", stall.getId(), "vetId", vet.getId()))))
+                .andExpect(status().isOk());
+        long managerUnread = notifications.countByUser_IdAndReadFalse(manager.getId());
+        mvc.perform(post(requestPath).header("Authorization", "Bearer " + jwt.issue(outsider).value())
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(requestPath).header("Authorization", ownerHeader)
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rescheduleRequest.reason").value(reason))
+                .andExpect(jsonPath("$.rescheduleRequest.status").value("PENDING"))
+                .andExpect(jsonPath("$.rescheduleRequest.requestedAt").isNotEmpty())
+                .andExpect(jsonPath("$.arrivalDate").value(monday.toString()))
+                .andExpect(jsonPath("$.shiftType").value("MORNING"))
+                .andExpect(jsonPath("$.assignedVetId").value(vet.getId()))
+                .andExpect(jsonPath("$.reservedStall.id").value(stall.getId()));
+        mvc.perform(post(requestPath).header("Authorization", ownerHeader)
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isConflict());
+        assertThat(notifications.countByUser_IdAndReadFalse(manager.getId())).isEqualTo(managerUnread + 1);
+        assertThat(stalls.findById(stall.getId()).orElseThrow().getStatus()).isEqualTo(StallStatus.RESERVED);
+
+        for (String header : List.of(ownerHeader, managerHeader)) {
+            mvc.perform(get(path).header("Authorization", header)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.rescheduleRequest.reason").value(reason));
+        }
+        mvc.perform(get(path).header("Authorization", vetHeader)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.rescheduleRequest.reason").doesNotExist());
+
+        long ownerUnread = notifications.countByUser_IdAndReadFalse(owner.getId());
+        mvc.perform(post(requestPath + "/decline").header("Authorization", managerHeader)
+                        .contentType("application/json").content("{\"reason\":\"Giữ lịch hiện tại\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rescheduleRequest.status").value("DECLINED"))
+                .andExpect(jsonPath("$.arrivalDate").value(monday.toString()));
+        assertThat(notifications.countByUser_IdAndReadFalse(owner.getId())).isEqualTo(ownerUnread + 1);
+
+        mvc.perform(post(requestPath).header("Authorization", ownerHeader)
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rescheduleRequest.status").value("PENDING"));
+        mvc.perform(post(path + "/reschedule").header("Authorization", managerHeader)
+                        .contentType("application/json").content(json.writeValueAsString(Map.of(
+                                "arrivalDate", tuesday, "shiftType", "AFTERNOON", "vetId", vet.getId()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rescheduleRequest.status").value("APPROVED"))
+                .andExpect(jsonPath("$.arrivalDate").value(tuesday.toString()))
+                .andExpect(jsonPath("$.shiftType").value("AFTERNOON"))
+                .andExpect(jsonPath("$.reservedStall.id").value(stall.getId()));
+        admission.setPapersChecked(true);
+        admissions.saveAndFlush(admission);
+        mvc.perform(post(requestPath).header("Authorization", ownerHeader)
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isConflict());
+    }
+
     private long managerAlerts(Long managerId, long admissionId) {
         return notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(managerId,
                         "/manager/admissions/" + admissionId, org.springframework.data.domain.PageRequest.of(0, 30))
@@ -302,7 +399,7 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(put("/api/club-holidays/" + monday.plusDays(1)).header("Authorization", managerHeader)
                         .contentType("application/json").content("{\"name\":\"Nghỉ lễ\"}"))
                 .andExpect(status().isOk());
-        for (LocalDate closed : java.util.List.of(monday.plusDays(1), monday.plusDays(6))) {
+        for (LocalDate closed : java.util.List.of(monday.plusDays(1))) {
             mvc.perform(post("/api/vet-shifts").header("Authorization", managerHeader)
                             .contentType("application/json").content(json.writeValueAsString(
                                     new com.rtms.dto.request.VetShiftRequest(vet.getId(), closed, ShiftType.MORNING))))
@@ -313,14 +410,25 @@ class OwnerAdmissionJourneyTest {
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(post("/api/vet-shifts/generate-week").param("weekOf", monday.toString())
                             .header("Authorization", managerHeader))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(10));
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(12))
+                    .andExpect(jsonPath("$[?(@.emergencyOnly == true)]", org.hamcrest.Matchers.hasSize(2)));
         }
         var firstShifts = shifts.calendar(monday, monday.plusDays(6), vet.getId());
         var secondShifts = shifts.calendar(monday, monday.plusDays(6), second.getId());
-        assertThat(firstShifts).hasSize(5);
-        assertThat(secondShifts).hasSize(5);
+        var sunday = monday.plusDays(6);
+        var duty = shifts.calendar(sunday, sunday, null);
+        assertThat(duty).hasSize(2);
+        var assigned = duty.get(0).getVet().getId();
+        assertThat(duty).allMatch(s -> assigned.equals(s.getVet().getId()));
+        var other = assigned.equals(vet.getId()) ? second : vet;
+        mvc.perform(post("/api/vet-shifts").header("Authorization", managerHeader)
+                        .contentType("application/json").content(json.writeValueAsString(
+                                new com.rtms.dto.request.VetShiftRequest(other.getId(), sunday, ShiftType.MORNING))))
+                .andExpect(status().isConflict());
+        assertThat(firstShifts).hasSize(assigned.equals(vet.getId()) ? 7 : 5);
+        assertThat(secondShifts).hasSize(12 - firstShifts.size());
         mvc.perform(get("/api/vet-shifts").param("weekOf", monday.toString()).header("Authorization", vetHeader))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(5))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(firstShifts.size()))
                 .andExpect(jsonPath("$[?(@.vetId == " + second.getId() + ")]").isEmpty());
     }
 
