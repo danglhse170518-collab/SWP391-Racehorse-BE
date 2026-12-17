@@ -161,4 +161,119 @@ class TrainingSimulationControllerTest extends TrainingControllerTestBase {
         assertThat(runRepo.findAll().get(0).getStatus()).isEqualTo(SimulationRunStatus.CLOSED);
         mvc.perform(post(base + "/runs").with(as(groom))).andExpect(status().isConflict());
     }
+
+    // ---- flow2-replay-simulation-by-run-id ----
+
+    private void expire(String runId) {
+        TrainingSimulationRun r = runRepo.findByRunId(java.util.UUID.fromString(runId)).orElseThrow();
+        r.setStatus(SimulationRunStatus.EXPIRED);
+        r.setActiveSessionId(null);
+        r.setClosedAt(java.time.LocalDateTime.now(com.rtms.config.ClockConfig.VIETNAM));
+        runRepo.saveAndFlush(r);
+    }
+
+    /** A có điểm rồi hết hạn, B cùng buổi dữ liệu khác. */
+    private String[] twoRuns() throws Exception {
+        String a = start(groom);
+        send(groom, a, 0L, 1, 1000L, 2).andExpect(status().isOk());
+        expire(a);
+        String b = start(groom);
+        send(groom, b, 0L, 7, 500L, 8, 900L, 9).andExpect(status().isOk());
+        return new String[]{a, b};
+    }
+
+    @Test
+    void replayByRunIdReturnsExactRunWhileDefaultReturnsActive() throws Exception {
+        String[] r = twoRuns();
+        mvc.perform(get(base + "?runId=" + r[0]).with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.runId").value(r[0])).andExpect(jsonPath("$.status").value("EXPIRED"))
+                .andExpect(jsonPath("$.hasData").value(true)).andExpect(jsonPath("$.sessionId").value(session.getId()))
+                .andExpect(jsonPath("$.writerUserId").value(groom.getId()))
+                .andExpect(jsonPath("$.lastSavedElapsedMs").value(1000))
+                .andExpect(jsonPath("$.points.length()").value(2))
+                .andExpect(jsonPath("$.points[0].payload.v").value(1)).andExpect(jsonPath("$.points[1].payload.v").value(2));
+        mvc.perform(get(base + "?runId=" + r[1]).with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.runId").value(r[1])).andExpect(jsonPath("$.points.length()").value(3))
+                .andExpect(jsonPath("$.points[0].elapsedMs").value(0)).andExpect(jsonPath("$.points[2].elapsedMs").value(900));
+        mvc.perform(get(base).with(as(trainer))).andExpect(jsonPath("$.runId").value(r[1]));
+
+        String horseUrl = "/api/horses/" + horse.getId() + "/training-simulations";
+        mvc.perform(get(horseUrl).with(as(trainer))).andExpect(jsonPath("$.content.length()").value(2));
+    }
+
+    @Test
+    void replayByRunIdStillWorksAfterSessionClosed() throws Exception {
+        String[] r = twoRuns();
+        session.setStatus(SessionStatus.DONE);
+        sessions.saveAndFlush(session);
+        mvc.perform(get(base + "?runId=" + r[0]).with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.runId").value(r[0])).andExpect(jsonPath("$.points.length()").value(2));
+        mvc.perform(get(base + "?runId=" + r[1]).with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.runId").value(r[1])).andExpect(jsonPath("$.status").value("CLOSED"))
+                .andExpect(jsonPath("$.points.length()").value(3));
+    }
+
+    @Test
+    void replayByRunIdErrorsAndPermissions() throws Exception {
+        String[] r = twoRuns();
+        mvc.perform(get(base + "?runId=abc").with(as(trainer))).andExpect(status().isBadRequest());
+        mvc.perform(get(base + "?runId=" + java.util.UUID.randomUUID()).with(as(trainer))).andExpect(status().isNotFound());
+        mvc.perform(get(base + "?runId=" + r[0]).with(as(owner))).andExpect(status().isForbidden());
+        mvc.perform(get(base + "?runId=" + r[0]).with(as(otherTrainer))).andExpect(status().isForbidden());
+        mvc.perform(get(base + "?runId=" + java.util.UUID.randomUUID()).with(as(otherGroom))).andExpect(status().isForbidden());
+        mvc.perform(get(base + "?runId=" + r[0])).andExpect(status().isUnauthorized());
+
+        // lượt của buổi khác không được lộ qua buổi này
+        TrainingSession other = session(session.getPlan(), TODAY.plusDays(1), LocalTime.of(7, 0), 1400,
+                SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        other.setGroom(groom);
+        other = sessions.save(other);
+        mvc.perform(get("/api/training-sessions/" + other.getId() + "/simulation?runId=" + r[0]).with(as(trainer)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void replayByRunIdIsReadOnly() throws Exception {
+        String a = start(groom);
+        send(groom, a, 0L, 1).andExpect(status().isOk());
+        expire(a);
+        mvc.perform(get(base + "?runId=" + a).with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EXPIRED")).andExpect(jsonPath("$.writerUserId").value(groom.getId()));
+        TrainingSimulationRun run = runRepo.findByRunId(java.util.UUID.fromString(a)).orElseThrow();
+        assertThat(run.getStatus()).isEqualTo(SimulationRunStatus.EXPIRED);
+        assertThat(run.getActiveSessionId()).isNull();
+        assertThat(runRepo.findFirstBySession_IdAndActiveSessionIdIsNotNull(session.getId())).isEmpty();
+
+        // lượt ACTIVE bỏ dở quá 2 phút hiển thị EXPIRED
+        String b = start(groom);
+        TrainingSimulationRun rb = runRepo.findByRunId(java.util.UUID.fromString(b)).orElseThrow();
+        rb.setStartedAt(TODAY.atTime(10, 0).minusMinutes(5)); // Clock của test cố định 10:00 hôm nay
+        runRepo.saveAndFlush(rb);
+        mvc.perform(get(base + "?runId=" + b).with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EXPIRED")).andExpect(jsonPath("$.hasData").value(false))
+                .andExpect(jsonPath("$.runId").value(b)).andExpect(jsonPath("$.points.length()").value(0));
+    }
+
+    @Test
+    void expiredRunWithoutPointsCanBeContinuedOnlyWithoutReplacement() throws Exception {
+        String a = start(groom);
+        expire(a);
+        send(groom, a, 0L, 1).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE"));
+
+    }
+
+    @Test
+    void expiredRunCannotContinueOnceReplacementExists() throws Exception {
+        String a = start(groom);
+        expire(a);
+        start(groom);
+        send(groom, a, 0L, 1).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SIMULATION_RUN_EXPIRED"));
+    }
+
+    @Test
+    void openApiDocumentsOptionalRunIdParameter() throws Exception {
+        mvc.perform(get("/v3/api-docs").with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/training-sessions/{id}/simulation'].get.parameters[?(@.name=='runId')].required")
+                        .value(false));
+    }
 }

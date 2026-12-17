@@ -124,9 +124,13 @@ public class TrainingSimulationService {
 
     // ---- đọc -----------------------------------------------------------------------------------------
 
-    /** Chưa có mô phỏng → hasData=false kèm thông báo, không lỗi. Run ACTIVE được ưu tiên, sau đó là lượt mới nhất có điểm. */
+    /**
+     * Không truyền runId: chưa có mô phỏng → hasData=false kèm thông báo, run ACTIVE được ưu tiên, sau đó là lượt mới nhất có điểm.
+     * Có runId: trả đúng lượt đó của buổi (ACTIVE, EXPIRED hay CLOSED), không có hoặc thuộc buổi khác → 404.
+     * Chỉ chuẩn hoá trạng thái như đọc thường, không mở lại lượt, không đổi người ghi.
+     */
     @Transactional
-    public Session getForSession(Long sessionId, AuthUser user) {
+    public Session getForSession(Long sessionId, UUID runId, AuthUser user) {
         TrainingSession session = find(sessionId);
         requireReader(session, user);
         List<TrainingSimulationRun> all = runs.findBySession_IdOrderByIdDesc(sessionId);
@@ -139,15 +143,21 @@ public class TrainingSimulationService {
                 expire(r, now);
             }
         }
-        TrainingSimulationRun chosen = all.stream().filter(r -> r.getStatus() == SimulationRunStatus.ACTIVE).findFirst()
-                .or(() -> all.stream().filter(r -> r.getLastSavedElapsedMs() != null).findFirst())
-                .orElse(null);
+        TrainingSimulationRun chosen;
+        if (runId != null) {
+            chosen = all.stream().filter(r -> r.getRunId().equals(runId)).findFirst()
+                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy lượt mô phỏng này của buổi tập."));
+        } else {
+            chosen = all.stream().filter(r -> r.getStatus() == SimulationRunStatus.ACTIVE).findFirst()
+                    .or(() -> all.stream().filter(r -> r.getLastSavedElapsedMs() != null).findFirst())
+                    .orElse(null);
+        }
         if (chosen == null) {
             return new Session(sessionId, false, "Buổi tập này chưa có dữ liệu mô phỏng.", null, null, null, null, null, List.of());
         }
         List<Point> pts = points.findByRun_IdOrderByElapsedMsAsc(chosen.getId()).stream()
                 .map(p -> new Point(p.getElapsedMs(), read(p.getPayload()))).toList();
-        return new Session(sessionId, true, null, chosen.getRunId(), chosen.getStatus().name(), chosen.getWriter().getId(),
+        return new Session(sessionId, chosen.getLastSavedElapsedMs() != null, null, chosen.getRunId(), chosen.getStatus().name(), chosen.getWriter().getId(),
                 chosen.getStartedAt(), chosen.getLastSavedElapsedMs(), pts);
     }
 
