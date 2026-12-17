@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -34,6 +35,7 @@ public class WeeklyReportService {
     private final TrainingSessionRepository sessions;
     private final VitalSignRepository vitals;
     private final ThresholdAlertRepository alerts;
+    private final Clock clock;
 
     @Transactional(readOnly = true)
     public WeeklyReportResponse report(Long horseId, LocalDate weekOf, AuthUser user) {
@@ -43,10 +45,13 @@ public class WeeklyReportService {
         if (user.role() == RoleCode.HORSE_OWNER && horse.effectivePackage() == ServicePackage.BASIC) {
             throw ApiException.forbidden("Báo cáo tuần là quyền lợi của gói nâng cao. Nâng gói để xem.");
         }
-        LocalDate start = TrainingRules.weekStart(weekOf == null ? LocalDate.now() : weekOf);
+        LocalDate start = TrainingRules.weekStart(weekOf == null ? LocalDate.now(clock) : weekOf);
         LocalDate end = start.plusDays(6);
         List<TrainingSession> week = sessions.findOfHorse(horseId, start, end, EnumSet.allOf(SessionStatus.class));
-        List<TrainingSession> done = week.stream().filter(s -> s.getStatus() == SessionStatus.DONE).toList();
+        boolean owner = user.role() == RoleCode.HORSE_OWNER;
+        // Chủ ngựa chỉ thấy kết quả buổi DONE đã được HLV đánh giá.
+        List<TrainingSession> done = week.stream().filter(s -> s.getStatus() == SessionStatus.DONE)
+                .filter(s -> !owner || s.getEvaluatedAt() != null).toList();
         List<VitalSign> measured = done.isEmpty() ? List.of()
                 : vitals.findBySession_IdIn(done.stream().map(TrainingSession::getId).toList());
         Double rating = done.stream().map(TrainingSession::getRating).filter(Objects::nonNull)
@@ -63,7 +68,15 @@ public class WeeklyReportService {
                 measured.stream().map(VitalSign::getHeartRateBpm).filter(Objects::nonNull).max(Integer::compare).orElse(null),
                 measured.stream().map(VitalSign::getTemperatureC).filter(Objects::nonNull).max(BigDecimal::compareTo).orElse(null),
                 measured.stream().map(VitalSign::getSpeedKmh).filter(Objects::nonNull).max(BigDecimal::compareTo).orElse(null),
-                alerts.countBetween(horseId, start.atStartOfDay(), end.plusDays(1).atStartOfDay()), weight);
+                alertCount(owner, horseId, done, start, end), weight);
+    }
+
+    private int alertCount(boolean owner, Long horseId, List<TrainingSession> done, LocalDate start, LocalDate end) {
+        if (!owner) {
+            return (int) alerts.countBetween(horseId, start.atStartOfDay(), end.plusDays(1).atStartOfDay());
+        }
+        if (done.isEmpty()) return 0;
+        return (int) alerts.countOfSessions(horseId, done.stream().map(TrainingSession::getId).toList());
     }
 
     private static int count(List<TrainingSession> list, SessionStatus status) {
