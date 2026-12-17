@@ -1,5 +1,6 @@
 package com.rtms.entity;
 
+import com.rtms.entity.enums.ServicePackage;
 import com.rtms.entity.enums.SessionIntensity;
 import com.rtms.entity.enums.SessionStatus;
 import com.rtms.entity.enums.ShiftType;
@@ -88,6 +89,19 @@ public class TrainingSession {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
+    /** Gói dịch vụ của ngựa lúc buổi tập hoàn thành; chốt để đổi gói sau đó không đổi yêu cầu sinh hiệu. Null ở buổi cũ, chốt một lần khi đọc đầu tiên. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "package_at_completion", length = 20)
+    private ServicePackage packageAtCompletion;
+
+    /** Ghi chú nội bộ của người xác nhận hoàn thành (không hiển thị cho chủ ngựa). */
+    @Column(name = "completion_note", length = 1000)
+    private String completionNote;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "completed_by_id")
+    private User completedBy;
+
     @Column(name = "cancel_reason", length = 500)
     private String cancelReason;
 
@@ -103,4 +117,20 @@ public class TrainingSession {
     @jakarta.persistence.OrderBy("id ASC")
     @Builder.Default
     private List<SessionVideo> videos = new ArrayList<>();
+
+    /** Gói đã chốt lúc hoàn thành; buổi cũ chưa có thì chốt một lần từ gói hiện tại của ngựa rồi giữ nguyên. */
+    public ServicePackage resolvePackageAtCompletion() {
+        if (packageAtCompletion == null) packageAtCompletion = plan.getHorse().effectivePackage();
+        return packageAtCompletion;
+    }
+
+    /** Buổi này có bắt buộc bác sĩ nhập sinh hiệu không (theo gói đã chốt). */
+    public boolean vitalsRequired() {
+        return SessionIntensity.needsVitals(intensity, resolvePackageAtCompletion());
+    }
+
+    /** Mốc tính hạn nhập sinh hiệu: lúc hoàn thành, hoặc cuối ngày tập với buổi cũ thiếu completedAt. */
+    public LocalDateTime vitalsAnchor() {
+        return completedAt != null ? completedAt : sessionDate.plusDays(1).atStartOfDay();
+    }
 }

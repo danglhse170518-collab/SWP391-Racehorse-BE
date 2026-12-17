@@ -71,6 +71,7 @@ public class TrainingSessionService {
     private final VetShiftRepository vetShifts;
     private final com.rtms.repository.SessionCancelRequestRepository cancelRequests;
     private final jakarta.persistence.EntityManager entityManager;
+    private final GroomAssignmentService groomAssignments;
 
     // ---- xếp lịch ------------------------------------------------------------------------------------
 
@@ -184,7 +185,7 @@ public class TrainingSessionService {
         session.setStatus(SessionStatus.CANCELED);
         session.setCancelReason(reason);
         session.setCanceledBy(by);
-        session.setCanceledAt(LocalDateTime.now());
+        session.setCanceledAt(now());
         expireCancelRequests(List.of(session.getId()));
     }
 
@@ -197,15 +198,40 @@ public class TrainingSessionService {
         return presenter.one(session, user);
     }
 
-    /** Bảng lịch tập một ngày theo giờ; Groom chỉ thấy buổi của ngựa trong ô chuồng mình chăm. */
+    /**
+     * Bảng lịch tập một ngày: ca sáng trước ca chiều (buổi chưa có ca suy ra từ giờ bắt đầu, không rõ xếp cuối),
+     * rồi tên ngựa theo thứ tự chữ cái tiếng Việt, rồi id. Groom thấy buổi mà Groom phụ trách của đúng ngày đó là mình
+     * (kể cả Groom trực thay riêng cho ngày này).
+     */
     @Transactional(readOnly = true)
     public List<TrainingSessionResponse> board(LocalDate date, AuthUser user) {
         LocalDate day = date == null ? today() : date;
         return presenter.many(sessions.findBoard(day).stream()
-                .filter(s -> user.role() != RoleCode.GROOM || caresFor(s.getPlan().getHorse(), user))
-                .sorted(Comparator.comparing(TrainingSession::getStartTime, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(TrainingSession::getId))
+                .filter(s -> user.role() != RoleCode.GROOM || groomOfSessionDay(s, user))
+                .sorted(BOARD_ORDER)
                 .toList(), user);
+    }
+
+    private static final java.text.Collator VI_COLLATOR = java.text.Collator.getInstance(java.util.Locale.forLanguageTag("vi-VN"));
+
+    private static final Comparator<TrainingSession> BOARD_ORDER = Comparator
+            .comparingInt(TrainingSessionService::shiftRank)
+            .thenComparing(s -> s.getPlan().getHorse().getName(),
+                    Comparator.nullsLast((a, b) -> VI_COLLATOR.compare(a, b)))
+            .thenComparing(TrainingSession::getId);
+
+    /** 0 = ca sáng, 1 = ca chiều, 2 = không rõ. */
+    private static int shiftRank(TrainingSession s) {
+        var shift = s.getShift() != null ? s.getShift()
+                : s.getStartTime() != null ? com.rtms.entity.enums.ShiftType.of(s.getStartTime()) : null;
+        return shift == null ? 2 : shift.ordinal();
+    }
+
+    /** Groom phụ trách buổi vào đúng ngày của buổi: Groom đã giao cho buổi, nếu chưa có thì Groom chăm ngựa ngày đó. */
+    private boolean groomOfSessionDay(TrainingSession s, AuthUser user) {
+        User groom = s.getGroom() != null ? s.getGroom()
+                : groomAssignments.groomOn(s.getPlan().getHorse(), s.getSessionDate());
+        return groom != null && Objects.equals(groom.getId(), user.id());
     }
 
     /**
@@ -250,6 +276,12 @@ public class TrainingSessionService {
     /** Head Trainer phụ trách hoặc Groom được giao đánh dấu Đã tập; không đánh dấu trước ngày tập. */
     @Transactional
     public TrainingSessionResponse complete(Long id, AuthUser user) {
+        return complete(id, user, null);
+    }
+
+    /** Như trên, kèm ghi chú hoàn thành tùy chọn (null hoặc rỗng = không ghi chú); người xác nhận lấy từ tài khoản đăng nhập. */
+    @Transactional
+    public TrainingSessionResponse complete(Long id, AuthUser user, String completionNote) {
         TrainingSession session = findForExecution(id, user);
         if (session.getStatus() != SessionStatus.IN_PROGRESS) {
             requirePlanned(session, "Chỉ hoàn thành được buổi tập ở trạng thái Đã lên lịch hoặc Đang thực hiện.");
@@ -263,7 +295,10 @@ public class TrainingSessionService {
                     + "), chưa thể đánh dấu Đã tập.");
         }
         session.setStatus(SessionStatus.DONE);
-        session.setCompletedAt(LocalDateTime.now());
+        session.setCompletedAt(LocalDateTime.now(clock));
+        session.setPackageAtCompletion(session.getPlan().getHorse().effectivePackage());
+        session.setCompletedBy(users.getReferenceById(user.id()));
+        session.setCompletionNote(completionNote == null || completionNote.isBlank() ? null : completionNote.trim());
         notifyVetToRecordVitals(session);
         return presenter.one(session, user);
     }
@@ -282,7 +317,7 @@ public class TrainingSessionService {
 
     /** Buổi Vừa/Nặng xong: báo bác sĩ phụ trách ngựa nhập chỉ số trong 24 giờ (BR-16). Ngựa chưa có bác sĩ thì không có ai để báo. */
     private void notifyVetToRecordVitals(TrainingSession session) {
-        if (!SessionIntensity.needsVitals(session.getIntensity(), session.getPlan().getHorse().effectivePackage())) return;
+        if (!session.vitalsRequired()) return;
         Horse horse = session.getPlan().getHorse();
         if (horse.getVet() == null) return;
         notificationService.notify(horse.getVet(), "Cần nhập chỉ số sinh tồn cho " + horse.getName(),
@@ -313,7 +348,7 @@ public class TrainingSessionService {
     private void requireInEvaluationWindow(TrainingSession session) {
         LocalDateTime doneAt = session.getCompletedAt() != null ? session.getCompletedAt()
                 : session.getSessionDate().plusDays(1).atStartOfDay();
-        if (LocalDateTime.now().isAfter(doneAt.plus(EVALUATION_WINDOW))) {
+        if (now().isAfter(doneAt.plus(EVALUATION_WINDOW))) {
             throw ApiException.badRequest("Đã quá 48 giờ kể từ khi buổi tập kết thúc, không thể ghi đánh giá nữa.");
         }
     }
@@ -341,7 +376,7 @@ public class TrainingSessionService {
 
         session.setRating(request.rating());
         session.setTrainerComment(blankToNull(request.comment()));
-        session.setEvaluatedAt(LocalDateTime.now());
+        session.setEvaluatedAt(now());
         if (request.videoUrls() != null) {
             request.videoUrls().stream().map(String::trim).filter(u -> !u.isEmpty()).distinct()
                     .forEach(u -> session.getVideos().add(SessionVideo.builder().session(session).videoUrl(u).build()));

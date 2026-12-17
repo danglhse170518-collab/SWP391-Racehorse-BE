@@ -7,6 +7,7 @@ import com.rtms.entity.enums.SessionIntensity;
 import com.rtms.entity.enums.SessionStatus;
 import com.rtms.entity.enums.ShiftType;
 import com.rtms.entity.enums.Surface;
+import com.rtms.entity.enums.VitalsStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -27,7 +28,9 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
                                       LocalDateTime completedAt, String cancelReason, List<String> videoUrls,
                                       List<String> warnings, Integer heartRateBpm, BigDecimal temperatureC,
                                       BigDecimal speedKmh, LocalDateTime vitalsRecordedAt, ShiftType shift,
-                                      LocalDateTime canceledAt, String canceledByName, boolean videosLocked) {
+                                      LocalDateTime canceledAt, String canceledByName, boolean videosLocked,
+                                      Integer respiratoryRate, BigDecimal weightKg, VitalsStatus vitalsStatus,
+                                      LocalDateTime vitalsDeadline, String completionNote, String completedByName) {
 
     /**
      * Dựng phản hồi. {@code hideResults} che điểm, nhận xét, video và chỉ số (dùng cho chủ ngựa khi buổi chưa được đánh giá);
@@ -43,6 +46,16 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
      */
     public static TrainingSessionResponse of(TrainingSession s, List<String> warnings, VitalSign vitals, boolean hideResults,
                                              boolean videosLocked) {
+        return of(s, warnings, vitals, hideResults, videosLocked, null, null, true);
+    }
+
+    /**
+     * vitalsStatus/vitalsDeadline do presenter tính (null khi che hoặc buổi chưa xong); hideInternal che ghi chú hoàn thành
+     * và người xác nhận (chủ ngựa không thấy).
+     */
+    public static TrainingSessionResponse of(TrainingSession s, List<String> warnings, VitalSign vitals, boolean hideResults,
+                                             boolean videosLocked, VitalsStatus vitalsStatus, LocalDateTime vitalsDeadline,
+                                             boolean hideInternal) {
         var horse = s.getPlan().getHorse();
         boolean hasVitals = vitals != null && !hideResults;
         return new TrainingSessionResponse(s.getId(), s.getPlan().getId(), horse.getId(), horse.getCode(), horse.getName(),
@@ -55,7 +68,11 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
                 hideResults || videosLocked ? List.of() : s.getVideos().stream().map(SessionVideo::getVideoUrl).toList(), warnings,
                 hasVitals ? vitals.getHeartRateBpm() : null, hasVitals ? vitals.getTemperatureC() : null,
                 hasVitals ? vitals.getSpeedKmh() : null, hasVitals ? vitals.getRecordedAt() : null,
-                s.getShift(), s.getCanceledAt(), canceledByName(s), videosLocked && !hideResults && !s.getVideos().isEmpty());
+                s.getShift(), s.getCanceledAt(), canceledByName(s), videosLocked && !hideResults && !s.getVideos().isEmpty(),
+                hasVitals ? vitals.getRespiratoryRate() : null, hasVitals ? vitals.getWeightKg() : null,
+                hideResults ? null : vitalsStatus, hideResults ? null : vitalsDeadline,
+                hideInternal ? null : s.getCompletionNote(),
+                hideInternal || s.getCompletedBy() == null ? null : s.getCompletedBy().getFullName());
     }
 
     /** Người huỷ: tên người dùng, hoặc "Hệ thống" khi huỷ tự động; buổi huỷ trước khi có cột này thì không rõ (null). */

@@ -24,6 +24,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Flow 02 – phản hồi review: báo bác sĩ nhập chỉ số, danh sách chờ nhập, và kiểm tra định dạng link video. */
 class TrainingVitalsPendingTest extends TrainingTestBase {
+    /** Theo đồng hồ cố định của test (vitalsStatus và hạn 24h dùng clock), không theo giờ thật. */
+    protected static java.time.LocalDateTime hoursAgo(long hours) {
+        return TODAY.atTime(10, 0).minusHours(hours);
+    }
+
 
     @Autowired TrainingSessionService sessionService;
     @Autowired VitalSignService vitalService;
@@ -141,8 +146,8 @@ class TrainingVitalsPendingTest extends TrainingTestBase {
         done(plan, SessionIntensity.HEAVY, 25);   // đã quá hạn
         done(plan, SessionIntensity.LIGHT, 21);   // buổi Nhẹ
 
-        assertThat(vitalService.remindExpiringVitals(java.time.LocalDateTime.now())).isEqualTo(1);
-        assertThat(vitalService.remindExpiringVitals(java.time.LocalDateTime.now())).isZero();
+        assertThat(vitalService.remindExpiringVitals(hoursAgo(0))).isEqualTo(1);
+        assertThat(vitalService.remindExpiringVitals(hoursAgo(0))).isZero();
         assertThat(reminders()).isEqualTo(1);
     }
 
@@ -155,7 +160,7 @@ class TrainingVitalsPendingTest extends TrainingTestBase {
         horses.save(nobodys);
         done(plan(nobodys, TrainingPhase.BUILD, today.minusDays(5), today.plusDays(30)), SessionIntensity.HEAVY, 21);
 
-        assertThat(vitalService.remindExpiringVitals(java.time.LocalDateTime.now())).isZero();
+        assertThat(vitalService.remindExpiringVitals(hoursAgo(0))).isZero();
         assertThat(reminders()).isZero();
     }
 

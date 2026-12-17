@@ -41,7 +41,7 @@ public class TrainingJobs {
     /** Mỗi giờ: nhắc bác sĩ các buổi Vừa/Nặng sắp hết hạn nhập chỉ số (BR-16). */
     @Scheduled(cron = "0 0 * * * *", zone = ZONE)
     public void remindVitals() {
-        int n = vitalSignService.remindExpiringVitals(java.time.LocalDateTime.now());
+        int n = vitalSignService.remindExpiringVitals(java.time.LocalDateTime.now(clock));
         if (n > 0) log.info("Reminded vets about {} sessions awaiting vital signs", n);
     }
 
