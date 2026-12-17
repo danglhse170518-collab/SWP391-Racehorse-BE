@@ -13,19 +13,24 @@ import java.util.List;
 
 public interface SessionCancelRequestRepository extends JpaRepository<SessionCancelRequest, Long> {
 
+    /** Đang chờ: buổi sắp diễn ra gần nhất trước; đã xử lý: mới nhất trước. */
+    String PENDING_FIRST_ORDER = "order by case when r.status = com.rtms.entity.enums.CancelRequestStatus.PENDING then 0 else 1 end asc, "
+            + "case when r.status = com.rtms.entity.enums.CancelRequestStatus.PENDING then s.sessionDate end asc, "
+            + "case when r.status = com.rtms.entity.enums.CancelRequestStatus.PENDING then s.startTime end asc, r.id desc";
+
     boolean existsBySession_IdAndStatus(Long sessionId, CancelRequestStatus status);
 
     List<SessionCancelRequest> findBySession_IdAndStatus(Long sessionId, CancelRequestStatus status);
 
     /** Yêu cầu của một Groom, mới nhất trước (status null = tất cả). */
     @Query("select r from SessionCancelRequest r join fetch r.session s join fetch s.plan p join fetch p.horse "
-            + "where r.groom.id = :groomId and (:status is null or r.status = :status) order by r.id desc")
+            + "where r.groom.id = :groomId and (:status is null or r.status = :status) " + PENDING_FIRST_ORDER)
     List<SessionCancelRequest> ofGroom(@Param("groomId") Long groomId, @Param("status") CancelRequestStatus status);
 
     /** Yêu cầu của ngựa do một Head Trainer phụ trách (trainerId null = mọi ngựa, dành cho Manager). */
     @Query("select r from SessionCancelRequest r join fetch r.session s join fetch s.plan p join fetch p.horse h "
             + "where (:trainerId is null or h.trainer.id = :trainerId) and (:status is null or r.status = :status) "
-            + "order by r.id desc")
+            + PENDING_FIRST_ORDER)
     List<SessionCancelRequest> ofTrainer(@Param("trainerId") Long trainerId, @Param("status") CancelRequestStatus status);
 
     /** Đóng các yêu cầu đang chờ của những buổi không còn ở trạng thái có thể huỷ. */

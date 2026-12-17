@@ -14,15 +14,27 @@ public class ApiException extends RuntimeException {
     private final HttpStatus status;
     /** Mã máy đọc được cho FE phân biệt lỗi cùng status (ví dụ SHIFT_FULL); null ở các lỗi thường. */
     private final String code;
+    /** Dữ liệu chi tiết kèm lỗi (ví dụ danh sách xung đột); null ở các lỗi thường. */
+    private final Object details;
 
     public ApiException(HttpStatus status, String message) {
         this(status, null, message);
     }
 
     public ApiException(HttpStatus status, String code, String message) {
+        this(status, code, message, null);
+    }
+
+    public ApiException(HttpStatus status, String code, String message, Object details) {
         super(message);
         this.status = status;
         this.code = code;
+        this.details = details;
+    }
+
+    /** 409 kèm mã lỗi và dữ liệu chi tiết. */
+    public static ApiException conflict(String code, String message, Object details) {
+        return new ApiException(HttpStatus.CONFLICT, code, message, details);
     }
 
     /** 409 kèm mã lỗi, ví dụ {@code ApiException.conflict("SHIFT_FULL", "Ca đã đủ ngựa.")} */

@@ -104,10 +104,10 @@ class TrainingRepositoryTest extends TrainingTestBase {
         Horse other = horse("HF2004", "Mây Trắng", 4, HealthStatus.ELIGIBLE);
         plan(other, TrainingPhase.PEAK, today, today.plusDays(10));
 
-        assertThat(plans.search(horse.getId(), null, null, null, PageRequest.of(0, 10)).getTotalElements()).isEqualTo(1);
-        assertThat(plans.search(null, trainer.getId(), TrainingPhase.PEAK, PlanStatus.ACTIVE, PageRequest.of(0, 10)).getContent())
+        assertThat(plans.search(horse.getId(), null, null, null, PageRequest.of(0, 10), today).getTotalElements()).isEqualTo(1);
+        assertThat(plans.search(null, trainer.getId(), TrainingPhase.PEAK, PlanStatus.ACTIVE, PageRequest.of(0, 10), today).getContent())
                 .singleElement().satisfies(p -> assertThat(p.getHorse().getId()).isEqualTo(other.getId()));
-        assertThat(plans.search(null, null, null, null, PageRequest.of(0, 1)).getContent()).hasSize(1);
+        assertThat(plans.search(null, null, null, null, PageRequest.of(0, 1), today).getContent()).hasSize(1);
     }
 
     @Test

@@ -40,7 +40,7 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
 
     /** Mọi buổi của một ngựa, ngày mới nhất trước (danh sách của chủ ngựa). */
     @Query(value = "select s from TrainingSession s join fetch s.plan p join fetch p.horse h left join fetch s.groom "
-            + "where h.id = :horseId order by s.sessionDate desc, s.id desc",
+            + "where h.id = :horseId order by s.sessionDate desc, s.startTime desc, s.id desc",
             countQuery = "select count(s) from TrainingSession s where s.plan.horse.id = :horseId")
     org.springframework.data.domain.Page<TrainingSession> findOfHorsePaged(@Param("horseId") Long horseId,
                                                                           org.springframework.data.domain.Pageable pageable);
@@ -90,7 +90,7 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
     @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h "
             + "where s.status = com.rtms.entity.enums.SessionStatus.DONE and s.completedAt >= :since "
             + "and (s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY) "
-            + "or h.servicePackage is null or h.servicePackage = com.rtms.entity.enums.ServicePackage.ADVANCED) "
+            + "or coalesce(s.packageAtCompletion, h.servicePackage) is null or coalesce(s.packageAtCompletion, h.servicePackage) = com.rtms.entity.enums.ServicePackage.ADVANCED) "
             + "and (h.vet is null or h.vet.id = :vetId) "
             + "and not exists (select 1 from VitalSign v where v.session = s) order by s.completedAt asc, s.id asc")
     List<TrainingSession> findAwaitingVitals(@Param("since") java.time.LocalDateTime since, @Param("vetId") Long vetId);
@@ -99,7 +99,7 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
     @Query("select s from TrainingSession s join fetch s.plan p join fetch p.horse h join fetch h.vet "
             + "where s.status = com.rtms.entity.enums.SessionStatus.DONE and s.completedAt >= :from and s.completedAt < :to "
             + "and (s.intensity in (com.rtms.entity.enums.SessionIntensity.MEDIUM, com.rtms.entity.enums.SessionIntensity.HEAVY) "
-            + "or h.servicePackage is null or h.servicePackage = com.rtms.entity.enums.ServicePackage.ADVANCED) "
+            + "or coalesce(s.packageAtCompletion, h.servicePackage) is null or coalesce(s.packageAtCompletion, h.servicePackage) = com.rtms.entity.enums.ServicePackage.ADVANCED) "
             + "and not exists (select 1 from VitalSign v where v.session = s)")
     List<TrainingSession> findAwaitingVitalsCompletedBetween(@Param("from") java.time.LocalDateTime from,
                                                              @Param("to") java.time.LocalDateTime to);

@@ -78,7 +78,8 @@ public class TrainingDashboardService {
             return new HorseFitnessResponse.SessionFitness(s.getId(), s.getSessionDate(), s.getIntensity(),
                     s.getIntensity().label(), s.getDistanceM(), s.getRating(), s.getTrainerComment(),
                     v == null ? null : v.getHeartRateBpm(), v == null ? null : v.getTemperatureC(),
-                    v == null ? null : v.getRecordedAt());
+                    v == null ? null : v.getRecordedAt(),
+                    com.rtms.entity.enums.VitalsStatus.of(s, v != null, java.time.LocalDateTime.now(clock)));
         }).toList();
         boolean locked = horse.isTrainingLocked() || locks.existsByHorse_IdAndLiftedAtIsNull(horseId);
         HorseWeightService.Summary weight = owner ? weightService.summaryForOwner(horse) : weightService.summary(horse);

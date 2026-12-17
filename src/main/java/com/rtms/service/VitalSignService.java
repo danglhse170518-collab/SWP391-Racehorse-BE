@@ -55,6 +55,7 @@ public class VitalSignService {
     private final UserRepository users;
     private final LoadAdjustmentService loadAdjustment;
     private final TrainingNotifier notifier;
+    private final java.time.Clock clock;
 
     @Transactional
     public VitalSignResponse record(Long sessionId, RecordVitalSignsRequest request, AuthUser user) {
@@ -85,12 +86,13 @@ public class VitalSignService {
     }
 
     /** Danh sách buổi Vừa/Nặng đang chờ bác sĩ nhập chỉ số (còn trong 24 giờ), cũ nhất trước để làm gấp trước. */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<PendingVitalSessionResponse> pending(AuthUser user) {
         if (user.role() != RoleCode.VETERINARIAN) {
             throw ApiException.forbidden("Chỉ bác sĩ thú y mới xem được danh sách chờ nhập chỉ số.");
         }
-        return sessions.findAwaitingVitals(LocalDateTime.now().minus(ENTRY_WINDOW), user.id()).stream()
+        return sessions.findAwaitingVitals(LocalDateTime.now(clock).minus(ENTRY_WINDOW), user.id()).stream()
+                .peek(TrainingSession::resolvePackageAtCompletion)
                 .map(s -> PendingVitalSessionResponse.from(s, s.getCompletedAt().plus(ENTRY_WINDOW))).toList();
     }
 
@@ -114,11 +116,9 @@ public class VitalSignService {
 
     /** Buổi Vừa/Nặng và mọi buổi của gói nâng cao: chỉ nhập trong 24 giờ sau khi xong; buổi Nhẹ gói cơ bản nhập lúc nào cũng được. */
     private void checkEntryWindow(TrainingSession session) {
-        if (!com.rtms.entity.enums.SessionIntensity.needsVitals(session.getIntensity(),
-                session.getPlan().getHorse().effectivePackage())) return;
-        LocalDateTime doneAt = session.getCompletedAt() != null ? session.getCompletedAt()
-                : session.getSessionDate().plusDays(1).atStartOfDay();
-        if (LocalDateTime.now().isAfter(doneAt.plus(ENTRY_WINDOW))) {
+        if (!session.vitalsRequired()) return;
+        LocalDateTime doneAt = session.vitalsAnchor();
+        if (LocalDateTime.now(clock).isAfter(doneAt.plus(ENTRY_WINDOW))) {
             throw ApiException.badRequest("Đã quá 24 giờ kể từ khi buổi tập kết thúc, không thể nhập chỉ số nữa. "
                     + "Vui lòng báo Club Manager để được xem xét.");
         }

@@ -36,7 +36,7 @@ class OwnerTrainingSessionTest extends TrainingControllerTestBase {
 
     private TrainingSession done(LocalDate date, LocalTime start, SessionIntensity i) {
         TrainingSession s = session(plan, date, start, 1400, i, SessionStatus.DONE);
-        s.setCompletedAt(LocalDateTime.now().minusHours(1));
+        s.setCompletedAt(hoursAgo(1));
         return sessions.save(s);
     }
 
@@ -231,7 +231,7 @@ class OwnerTrainingSessionTest extends TrainingControllerTestBase {
     @Test
     void rejectedEvaluationNotifiesNobodyAndCompleteReminderStaysDistinct() {
         TrainingSession late = done(today, LocalTime.of(8, 0), SessionIntensity.HEAVY);
-        late.setCompletedAt(LocalDateTime.now().minusHours(49));
+        late.setCompletedAt(hoursAgo(49));
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> evaluate(late));
         assertThat(reviewCount(vet)).isZero();
 

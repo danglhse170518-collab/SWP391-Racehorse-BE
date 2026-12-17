@@ -94,8 +94,10 @@ class PackageTest extends TrainingTestBase {
         var plan = plan(horse, TrainingPhase.BUILD, monday.minusDays(1), monday.plusDays(10));
         var a = session(plan, monday, java.time.LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.DONE);
         a.setRating(4);
+        a.setEvaluatedAt(java.time.LocalDateTime.now());
         var b = session(plan, monday.plusDays(2), java.time.LocalTime.of(6, 0), 1600, SessionIntensity.MEDIUM, SessionStatus.DONE);
         b.setRating(2);
+        b.setEvaluatedAt(java.time.LocalDateTime.now());
         session(plan, monday.plusDays(4), java.time.LocalTime.of(6, 0), 1000, SessionIntensity.LIGHT, SessionStatus.CANCELED);
 
         horse.setServicePackage(ServicePackage.BASIC);

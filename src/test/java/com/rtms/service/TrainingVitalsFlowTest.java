@@ -23,7 +23,13 @@ import static org.mockito.Mockito.when;
 
 /** Flow 02 – chỉ số sinh tồn sau buổi tập, bộ kiểm tra ngưỡng, xem và xử lý cảnh báo. */
 class TrainingVitalsFlowTest extends TrainingTestBase {
+    /** Theo đồng hồ cố định của test (vitalsStatus và hạn 24h dùng clock), không theo giờ thật. */
+    protected static java.time.LocalDateTime hoursAgo(long hours) {
+        return TODAY.atTime(10, 0).minusHours(hours);
+    }
 
+
+    @Autowired java.time.Clock clock;
     @Autowired VitalSignService vitalService;
     @Autowired ThresholdAlertService alertService;
     @Autowired NotificationService notificationService;
@@ -206,7 +212,7 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         TrainingSettings custom = mock(TrainingSettings.class);
         when(custom.maxHeartRateBpm()).thenReturn(200);
         when(custom.maxTemperatureC()).thenReturn(new BigDecimal("38.5"));
-        VitalSignService strict = new VitalSignService(sessions, vitalSigns, alerts, custom, notificationService, users, loadAdjustment, new TrainingNotifier(notificationService, notifications));
+        VitalSignService strict = new VitalSignService(sessions, vitalSigns, alerts, custom, notificationService, users, loadAdjustment, new TrainingNotifier(notificationService, notifications), clock);
 
         TrainingSession s = done(SessionIntensity.HEAVY, 2);
         VitalSignResponse r = strict.record(s.getId(), vitals(210, "38.0"), auth(vet));

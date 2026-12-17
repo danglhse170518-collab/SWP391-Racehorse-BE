@@ -27,6 +27,18 @@ public interface TrainingPlanRepository extends JpaRepository<TrainingPlan, Long
             + "and p.startDate <= :end and p.endDate >= :start")
     boolean existsActiveOverlapping(@Param("horseId") Long horseId, @Param("start") LocalDate start, @Param("end") LocalDate end);
 
+    /** Như {@link #existsActiveOverlapping} nhưng bỏ qua một giáo án (đang sửa chính nó). */
+    @Query("select count(p) > 0 from TrainingPlan p where p.horse.id = :horseId and p.id <> :excludeId "
+            + "and p.status = com.rtms.entity.enums.PlanStatus.ACTIVE and p.startDate <= :end and p.endDate >= :start")
+    boolean existsActiveOverlappingExcluding(@Param("horseId") Long horseId, @Param("start") LocalDate start,
+                                             @Param("end") LocalDate end, @Param("excludeId") Long excludeId);
+
+    /** Giáo án có mẫu nguồn nhưng còn thiếu thông số snapshot (dữ liệu trước khi có snapshot). */
+    @Query("select p from TrainingPlan p where p.template is not null and (p.name is null or p.minAgeYears is null "
+            + "or p.sessionsPerWeek is null or p.minDistanceM is null or p.maxDistanceM is null or p.lightPct is null "
+            + "or p.mediumPct is null or p.heavyPct is null)")
+    List<TrainingPlan> findMissingSnapshot();
+
     Optional<TrainingPlan> findFirstByHorse_IdOrderByCreatedAtDescIdDesc(Long horseId);
 
     List<TrainingPlan> findByHorse_IdAndStatus(Long horseId, PlanStatus status);
@@ -45,12 +57,18 @@ public interface TrainingPlanRepository extends JpaRepository<TrainingPlan, Long
 
     @Query(value = "select p from TrainingPlan p join fetch p.horse h join fetch p.trainer t where "
             + "(:horseId is null or h.id = :horseId) and (:trainerId is null or t.id = :trainerId) "
-            + "and (:phase is null or p.phase = :phase) and (:status is null or p.status = :status)",
+            + "and (:phase is null or p.phase = :phase) and (:status is null or p.status = :status) "
+            // Nhóm 0: đang áp dụng và bao hôm nay; nhóm 1: đang áp dụng, bắt đầu sau (gần nhất trước); nhóm 2: còn lại, kết thúc gần nhất trước.
+            + "order by case when p.status = com.rtms.entity.enums.PlanStatus.ACTIVE and p.startDate <= :today and p.endDate >= :today then 0 "
+            + "when p.status = com.rtms.entity.enums.PlanStatus.ACTIVE and p.startDate > :today then 1 else 2 end asc, "
+            + "case when p.status = com.rtms.entity.enums.PlanStatus.ACTIVE and p.startDate > :today then p.startDate end asc, "
+            + "case when p.status = com.rtms.entity.enums.PlanStatus.ACTIVE and p.startDate <= :today and p.endDate >= :today then p.startDate "
+            + "else p.endDate end desc, p.id desc",
             countQuery = "select count(p) from TrainingPlan p where "
                     + "(:horseId is null or p.horse.id = :horseId) and (:trainerId is null or p.trainer.id = :trainerId) "
                     + "and (:phase is null or p.phase = :phase) and (:status is null or p.status = :status)")
     Page<TrainingPlan> search(@Param("horseId") Long horseId, @Param("trainerId") Long trainerId,
-                              @Param("phase") TrainingPhase phase, @Param("status") PlanStatus status, Pageable pageable);
+                              @Param("phase") TrainingPhase phase, @Param("status") PlanStatus status, Pageable pageable, @Param("today") LocalDate today);
 
     long countByTrainer_IdAndStatus(Long trainerId, PlanStatus status);
 

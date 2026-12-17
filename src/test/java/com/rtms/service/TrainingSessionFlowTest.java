@@ -197,7 +197,7 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     void distanceAboveTheTemplateIsSavedWithAWarning() {
         TrainingSessionResponse r = add(monday, 2400, SessionIntensity.LIGHT);
         assertThat(r.status()).isEqualTo(SessionStatus.PLANNED);
-        assertThat(r.warnings()).singleElement().satisfies(w -> assertThat(w).contains("2400 m").contains("giáo án mẫu"));
+        assertThat(r.warnings()).singleElement().satisfies(w -> assertThat(w).contains("2400 m").contains("của giáo án"));
         assertThat(add(monday.plusDays(1), 1200, SessionIntensity.LIGHT).warnings()).isEmpty();
     }
 

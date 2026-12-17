@@ -101,8 +101,10 @@ public abstract class TrainingTestBase {
 
     /** Lưu thẳng một giáo án đang áp dụng (bỏ qua luật tạo) để test các luật khác. */
     protected TrainingPlan plan(Horse h, TrainingPhase phase, LocalDate start, LocalDate end) {
-        return plans.save(TrainingPlan.builder().horse(h).trainer(h.getTrainer()).template(template(phase)).phase(phase)
-                .startDate(start).endDate(end).status(PlanStatus.ACTIVE).build());
+        TrainingPlan p = TrainingPlan.builder().horse(h).trainer(h.getTrainer()).template(template(phase)).phase(phase)
+                .startDate(start).endDate(end).status(PlanStatus.ACTIVE).build();
+        p.copyParametersFrom(p.getTemplate(), false);
+        return plans.save(p);
     }
 
     /** Lưu thẳng một buổi tập (bỏ qua luật tạo). */
@@ -127,6 +129,7 @@ public abstract class TrainingTestBase {
     }
 
     protected static LocalDateTime hoursAgo(long hours) {
-        return LocalDateTime.now().minusHours(hours);
+        // Cùng đồng hồ cố định với service (hôm nay 10:00), để các mốc 24h/48h khớp nhau.
+        return TODAY.atTime(10, 0).minusHours(hours);
     }
 }

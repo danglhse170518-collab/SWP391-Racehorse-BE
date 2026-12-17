@@ -1,6 +1,7 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.CompleteSessionRequest;
 import com.rtms.dto.request.EvaluateSessionRequest;
 import com.rtms.dto.request.ReasonRequest;
 import com.rtms.dto.request.SaveTrainingSessionRequest;
@@ -85,11 +86,14 @@ public class TrainingSessionController {
         return sessionService.start(id, user);
     }
 
-    @Operation(summary = "Đánh dấu buổi tập đã tập xong (Head Trainer phụ trách hoặc Groom được giao; không trước ngày tập)")
+    @Operation(summary = "Đánh dấu buổi tập đã tập xong (Head Trainer phụ trách hoặc Groom được giao; không trước ngày tập)",
+            description = "Body JSON tùy chọn {\"completionNote\": \"...\"} (tối đa 1000 ký tự, vượt thì 400); gọi không body vẫn được. "
+                    + "Người xác nhận lấy từ tài khoản đăng nhập. Ghi chú và người xác nhận không trả cho chủ ngựa.")
     @PostMapping("/api/training-sessions/{id}/complete")
     @PreAuthorize("hasAnyRole('HEAD_TRAINER','GROOM')")
-    public TrainingSessionResponse complete(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
-        return sessionService.complete(id, user);
+    public TrainingSessionResponse complete(@PathVariable Long id, @AuthenticationPrincipal AuthUser user,
+                                            @Valid @RequestBody(required = false) CompleteSessionRequest request) {
+        return sessionService.complete(id, user, request == null ? null : request.completionNote());
     }
 
     @Operation(summary = "Head Trainer đánh giá buổi tập trong 48 giờ: điểm 1-5, nhận xét, link video (JSON)")

@@ -26,6 +26,7 @@ public record HorseFitnessResponse(Long horseId, String horseCode, String horseN
     /** Một buổi đã tập; các trường chỉ số là null nếu bác sĩ chưa nhập. */
     public record SessionFitness(Long sessionId, LocalDate sessionDate, SessionIntensity intensity, String intensityName,
                                  Integer distanceM, Integer rating, String trainerComment, Integer heartRateBpm,
-                                 BigDecimal temperatureC, LocalDateTime vitalsRecordedAt) {
+                                 BigDecimal temperatureC, LocalDateTime vitalsRecordedAt,
+                                 com.rtms.entity.enums.VitalsStatus vitalsStatus) {
     }
 }

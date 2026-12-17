@@ -2,6 +2,7 @@ package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.CreateTrainingPlanRequest;
+import com.rtms.dto.request.UpdateTrainingPlanRequest;
 import com.rtms.dto.response.TrainingPlanResponse;
 import com.rtms.dto.response.UncoveredHorseResponse;
 import com.rtms.entity.enums.PlanStatus;
@@ -60,6 +61,15 @@ public class TrainingPlanController {
     @PreAuthorize("hasAnyRole('HEAD_TRAINER','VETERINARIAN','CLUB_MANAGER','HORSE_OWNER')")
     public TrainingPlanResponse get(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
         return planService.get(id, user);
+    }
+
+    @Operation(summary = "Head Trainer phụ trách sửa giáo án đang áp dụng (tên, mục tiêu, ngày kết thúc, số buổi/tuần, cự ly, tỷ lệ); "
+            + "400 nếu đã đóng/quá hạn; 409 PLAN_SESSIONS_OUT_OF_RANGE (kèm danh sách buổi) hoặc PLAN_VERSION_CONFLICT")
+    @PutMapping("/api/training-plans/{id}")
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public TrainingPlanResponse update(@PathVariable Long id, @Valid @RequestBody UpdateTrainingPlanRequest request,
+                                       @AuthenticationPrincipal AuthUser user) {
+        return planService.update(id, request, user);
     }
 
     @Operation(summary = "Đóng giáo án: các buổi chưa tập từ ngày mai trở đi bị huỷ")
