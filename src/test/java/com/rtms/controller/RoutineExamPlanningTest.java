@@ -52,29 +52,29 @@ class RoutineExamPlanningTest extends TrainingTestBase {
                 """.formatted(monday.plusWeeks(1), weeks, days);
     }
 
-    private String twice() {
-        return body(2, "\"MONDAY\":\"MORNING\",\"THURSDAY\":\"AFTERNOON\"");
+    private String weekly() {
+        return body(1, "\"MONDAY\":\"MORNING\"");
     }
 
     @Test
     void onlyManagersCanConfigureAndMustChooseValidDays() throws Exception {
         mvc.perform(get(PLANS).with(as(groom))).andExpect(status().isForbidden());
-        mvc.perform(put(planPath()).with(as(vet)).contentType("application/json").content(twice()))
+        mvc.perform(put(planPath()).with(as(vet)).contentType("application/json").content(weekly()))
                 .andExpect(status().isForbidden());
-        for (String invalid : List.of(body(0, "\"MONDAY\":\"MORNING\""), body(1, ""), body(1, "\"SUNDAY\":\"MORNING\""))) {
+        for (String invalid : List.of(body(0, "\"MONDAY\":\"MORNING\""), body(1, ""), body(2, "\"MONDAY\":\"MORNING\""), body(1, "\"THURSDAY\":\"AFTERNOON\""), body(1, "\"SUNDAY\":\"MORNING\""))) {
             mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(invalid))
                     .andExpect(status().isBadRequest());
         }
         var store = areas.save(StableArea.builder().name("Kho kế hoạch").medicineStore(true).build());
-        mvc.perform(put(PLANS + "/" + store.getId()).with(as(manager)).contentType("application/json").content(twice()))
+        mvc.perform(put(PLANS + "/" + store.getId()).with(as(manager)).contentType("application/json").content(weekly()))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
-    void twoDaysEveryOtherWeekPersistAndGenerationIsIdempotent() throws Exception {
+    void onlyMondaysPersistAndGenerationIsIdempotent() throws Exception {
         var first = monday.plusWeeks(1);
-        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(twice()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.shifts.THURSDAY").value("AFTERNOON"));
+        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(weekly()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.shifts.THURSDAY").doesNotExist());
         em.flush();
         em.clear();
         mvc.perform(get(PLANS).with(as(manager))).andExpect(status().isOk())
@@ -82,9 +82,9 @@ class RoutineExamPlanningTest extends TrainingTestBase {
         for (int i : List.of(0, 0, 1, 2)) planning.generateWeek(first.plusWeeks(i));
         var scheduled = rounds.inRange(first, first.plusDays(20));
         assertThat(scheduled).extracting(RoutineExamRound::getScheduledFor)
-                .containsExactly(first, first.plusDays(3), first.plusDays(14), first.plusDays(17));
+                .containsExactly(first, first.plusDays(7), first.plusDays(14));
         assertThat(scheduled).extracting(RoutineExamRound::getShiftType)
-                .containsExactly(ShiftType.MORNING, ShiftType.AFTERNOON, ShiftType.MORNING, ShiftType.AFTERNOON);
+                .containsExactly(ShiftType.MORNING, ShiftType.MORNING, ShiftType.MORNING);
     }
 
     @Test
@@ -93,7 +93,7 @@ class RoutineExamPlanningTest extends TrainingTestBase {
         var second = user("next-shift@vet.test", RoleCode.VETERINARIAN);
         var morning = shifts.save(new VetShift(vet, date, ShiftType.MORNING));
         shifts.save(new VetShift(second, date, ShiftType.AFTERNOON));
-        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(twice()))
+        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(weekly()))
                 .andExpect(status().isOk());
         schedule.sendDueReminders(date.minusDays(2));
         assertThat(titlesOf(vet)).isEmpty();
@@ -110,7 +110,7 @@ class RoutineExamPlanningTest extends TrainingTestBase {
     @Test
     void changingAndStoppingAPlanRemovesUnusedUpcomingRounds() throws Exception {
         var first = monday.plusWeeks(1);
-        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(twice()))
+        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(weekly()))
                 .andExpect(status().isOk());
         mvc.perform(put(planPath()).with(as(manager)).contentType("application/json")
                         .content(body(1, "\"MONDAY\":\"AFTERNOON\""))).andExpect(status().isOk());
@@ -167,7 +167,7 @@ class RoutineExamPlanningTest extends TrainingTestBase {
     @Test
     void holidayAddedAfterGenerationDoesNotRequestAnImpossibleDutyShift() throws Exception {
         var first = monday.plusWeeks(1);
-        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(twice()))
+        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(weekly()))
                 .andExpect(status().isOk());
         holidays.save(new ClubHoliday(first, "Ngày nghỉ"));
         assertThat(planning.calendarBetween(first, first)).isEmpty();

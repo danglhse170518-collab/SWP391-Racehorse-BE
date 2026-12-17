@@ -31,6 +31,9 @@ public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Lo
     @Query("select m from MedicalRecord m where m.id = :id")
     Optional<MedicalRecord> lockById(Long id);
 
+    Optional<MedicalRecord> findFirstByHorse_IdAndExamTypeInOrderByExamDateDescIdDesc(
+            Long horseId, java.util.Collection<ExamType> types);
+
     Optional<MedicalRecord> findFirstByHorse_IdOrderByExamDateDescIdDesc(Long horseId);
 
     boolean existsByRoutineStall_Area_IdAndRoutineScheduledFor(Integer areaId, LocalDate date);

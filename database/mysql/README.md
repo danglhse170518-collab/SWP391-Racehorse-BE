@@ -56,3 +56,6 @@ Kết quả cuối là `ALL CHECKS PASSED` nếu mọi thứ đúng.
 - [V14](V14__training_shift_booking.sql) thêm `training_sessions.shift`, `canceled_by`, `canceled_at` và bảng `training_shift_slots` (đặt buổi tập theo ca). Chạy sau V13; các cột nullable nên buổi cũ giữ nguyên, không backfill. Sức chứa mỗi ca đặt bằng `system_settings.training.max_horses_per_shift` (mặc định 3).
 - [V15](V15__groom_per_horse_and_coverage.sql) thêm `horses.groom_id`, bảng `groom_leave_requests`, `groom_coverages` (Groom theo từng ngựa, báo nghỉ, trực thay) và đặt `groom.max_horses` = 2.
 - [V16](V16__package_payment_after_admission.sql) thêm `horses.package_due_date` (hạn chọn gói và thanh toán tháng đầu), giá gói demo 10.000đ / 15.000đ và `package.payment_due_days` = 3.
+
+- [V17](V17__incident_duty_vet.sql) thêm bác sĩ trực tiếp nhận cảnh báo và đổi ngưỡng gợi ý mặc định từ 40 xuống 5 ngựa. Chạy trước khi Hibernate cập nhật schema nếu dùng migration SQL.
+- [V22](V22__admission_reschedule_requests.sql) lưu yêu cầu đổi lịch khám nhập chuồng trên `horse_admissions`. Các cột cho phép `NULL` để hồ sơ cũ giữ nguyên. Với MySQL quản lý schema bằng SQL, chạy V22 trước khi khởi động backend có tính năng này.

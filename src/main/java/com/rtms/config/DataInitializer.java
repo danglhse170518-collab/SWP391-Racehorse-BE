@@ -54,6 +54,10 @@ public class DataInitializer implements ApplicationRunner {
     /** Mật khẩu chung của các tài khoản demo (chỉ dùng ở máy dev). */
     static final String DEMO_PASSWORD = "Demo@123";
 
+    private final com.rtms.repository.RoutineExamPlanRepository routinePlans;
+    private final com.rtms.repository.PreventiveCareRepository preventiveCare;
+    private final com.rtms.repository.ClubHolidayRepository demoHolidays;
+    private final com.rtms.repository.VetShiftRepository demoShifts;
     private final RoleRepository roleRepository;
     private final UserRepository userRepository;
     private final StableAreaRepository areaRepository;
@@ -80,6 +84,9 @@ public class DataInitializer implements ApplicationRunner {
 
     @org.springframework.beans.factory.annotation.Value("${app.seed.demo-supplies:true}")
     private boolean demoSupplies;
+    @org.springframework.beans.factory.annotation.Value("${app.seed.clean-roster:false}")
+    private boolean cleanRoster;
+
     private final AppProperties props;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
@@ -88,6 +95,7 @@ public class DataInitializer implements ApplicationRunner {
         // Phần chính commit trước; ngựa và vật tư demo chạy sau trong transaction riêng để thấy dữ liệu đã lưu.
         new org.springframework.transaction.support.TransactionTemplate(transactionManager)
                 .executeWithoutResult(status -> seedCore());
+        if (cleanRoster) return;
         optional("groom backfill", this::backfillHorseGrooms);
         if (props.seed().demoData()) {
             User manager = userRepository.findByEmailIgnoreCase("manager@rtms.local").orElse(null);
@@ -104,6 +112,31 @@ public class DataInitializer implements ApplicationRunner {
         for (RoleCode code : RoleCode.values()) {
             roleRepository.findByCode(code).orElseGet(() -> roleRepository.save(
                     Role.builder().code(code).name(code.getDisplayName()).build()));
+        }
+
+        if (cleanRoster) {
+            if (userRepository.count() == 0 && horseRepository.count() == 0) {
+                seedCleanRoster();
+            } else if (horseRepository.count() == 4 && userRepository.count() == 17
+                    && horseRepository.findAll().stream().allMatch(h -> h.getCode() != null
+                    && h.getCode().matches("RT-00[1-4]") && h.getLifeStatus() == LifeStatus.ACTIVE)
+                    && userRepository.findByEmailIgnoreCase("manager@rtms.local").isPresent()
+                    && !stallRepository.existsByCode("A-05")) {
+                seedCleanRoster();
+            }
+            seedRosterVaccinations();
+            areaRepository.findByName("Khu A").filter(area -> !area.isMedicineStore()
+                    && routinePlans.findByArea_Id(area.getId()).isEmpty()).ifPresent(area -> {
+                var plan = new com.rtms.entity.RoutineExamPlan();
+                var today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+                plan.setArea(area);
+                plan.setStartDate(today);
+                plan.setUpdatedOn(today);
+                plan.setIntervalWeeks(1);
+                plan.getShifts().put(java.time.DayOfWeek.MONDAY, com.rtms.entity.enums.ShiftType.MORNING);
+                routinePlans.save(plan);
+            });
+            return;
         }
 
         if (!userRepository.existsByRole_Code(RoleCode.CLUB_MANAGER)) {
@@ -161,6 +194,96 @@ public class DataInitializer implements ApplicationRunner {
                     + " WHERE setting_key LIKE 'fee.package.%' OR setting_key LIKE 'package.%'"));
         } catch (RuntimeException e) {
             log.warn("Could not update package fees: {}", e.getMessage());
+        }
+    }
+
+    // Only initialize an empty development database. Never reset user edits on restart.
+    private void seedRosterVaccinations() {
+        if (horseRepository.count() != 12 || preventiveCare.count() != 0
+                || userRepository.findByEmailIgnoreCase("manager@rtms.local").isEmpty()) return;
+        var horses = horseRepository.findAll();
+        if (!horses.stream().allMatch(h -> h.getCode() != null && h.getCode().matches("RT-0(0[1-9]|1[0-2])")
+                && h.getLifeStatus() == LifeStatus.ACTIVE && !h.isDeleted() && h.getVet() != null)) return;
+        horses.sort(java.util.Comparator.comparing(Horse::getCode));
+        var date = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1);
+        for (int i = 0; i < horses.size(); i++) {
+            while (date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY || demoHolidays.existsById(date)) {
+                date = date.plusDays(1);
+            }
+            preventiveCare.save(com.rtms.entity.PreventiveCare.builder().horse(horses.get(i))
+                    .type(com.rtms.entity.PreventiveCare.Type.VACCINATION)
+                    .status(com.rtms.entity.PreventiveCare.Status.SCHEDULED)
+                    .dueDate(date).note("Lịch tiêm phòng minh họa").build());
+            if (i % 2 == 1) date = date.plusDays(1);
+        }
+    }
+
+    private void seedCleanRoster() {
+        User manager = createDemoUser(RoleCode.CLUB_MANAGER, "Nguyễn Minh Quân", "manager@rtms.local", "0900000000");
+        staffProfile(manager, null, "Quản lý câu lạc bộ");
+        area("Medicine store", "Kho thuốc", true, false);
+        area("Isolation area", "Khu cách ly", false, true);
+        StableArea stable = area("Khu A", "Chuồng ngựa đua", false, false);
+        record Entry(String owner, String vet, String trainer, String groom, String horse,
+                     HorseBreed breed, HorseSex sex, String color, String birth, int kg, String image) {}
+        var entries = List.of(
+                new Entry("Trần Gia An", "Lê Minh Anh", "Đỗ Văn Nam", "Phan Hải Sơn", "Mây Trắng",
+                        HorseBreed.ARABIAN, HorseSex.FEMALE, "Xám trắng", "2021-03-12", 426, "4/48/ArabMare.jpg"),
+                new Entry("Lê Ngọc Mai", "Ngô Quốc Bảo", "Vũ Hoàng Long", "Đặng Thu Hà", "Gió Bạc",
+                        HorseBreed.ARABIAN, HorseSex.MALE, "Xám", "2020-05-21", 441, "b/b1/Grey_Arabian_horse.jpg"),
+                new Entry("Phạm Đức Huy", "Bùi Thu Lan", "Lý Hải Đăng", "Trương Gia Phúc", "Sấm Vang",
+                        HorseBreed.THOROUGHBRED, HorseSex.MALE, "Nâu", "2022-02-15", 485, "9/98/Stallion.jpg"),
+                new Entry("Võ Thanh Tú", "Hồ Đức Tâm", "Tô Minh Khang", "Lâm Mỹ Duyên", "Sao Mai",
+                        HorseBreed.ARABIAN, HorseSex.FEMALE, "Nâu hạt dẻ", "2021-04-08", 432, "6/6e/Showhalterone.jpg"));
+        LocalDateTime now = LocalDateTime.now();
+        boolean upgrade = horseRepository.count() == 4;
+        var extraNames = List.of("Bạch Vân", "Ngân Hà", "Hỏa Long", "Hoàng Hôn",
+                "Tuyết Mai", "Bão Táp", "Lốc Xoáy", "Hổ Phách");
+        var vets = new java.util.ArrayList<User>();
+        for (int n = 1; n <= 12; n++) {
+            int i = (n - 1) % 4 + 1;
+            var e = entries.get(i - 1);
+            User owner = createDemoUser(RoleCode.HORSE_OWNER, e.owner(), "owner" + i + "@rtms.local", "090000001" + i);
+            User vet = createDemoUser(RoleCode.VETERINARIAN, e.vet(), "vet" + i + "@rtms.local", "090000002" + i);
+            User trainer = createDemoUser(RoleCode.HEAD_TRAINER, e.trainer(), "trainer" + i + "@rtms.local", "090000003" + i);
+            if (n <= 4) vets.add(vet);
+            if (upgrade && n <= 4) continue;
+            int g = (n - 1) % 6 + 1;
+            String name = g <= 4 ? entries.get(g - 1).groom() : g == 5 ? "Hà Minh Tuấn" : "Võ Khánh Ly";
+            User groom = createDemoUser(RoleCode.GROOM, name, "groom" + g + "@rtms.local", "090000004" + g);
+            ownerProfile(owner, (20 + i) + " Nguyễn Du, TP.HCM", "031234567" + i);
+            staffProfile(vet, "VET-00" + i, "Thú y ngựa đua");
+            staffProfile(trainer, null, "Huấn luyện ngựa đua");
+            staffProfile(groom, null, "Chăm sóc ngựa");
+            Stall stall = stallRepository.save(Stall.builder().area(stable).code("A-%02d".formatted(n))
+                    .groom(groom).status(StallStatus.OCCUPIED).build());
+            Horse horse = horseRepository.save(Horse.builder().code("RT-%03d".formatted(n))
+                    .name(n <= 4 ? e.horse() : extraNames.get(n - 5))
+                    .photoUrl("https://upload.wikimedia.org/wikipedia/commons/" + e.image())
+                    .breed(e.breed()).sex(e.sex()).color(e.color()).birthDate(LocalDate.parse(e.birth()))
+                    .weightKg(BigDecimal.valueOf(e.kg() + n - i)).microchipId("704%012d".formatted(n))
+                    .registrationNo("VN-RT-%04d".formatted(n)).declaredMedicalHistory("Chưa ghi nhận bệnh lý hoặc dị ứng.")
+                    .owner(owner).trainer(trainer).vet(vet).stall(stall).groom(groom)
+                    .healthStatus(HealthStatus.ELIGIBLE).lifeStatus(LifeStatus.ACTIVE)
+                    .registrationStatus(HorseRegistrationStatus.APPROVED).registrationReviewedBy(manager)
+                    .registrationSubmittedAt(now.minusDays(1)).registrationReviewedAt(now).admittedAt(now.toLocalDate())
+                    .servicePackage(i % 2 == 0 ? ServicePackage.BASIC : ServicePackage.ADVANCED)
+                    .packageDueDate(now.toLocalDate().plusMonths(1)).build());
+            stallAssignmentRepository.save(StallAssignment.builder().horse(horse).stall(stall)
+                    .movedInAt(now).movedBy(manager).reason("Nhập chuồng").build());
+        }
+        // One initial roster only. Subsequent weeks are managed via generate-week.
+        var monday = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                .with(java.time.DayOfWeek.MONDAY);
+        if (demoShifts.calendar(monday, monday.plusDays(6), null).isEmpty()) {
+            for (int d = 0; d < 7; d++) {
+                var day = monday.plusDays(d);
+                if (demoHolidays.existsById(day)) continue;
+                for (var shift : com.rtms.entity.enums.ShiftType.values()) {
+                    int index = d == 6 ? 0 : (d * 2 + shift.ordinal()) % vets.size();
+                    demoShifts.save(new com.rtms.entity.VetShift(vets.get(index), day, shift));
+                }
+            }
         }
     }
 

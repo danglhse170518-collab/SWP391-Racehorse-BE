@@ -132,4 +132,13 @@ public abstract class TrainingTestBase {
         // Cùng đồng hồ cố định với service (hôm nay 10:00), để các mốc 24h/48h khớp nhau.
         return TODAY.atTime(10, 0).minusHours(hours);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    protected InjuryCheckService injuryChecks;
+
+    protected InjuryCheckService.Form clearChecklist() {
+        var ok = com.rtms.entity.InjuryCheck.Finding.NORMAL;
+        return new InjuryCheckService.Form(ok, ok, ok, ok, ok,
+                com.rtms.entity.InjuryCheck.Decision.READY_FOR_CLEARANCE, "Đã kiểm tra hôm nay");
+    }
 }

@@ -26,8 +26,14 @@ public record TreatmentExamRequest(
         @Size(max = 500) String lockReason,
         @Size(max = 250, message = "Lưu ý cho người chăm ngựa tối đa 250 ký tự.") String careWarning,
         @PositiveOrZero @Digits(integer = 12, fraction = 0) BigDecimal examFee,
-        @Size(max = 50) List<@NotNull @Valid Medicine> medicines
+        @Size(max = 50) List<@NotNull @Valid Medicine> medicines,
+        @Valid Monitoring monitoring
 ) {
+    public record Monitoring(@NotNull com.rtms.entity.TreatmentMonitoringPlan.Mode mode,
+                             LocalDate startDate, LocalDate endDate,
+                             @Min(1) Integer intervalDays, com.rtms.entity.enums.ShiftType shiftType,
+                             @Size(max = 100) String stage, @Size(max = 500) String note) {}
+
     public record Medicine(@NotNull @Positive Integer supplyId,
                            @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal quantity,
                            @NotBlank @Size(max = 100) String dosage,

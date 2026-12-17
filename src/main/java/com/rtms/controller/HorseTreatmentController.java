@@ -20,6 +20,39 @@ import org.springframework.web.bind.annotation.*;
 @PreAuthorize("hasRole('VETERINARIAN')")
 public class HorseTreatmentController {
     private final HorseTreatmentService treatment;
+    private final com.rtms.service.HorseService horses;
+    private final com.rtms.service.TreatmentMonitoringService monitoring;
+
+    @GetMapping("/api/horses/{id}/monitoring-plan")
+    public com.rtms.service.TreatmentMonitoringService.View monitoringPlan(@PathVariable Long id, @AuthenticationPrincipal AuthUser me) {
+        // Enforce the same access rules as the full clinical history.
+        horses.medicalHistory(id, me, false, 0, 1);
+        return monitoring.current(id);
+    }
+    private final com.rtms.service.InjuryCheckService checks;
+
+    @GetMapping("/api/horses/{id}/injury-checks")
+    public com.rtms.service.InjuryCheckService.Week checks(@PathVariable Long id,
+            @RequestParam java.time.LocalDate weekOf) {
+        return checks.week(id, weekOf);
+    }
+
+    @PostMapping("/api/horses/{id}/injury-checks/plans")
+    @ResponseStatus(HttpStatus.CREATED)
+    public com.rtms.service.InjuryCheckService.Template plan(@PathVariable Long id,
+            @AuthenticationPrincipal AuthUser me,
+            @Valid @RequestBody com.rtms.service.InjuryCheckService.PlanRequest request) {
+        return checks.plan(id, me.id(), request);
+    }
+
+    @PostMapping("/api/horses/{id}/injury-checks")
+    @ResponseStatus(HttpStatus.CREATED)
+    public com.rtms.service.InjuryCheckService.Entry check(@PathVariable Long id,
+            @AuthenticationPrincipal AuthUser me,
+            @RequestParam(required = false) Long planId,
+            @Valid @RequestBody com.rtms.service.InjuryCheckService.Form form) {
+        return checks.submit(id, me.id(), form, planId);
+    }
 
     @PostMapping("/api/incidents/{id}/exam")
     @ResponseStatus(HttpStatus.CREATED)

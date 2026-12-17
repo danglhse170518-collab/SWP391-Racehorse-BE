@@ -2,6 +2,7 @@ package com.rtms.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.rtms.entity.AdmissionDocument;
+import com.rtms.entity.AdmissionRescheduleRequest;
 import com.rtms.entity.Horse;
 import com.rtms.entity.HorseAdmission;
 import com.rtms.entity.MedicalRecord;
@@ -36,6 +37,7 @@ public record AdmissionResponse(
         com.rtms.entity.enums.ShiftType shiftType,
         Long assignedVetId,
         String assignedVetName,
+        RescheduleRequestInfo rescheduleRequest,
         boolean papersChecked,
         ReservedStallInfo reservedStall,
         ExamInfo exam,
@@ -53,11 +55,29 @@ public record AdmissionResponse(
     /** Chi tiết hồ sơ kèm các cuộc đua trước (bác sĩ đọc trước khi khám, BR-53). */
     public static AdmissionResponse detail(HorseAdmission a, Integer queuePosition, List<String> warnings,
                                            List<com.rtms.entity.PreviousRaceRecord> races) {
-        return build(a, true, queuePosition, warnings, races);
+        return detail(a, queuePosition, warnings, races, false);
+    }
+
+    public static AdmissionResponse detail(HorseAdmission a, Integer queuePosition, List<String> warnings,
+                                           List<com.rtms.entity.PreviousRaceRecord> races, boolean includeRescheduleRequest) {
+        return build(a, true, queuePosition, warnings, races, null, includeRescheduleRequest);
+    }
+
+    public static AdmissionResponse appointment(HorseAdmission a) {
+        return detail(a, null, null, null, true);
     }
 
     /** Thông tin hàng chờ ô chuồng (BR-56); chỉ có khi hồ sơ đang chờ. */
     public record ReservedStallInfo(Integer id, String code) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record RescheduleRequestInfo(String reason, LocalDateTime requestedAt, AdmissionRescheduleRequest.Status status,
+                                        LocalDateTime resolvedAt, String resolutionReason) {
+        private static RescheduleRequestInfo from(AdmissionRescheduleRequest request) {
+            return request == null ? null : new RescheduleRequestInfo(request.getReason(), request.getRequestedAt(),
+                    request.getStatus(), request.getResolvedAt(), request.getResolutionReason());
+        }
+    }
 
     public record QueueInfo(Integer position, String reason, String reasonLabel, LocalDateTime queuedAt,
                             LocalDateTime confirmRequestedAt) {}
@@ -67,13 +87,13 @@ public record AdmissionResponse(
     }
 
     public static AdmissionResponse summary(HorseAdmission a, Integer queuePosition) {
-        return build(a, false, queuePosition, null, null);
+        return build(a, false, queuePosition, null, null, null, true);
     }
 
     public static AdmissionResponse examQueueItem(HorseAdmission a) {
         ExamQueueStage stage = a.getExamRecord() == null
                 ? ExamQueueStage.WAITING_EXAM : ExamQueueStage.WAITING_CONCLUSION;
-        return build(a, false, null, null, null, stage);
+        return build(a, false, null, null, null, stage, false);
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -103,16 +123,17 @@ public record AdmissionResponse(
     }
 
     public static AdmissionResponse summary(HorseAdmission a) {
-        return build(a, false, null, null, null);
+        return summary(a, null);
     }
 
     private static AdmissionResponse build(HorseAdmission a, boolean detail, Integer queuePosition, List<String> warnings,
                                            List<com.rtms.entity.PreviousRaceRecord> races) {
-        return build(a, detail, queuePosition, warnings, races, null);
+        return build(a, detail, queuePosition, warnings, races, null, false);
     }
 
     private static AdmissionResponse build(HorseAdmission a, boolean detail, Integer queuePosition, List<String> warnings,
-                                           List<com.rtms.entity.PreviousRaceRecord> races, ExamQueueStage examStage) {
+                                           List<com.rtms.entity.PreviousRaceRecord> races, ExamQueueStage examStage,
+                                           boolean includeRescheduleRequest) {
         Horse h = a.getHorse();
         User o = h.getOwner();
         MedicalRecord m = detail ? a.getExamRecord() : null;
@@ -131,6 +152,7 @@ public record AdmissionResponse(
                 a.getSubmittedAt(), a.getReturnReason(), a.getArrivalDate(), a.getShiftType(),
                 a.getAssignedVet() == null ? null : a.getAssignedVet().getId(),
                 a.getAssignedVet() == null ? null : a.getAssignedVet().getFullName(),
+                includeRescheduleRequest ? RescheduleRequestInfo.from(a.getRescheduleRequest()) : null,
                 a.isPapersChecked(),
                 a.getReservedStall() == null ? null : new ReservedStallInfo(a.getReservedStall().getId(), a.getReservedStall().getCode()),
                 m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),

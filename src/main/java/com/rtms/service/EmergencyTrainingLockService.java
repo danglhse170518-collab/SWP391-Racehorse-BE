@@ -27,6 +27,7 @@ import java.util.List;
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class EmergencyTrainingLockService {
     private final HorseRepository horses;
+    private final InjuryCheckService injuryChecks;
     private final RaceEntryService raceEntries;
     private final UserRepository users;
     private final MedicalRecordRepository records;
@@ -87,6 +88,7 @@ public class EmergencyTrainingLockService {
                 .filter(exam -> open.stream().allMatch(lock -> !exam.getExamDate().isBefore(lock.getPlacedAt())
                         && exam.getId() > lock.getRecord().getId()))
                 .orElseThrow(() -> ApiException.conflict("Cần tái khám xác nhận hồi phục sau lần đặt khóa gần nhất."));
+        injuryChecks.requireClearance(horseId);
         var vet = users.getReferenceById(vetId);
         var now = LocalDateTime.now();
         sessions.cancelDemandingSessions(horseId, "Ngựa bị khóa huấn luyện.");

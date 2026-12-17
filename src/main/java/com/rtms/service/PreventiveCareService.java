@@ -17,6 +17,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -49,10 +50,20 @@ public class PreventiveCareService {
         schedule(record.getHorse(), Type.FARRIER, record.getLastFarrierDate());
     }
 
+    static LocalDate automaticDate(Type type, LocalDate date) {
+        return type == Type.VACCINATION && date.getDayOfWeek() == DayOfWeek.SUNDAY ? date.plusDays(1) : date;
+    }
+
+    static void validateVaccinationDay(Type type, LocalDate date) {
+        if (type == Type.VACCINATION && date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            throw ApiException.badRequest("Chủ nhật chỉ trực cấp cứu, không tiêm phòng.");
+        }
+    }
+
     private void schedule(Horse horse, Type type, LocalDate lastDate) {
         if (lastDate == null) return;
         care.save(PreventiveCare.builder().horse(horse).type(type).status(Status.SCHEDULED)
-                .dueDate(settings.nextPreventiveDate(type, lastDate)).standardInterval(true).build());
+                .dueDate(automaticDate(type, settings.nextPreventiveDate(type, lastDate))).standardInterval(true).build());
     }
 
     @Transactional(readOnly = true)
@@ -84,6 +95,7 @@ public class PreventiveCareService {
         PreventiveCare item = open(id);
         requireActive(item.getHorse());
         var completedAt = LocalDateTime.now(ZoneId.of(TIME_ZONE));
+        validateVaccinationDay(item.getType(), completedAt.toLocalDate());
         item.setStatus(Status.COMPLETED);
         item.setCompletedAt(completedAt);
         item.setCompletedBy(users.getReferenceById(vetId));
@@ -92,8 +104,8 @@ public class PreventiveCareService {
         if (standard || item.getRepeatEveryDays() != null) {
             var next = PreventiveCare.builder().horse(item.getHorse()).type(item.getType()).status(Status.SCHEDULED)
                     .standardInterval(standard)
-                    .dueDate(standard ? settings.nextPreventiveDate(item.getType(), completedAt.toLocalDate())
-                            : completedAt.toLocalDate().plusDays(item.getRepeatEveryDays()))
+                    .dueDate(automaticDate(item.getType(), standard ? settings.nextPreventiveDate(item.getType(), completedAt.toLocalDate())
+                            : completedAt.toLocalDate().plusDays(item.getRepeatEveryDays())))
                     .repeatEveryDays(item.getRepeatEveryDays()).note(item.getNote()).build();
             nextId = care.save(next).getId();
         }
@@ -148,6 +160,7 @@ public class PreventiveCareService {
     }
 
     private void apply(PreventiveCare item, DatesRequest request) {
+        validateVaccinationDay(item.getType(), request.dueDate());
         item.setDueDate(request.dueDate());
         item.setRepeatEveryDays(request.repeatEveryDays());
         if (request.repeatEveryDays() != null) item.setStandardInterval(false);

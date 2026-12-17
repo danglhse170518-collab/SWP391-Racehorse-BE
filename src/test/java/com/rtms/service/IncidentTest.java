@@ -1,6 +1,8 @@
 package com.rtms.service;
 
 import com.rtms.dto.response.IncidentResponse;
+import com.rtms.dto.request.TreatmentExamRequest;
+import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.IncidentStatus;
 import com.rtms.entity.enums.IncidentType;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +30,45 @@ class IncidentTest extends TrainingTestBase {
 
     @Autowired IncidentService service;
     @MockitoBean CloudinaryService cloudinary;
+
+    @Autowired HorseTreatmentService treatment;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
+    @Autowired VetTimetableService timetable;
+
+    @Test
+    void dutyDoctorHandsBackTreatmentToPrimary() throws Exception {
+        var other = user("duty@flow3.test", RoleCode.VETERINARIAN);
+        var id = report(IncidentType.LAMENESS, "Đi khập khiễng", 1).id();
+        service.acknowledge(auth(other), id);
+        var due = java.time.LocalDate.now().plusWeeks(1).with(java.time.DayOfWeek.MONDAY);
+        var request = json.readValue("""
+                {"symptoms":"Đi khập khiễng","diagnosis":"Đau chân","healthStatus":"MONITORING",
+                "prescription":"Đơn mẫu","followUpDate":"%s"}
+                """.formatted(due), TreatmentExamRequest.class);
+        var exam = treatment.examineIncident(id, auth(other), request).exam();
+        assertThat(exam.vetId()).isEqualTo(other.getId());
+        assertThat(horse.getVet().getId()).isEqualTo(vet.getId());
+        assertThat(titlesOf(vet)).containsOnlyOnce("Bàn giao theo dõi sau khám sự cố");
+        assertThat(titlesOf(other)).doesNotContain("Bàn giao theo dõi sau khám sự cố");
+        for (var day : java.util.List.of(due.minusWeeks(1), due)) {
+            var week = timetable.week(day, null, auth(vet));
+            assertThat(week.dailyChecks()).noneMatch(c -> c.horseId().equals(horse.getId()));
+            assertThat(week.patients()).noneMatch(p -> p.id().equals(horse.getId()));
+            assertThat(week.slots().stream().flatMap(s -> s.tasks().stream()))
+                    .noneMatch(t -> t.type().equals("PRIMARY_CARE") && t.horse().id().equals(horse.getId()));
+        }
+        assertThat(timetable.week(due, null, auth(vet)).slots().stream().flatMap(s -> s.tasks().stream()))
+                .anyMatch(t -> t.type().equals("FOLLOW_UP") && exam.id().equals(t.sourceId()));
+        treatment.record(horse.getId(), auth(vet), json.readValue("""
+                {"diagnosis":"Theo dõi thêm, chưa hẹn ngày","recovered":false}
+                """, TreatmentExamRequest.class));
+        assertThat(timetable.week(due, null, auth(vet)).dailyChecks())
+                .anyMatch(c -> c.horseId().equals(horse.getId()));
+        var followUp = treatment.record(horse.getId(), auth(vet), json.readValue("""
+                {"diagnosis":"Đã hồi phục","recovered":true}
+                """, TreatmentExamRequest.class));
+        assertThat(followUp.vetId()).isEqualTo(vet.getId());
+    }
 
     @BeforeEach
     void fakeCloudinary() {

@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PreventiveCareRepository extends JpaRepository<PreventiveCare, Long> {
+    List<PreventiveCare> findByHorse_Vet_IdAndDueDateBetweenOrderByDueDateAscIdAsc(
+            Long vetId, LocalDate from, LocalDate to);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from PreventiveCare c where c.id = :id")
     Optional<PreventiveCare> lockById(Long id);

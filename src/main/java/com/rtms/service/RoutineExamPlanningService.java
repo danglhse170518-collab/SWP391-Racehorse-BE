@@ -57,8 +57,8 @@ public class RoutineExamPlanningService {
         var area = areas.findById(areaId).filter(a -> !a.isMedicineStore())
                 .orElseThrow(() -> ApiException.badRequest("Vui lòng chọn khu chuồng nuôi ngựa."));
         LocalDate today = today();
-        if (request.shifts().containsKey(DayOfWeek.SUNDAY)) {
-            throw ApiException.badRequest("Chủ nhật không có ca trực thú y.");
+        if (request.intervalWeeks() != 1 || !request.shifts().keySet().equals(Set.of(DayOfWeek.MONDAY))) {
+            throw ApiException.badRequest("Khám định kỳ chỉ xếp vào thứ Hai hằng tuần.");
         }
         var plan = plans.findByArea_Id(areaId).orElseGet(RoutineExamPlan::new);
         if (request.startDate().isBefore(today) && !request.startDate().equals(plan.getStartDate())) {
@@ -110,6 +110,13 @@ public class RoutineExamPlanningService {
         calendar.lockCalendar();
         LocalDate start = monday(date);
         for (var plan : plans.findAllByOrderByArea_Name()) {
+            // Keep the previously chosen Monday shift when upgrading older recurring plans.
+            if (plan.getIntervalWeeks() != 1 || !plan.getShifts().keySet().equals(Set.of(DayOfWeek.MONDAY))) {
+                var shift = plan.getShifts().getOrDefault(DayOfWeek.MONDAY, ShiftType.MORNING);
+                plan.setIntervalWeeks(1);
+                plan.getShifts().clear();
+                plan.getShifts().put(DayOfWeek.MONDAY, shift);
+            }
             materialize(plan, start, start.plusWeeks(1));
         }
     }
@@ -128,6 +135,7 @@ public class RoutineExamPlanningService {
     private Map<Duty, List<Vet>> roster(LocalDate from, LocalDate to) {
         var roster = new HashMap<Duty, List<Vet>>();
         for (var shift : shifts.calendar(from, to, null)) {
+            if (shift.getShiftDate().getDayOfWeek() == DayOfWeek.SUNDAY) continue;
             User vet = shift.getVet();
             if (vet.isActive() && vet.getRole().getCode() == RoleCode.VETERINARIAN && !vet.isLocked(LocalDateTime.now())) {
                 var key = new Duty(shift.getShiftDate(), shift.getShiftType());
@@ -149,11 +157,16 @@ public class RoutineExamPlanningService {
         // Lịch nghỉ có thể thay đổi sau khi sinh lịch tuần. Không nhắc quản lý bổ sung ca vào ngày nghỉ.
         Set<LocalDate> closed = new HashSet<>();
         holidays.findAllById(start.datesUntil(end.plusDays(1)).toList()).forEach(h -> closed.add(h.getDate()));
-        return rounds.inRange(start, end).stream().filter(r -> !closed.contains(r.getScheduledFor()))
+        return rounds.inRange(start, end).stream()
+                .filter(r -> r.getScheduledFor().getDayOfWeek() == DayOfWeek.MONDAY)
+                .filter(r -> !closed.contains(r.getScheduledFor()))
                 .map(r -> describe(r, roster)).toList();
     }
 
     void requireAssignment(Integer areaId, LocalDate date, Long vetId) {
+        if (date.getDayOfWeek() != DayOfWeek.MONDAY) {
+            throw ApiException.conflict("Lịch khám định kỳ chỉ áp dụng vào thứ Hai.");
+        }
         var round = rounds.findByScheduledForAndArea_Id(date, areaId)
                 .orElseThrow(() -> ApiException.conflict("Không còn lịch khám cho khu này."));
         calendar.requireWorkday(date, round.getShiftType());

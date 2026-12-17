@@ -84,6 +84,8 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
         var recovery = treatment.record(id, vetUser, json.readValue("""
                 {"diagnosis":"Đã hồi phục","recovered":true}
                 """, TreatmentExamRequest.class));
+        assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Thiếu phiếu")).hasMessageContaining("checklist");
+        injuryChecks.submit(id, vet.getId(), clearChecklist());
         assertThat(emergency.lift(id, vet.getId(), "Đã khám").trainingLocked()).isFalse();
         assertThat(emergency.history(id, ownerUser).getFirst().recoveryRecordId()).isEqualTo(recovery.id());
         assertThat(titlesOf(owner)).anyMatch(t -> t.contains("gỡ khóa"));
