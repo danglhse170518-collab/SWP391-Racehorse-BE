@@ -5,6 +5,7 @@ import com.rtms.dto.request.SaveSimulationBatchRequest;
 import com.rtms.dto.response.TrainingSimulationResponses.*;
 import com.rtms.service.TrainingSimulationService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 @Tag(name = "Flow 02 - Mô phỏng buổi tập")
 @RestController
@@ -41,11 +43,16 @@ public class TrainingSimulationController {
         return simulations.saveBatch(id, request, user);
     }
 
-    @Operation(summary = "Điểm mô phỏng đã lưu của buổi tập kèm lastSavedElapsedMs; buổi chưa có dữ liệu trả hasData=false")
+    @Operation(summary = "Điểm mô phỏng đã lưu của buổi tập kèm lastSavedElapsedMs; buổi chưa có dữ liệu trả hasData=false. "
+            + "Không truyền runId: ưu tiên lượt ACTIVE rồi lượt mới nhất có điểm. Có runId: trả đúng lượt đó (ACTIVE/EXPIRED/CLOSED), "
+            + "400 nếu sai UUID, 404 nếu không có hoặc thuộc buổi khác; không mở lại lượt và không đổi người ghi. "
+            + "Lượt ACTIVE bỏ dở quá 2 phút hiện là EXPIRED, lượt ACTIVE của buổi DONE/CANCELED hiện là CLOSED (GET chuẩn hoá trạng thái như vậy)")
     @GetMapping("/api/training-sessions/{id}/simulation")
     @PreAuthorize("hasAnyRole('HEAD_TRAINER','CLUB_MANAGER','VETERINARIAN','GROOM')")
-    public Session get(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
-        return simulations.getForSession(id, user);
+    public Session get(@PathVariable Long id,
+                       @Parameter(description = "Lượt mô phỏng cần xem; bỏ trống để dùng lượt mặc định") @RequestParam(required = false) UUID runId,
+                       @AuthenticationPrincipal AuthUser user) {
+        return simulations.getForSession(id, runId, user);
     }
 
     @Operation(summary = "Các lượt mô phỏng đã lưu của một ngựa, phân trang, mới nhất theo ngày buổi tập (lọc from/to tùy chọn)")
