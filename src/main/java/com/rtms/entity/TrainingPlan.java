@@ -61,4 +61,53 @@ public class TrainingPlan {
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    // ---- bộ thông số riêng của giáo án (sao chép từ mẫu lúc áp dụng; sửa mẫu sau đó không đổi giáo án) ----
+
+    @Column(name = "name", length = 100)
+    private String name;
+
+    @Column(name = "min_age_years")
+    private Integer minAgeYears;
+
+    @Column(name = "sessions_per_week")
+    private Integer sessionsPerWeek;
+
+    @Column(name = "min_distance_m")
+    private Integer minDistanceM;
+
+    @Column(name = "max_distance_m")
+    private Integer maxDistanceM;
+
+    @Column(name = "light_pct")
+    private Integer lightPct;
+
+    @Column(name = "medium_pct")
+    private Integer mediumPct;
+
+    @Column(name = "heavy_pct")
+    private Integer heavyPct;
+
+    /** true khi Head Trainer đã sửa bộ thông số sau khi áp dụng. */
+    @Column(name = "customized", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean customized = false;
+
+    /** Khóa lạc quan; cột có default 0 để dữ liệu cũ không bị null. */
+    @Version
+    @Column(name = "version", nullable = false, columnDefinition = "bigint default 0")
+    @Builder.Default
+    private Long version = 0L;
+
+    /** Chép bộ thông số từ mẫu (chỉ các trường đang null nếu {@code onlyMissing}). */
+    public void copyParametersFrom(TrainingPlanTemplate t, boolean onlyMissing) {
+        if (!onlyMissing || name == null) name = t.getName();
+        if (!onlyMissing || minAgeYears == null) minAgeYears = t.getMinAgeYears();
+        if (!onlyMissing || sessionsPerWeek == null) sessionsPerWeek = t.getSessionsPerWeek();
+        if (!onlyMissing || minDistanceM == null) minDistanceM = t.getMinDistanceM();
+        if (!onlyMissing || maxDistanceM == null) maxDistanceM = t.getMaxDistanceM();
+        if (!onlyMissing || lightPct == null) lightPct = t.getLightPct();
+        if (!onlyMissing || mediumPct == null) mediumPct = t.getMediumPct();
+        if (!onlyMissing || heavyPct == null) heavyPct = t.getHeavyPct();
+    }
 }

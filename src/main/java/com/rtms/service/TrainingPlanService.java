@@ -2,6 +2,7 @@ package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.CreateTrainingPlanRequest;
+import com.rtms.dto.request.UpdateTrainingPlanRequest;
 import com.rtms.dto.response.TrainingPlanResponse;
 import com.rtms.dto.response.TrainingSessionResponse;
 import com.rtms.dto.response.TrainingTemplateResponse;
@@ -67,7 +68,14 @@ public class TrainingPlanService {
 
     @Transactional(readOnly = true)
     public List<TrainingTemplateResponse> listTemplates() {
-        return templates.findByActiveTrueOrderByIdAsc().stream().map(TrainingTemplateResponse::from).toList();
+        return listTemplates(null);
+    }
+
+    /** {@code editable} = true khi người xem là Head Trainer. */
+    @Transactional(readOnly = true)
+    public List<TrainingTemplateResponse> listTemplates(com.rtms.config.security.AuthUser actor) {
+        boolean editable = actor != null && actor.role() == com.rtms.entity.enums.RoleCode.HEAD_TRAINER;
+        return templates.findByActiveTrueOrderByIdAsc().stream().map(t -> TrainingTemplateResponse.from(t, editable)).toList();
     }
 
     // ---- lập giáo án ---------------------------------------------------------------------------------
@@ -91,15 +99,18 @@ public class TrainingPlanService {
         }
         checkHorseCanTrain(horse);
         checkRecoveryAfterLock(horse, template);
-        checkTemplateAge(horse, template, request.startDate());
+        TrainingPlan plan = TrainingPlan.builder().horse(horse).trainer(horse.getTrainer()).template(template)
+                .phase(template.getPhase()).startDate(request.startDate()).endDate(request.endDate())
+                .goal(request.goal() == null || request.goal().isBlank() ? null : request.goal().trim())
+                .status(PlanStatus.ACTIVE).build();
+        plan.copyParametersFrom(template, false);
+        applyOverrides(plan, request);
+        checkPlanAge(horse, plan, request.startDate());
         if (plans.existsActiveOverlapping(horse.getId(), request.startDate(), request.endDate())) {
             throw ApiException.conflict("Ngựa đã có giáo án đang áp dụng trùng thời gian này.");
         }
 
-        TrainingPlan plan = plans.save(TrainingPlan.builder().horse(horse).trainer(horse.getTrainer()).template(template)
-                .phase(template.getPhase()).startDate(request.startDate()).endDate(request.endDate())
-                .goal(request.goal() == null || request.goal().isBlank() ? null : request.goal().trim())
-                .status(PlanStatus.ACTIVE).build());
+        plan = plans.save(plan);
 
         List<String> notes = new ArrayList<>();
         if (horse.getHealthStatus() == HealthStatus.MONITORING) {
@@ -141,12 +152,117 @@ public class TrainingPlanService {
         }
     }
 
-    private void checkTemplateAge(Horse horse, TrainingPlanTemplate template, LocalDate start) {
-        if (template.getMinAgeYears() == null || horse.getBirthDate() == null) return;
-        if (Period.between(horse.getBirthDate(), start).getYears() < template.getMinAgeYears()) {
-            throw ApiException.badRequest("Ngựa chưa đủ " + template.getMinAgeYears() + " tuổi cho giáo án mẫu "
-                    + template.getName() + ".");
+    private void checkPlanAge(Horse horse, TrainingPlan plan, LocalDate start) {
+        if (plan.getMinAgeYears() == null || horse.getBirthDate() == null) return;
+        if (Period.between(horse.getBirthDate(), start).getYears() < plan.getMinAgeYears()) {
+            String source = plan.getTemplate() != null ? plan.getTemplate().getName() : plan.getName();
+            throw ApiException.badRequest("Ngựa chưa đủ " + plan.getMinAgeYears() + " tuổi cho giáo án mẫu "
+                    + source + ".");
         }
+    }
+
+    /** Ghi đè các thông số mà request có gửi (null = giữ giá trị chép từ mẫu), rồi kiểm tra lại tính hợp lệ. */
+    private static void applyOverrides(TrainingPlan plan, CreateTrainingPlanRequest r) {
+        if (r.name() != null && !r.name().isBlank()) plan.setName(r.name().trim());
+        if (r.minAgeYears() != null) plan.setMinAgeYears(r.minAgeYears());
+        if (r.sessionsPerWeek() != null) plan.setSessionsPerWeek(r.sessionsPerWeek());
+        if (r.minDistanceM() != null) plan.setMinDistanceM(r.minDistanceM());
+        if (r.maxDistanceM() != null) plan.setMaxDistanceM(r.maxDistanceM());
+        if (r.lightPct() != null) plan.setLightPct(r.lightPct());
+        if (r.mediumPct() != null) plan.setMediumPct(r.mediumPct());
+        if (r.heavyPct() != null) plan.setHeavyPct(r.heavyPct());
+        boolean overridden = r.name() != null || r.minAgeYears() != null || r.sessionsPerWeek() != null
+                || r.minDistanceM() != null || r.maxDistanceM() != null || r.lightPct() != null
+                || r.mediumPct() != null || r.heavyPct() != null;
+        if (overridden) {
+            plan.setCustomized(true);
+            checkParameters(plan.getMinDistanceM(), plan.getMaxDistanceM(), plan.getLightPct(), plan.getMediumPct(),
+                    plan.getHeavyPct());
+        }
+    }
+
+    private static void checkParameters(Integer minDistance, Integer maxDistance, Integer light, Integer medium, Integer heavy) {
+        if (minDistance != null && maxDistance != null && minDistance > maxDistance) {
+            throw ApiException.badRequest("Cự ly tối thiểu không được lớn hơn cự ly tối đa.");
+        }
+        if (light != null && medium != null && heavy != null && light + medium + heavy != 100) {
+            throw ApiException.badRequest("Tổng tỷ lệ Nhẹ, Vừa, Nặng phải bằng 100%.");
+        }
+    }
+
+    // ---- sửa giáo án ---------------------------------------------------------------------------------
+
+    /**
+     * Head Trainer phụ trách sửa giáo án đang áp dụng. Không đổi ngựa, mẫu nguồn, ngày bắt đầu, giai đoạn, tuổi
+     * (nên quy tắc Hồi phục sau khoá giữ nguyên). Ngày kết thúc mới làm buổi chưa huỷ nằm ngoài khoảng thì 409
+     * PLAN_SESSIONS_OUT_OF_RANGE và không lưu gì; chỉ lệch thông số thì lưu, các buổi giữ nguyên.
+     */
+    @Transactional
+    public TrainingPlanResponse update(Long id, UpdateTrainingPlanRequest r, AuthUser user) {
+        TrainingPlan plan = findForUpdate(id);
+        TrainingAccess.requireResponsibleTrainer(plan.getHorse(), user);
+        LocalDate today = LocalDate.now(clock);
+        if (plan.getStatus() != PlanStatus.ACTIVE) {
+            throw ApiException.badRequest("Giáo án đã đóng, không thể sửa.");
+        }
+        if (plan.getEndDate().isBefore(today)) {
+            throw ApiException.badRequest("Giáo án đã quá ngày kết thúc, không thể sửa.");
+        }
+        if (!r.version().equals(plan.getVersion())) throw versionConflict();
+
+        if (r.endDate().isBefore(plan.getStartDate())) {
+            throw ApiException.badRequest("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.");
+        }
+        if (ChronoUnit.DAYS.between(plan.getStartDate(), r.endDate()) + 1 < MIN_PLAN_DAYS) {
+            throw ApiException.badRequest("Giáo án phải kéo dài tối thiểu " + MIN_PLAN_DAYS
+                    + " ngày (tính cả ngày bắt đầu và ngày kết thúc).");
+        }
+        checkParameters(r.minDistanceM(), r.maxDistanceM(), r.lightPct(), r.mediumPct(), r.heavyPct());
+        if (plans.existsActiveOverlappingExcluding(plan.getHorse().getId(), plan.getStartDate(), r.endDate(), plan.getId())) {
+            throw ApiException.conflict("Ngựa đã có giáo án đang áp dụng trùng thời gian này.");
+        }
+
+        List<Map<String, Object>> outside = sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(plan.getId())
+                .stream().filter(s -> s.getStatus() != SessionStatus.CANCELED)
+                .filter(s -> s.getSessionDate().isBefore(plan.getStartDate()) || s.getSessionDate().isAfter(r.endDate()))
+                .map(s -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("sessionId", s.getId());
+                    m.put("date", s.getSessionDate());
+                    m.put("shift", TrainingShiftService.shiftOf(s));
+                    m.put("reason", s.getSessionDate().isAfter(r.endDate())
+                            ? "Buổi tập nằm sau ngày kết thúc mới (" + TrainingAccess.date(r.endDate()) + ")."
+                            : "Buổi tập nằm trước ngày bắt đầu giáo án.");
+                    return m;
+                }).toList();
+        if (!outside.isEmpty()) {
+            throw ApiException.conflict("PLAN_SESSIONS_OUT_OF_RANGE", "Có " + outside.size()
+                    + " buổi tập nằm ngoài thời gian mới của giáo án. Hãy huỷ hoặc dời các buổi này trước.", outside);
+        }
+
+        plan.setName(r.name().trim());
+        plan.setGoal(r.goal() == null || r.goal().isBlank() ? null : r.goal().trim());
+        plan.setEndDate(r.endDate());
+        plan.setSessionsPerWeek(r.sessionsPerWeek());
+        plan.setMinDistanceM(r.minDistanceM());
+        plan.setMaxDistanceM(r.maxDistanceM());
+        plan.setLightPct(r.lightPct());
+        plan.setMediumPct(r.mediumPct());
+        plan.setHeavyPct(r.heavyPct());
+        plan.setCustomized(true);
+        try {
+            plans.saveAndFlush(plan);
+        } catch (org.springframework.orm.ObjectOptimisticLockingFailureException e) {
+            throw versionConflict();
+        }
+        List<TrainingSessionResponse> list = presenter.many(
+                sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(id), user);
+        return TrainingPlanResponse.from(plan, List.of(), list);
+    }
+
+    private static ApiException versionConflict() {
+        return ApiException.conflict("PLAN_VERSION_CONFLICT",
+                "Giáo án vừa được người khác cập nhật. Vui lòng tải lại.");
     }
 
     // ---- xem ----------------------------------------------------------------------------------------
@@ -159,8 +275,7 @@ public class TrainingPlanService {
             TrainingAccess.checkCanView(horseService.getById(horseId), user);
         }
         var result = plans.search(horseId, trainerId, phase, status, PageRequest.of(Math.max(page, 0),
-                Math.min(Math.max(size, 1), 100), org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "startDate", "id")));
+                Math.min(Math.max(size, 1), 100)), LocalDate.now(clock));
         return PageResponse.of(result, TrainingPlanResponse::summary);
     }
 
@@ -202,7 +317,7 @@ public class TrainingPlanService {
             s.setStatus(SessionStatus.CANCELED);
             s.setCancelReason("Giáo án đã đóng.");
             s.setCanceledBy(actor);
-            s.setCanceledAt(LocalDateTime.now());
+            s.setCanceledAt(LocalDateTime.now(clock));
         }
         canceled.forEach(s -> shifts.releaseIfEmpty(s.getSessionDate(), TrainingShiftService.shiftOf(s)));
         return TrainingPlanResponse.from(plan, List.of(), List.of());

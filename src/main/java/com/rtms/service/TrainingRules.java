@@ -2,7 +2,6 @@ package com.rtms.service;
 
 import com.rtms.entity.Horse;
 import com.rtms.entity.TrainingPlan;
-import com.rtms.entity.TrainingPlanTemplate;
 import com.rtms.entity.TrainingSession;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.SessionIntensity;
@@ -213,27 +212,41 @@ final class TrainingRules {
         }
     }
 
-    /** Cảnh báo (không chặn): cự ly ngoài khoảng của giáo án mẫu, hoặc tỷ lệ Nhẹ/Vừa/Nặng lệch mẫu quá 10 điểm. */
+    /**
+     * Cảnh báo mềm (không chặn): cự ly ngoài khoảng của giáo án, tỷ lệ Nhẹ/Vừa/Nặng lệch quá 10 điểm (từ 5 buổi),
+     * và số buổi trong tuần vượt số buổi/tuần của giáo án. Đọc bộ thông số riêng của giáo án (PlanTargets).
+     */
     static List<String> warnings(Candidate c, List<TrainingSession> planSessions) {
         List<String> warnings = new ArrayList<>();
-        TrainingPlanTemplate t = c.plan().getTemplate();
-        if (t == null) return warnings;
+        PlanTargets t = PlanTargets.of(c.plan());
+        String label = t.name() == null ? "này" : t.name();
 
-        if (t.getMinDistanceM() != null && c.distanceM() < t.getMinDistanceM()
-                || t.getMaxDistanceM() != null && c.distanceM() > t.getMaxDistanceM()) {
-            warnings.add("Cự ly " + c.distanceM() + " m nằm ngoài khoảng " + t.getMinDistanceM() + "-" + t.getMaxDistanceM()
-                    + " m của giáo án mẫu " + t.getName() + ".");
+        if (t.minDistanceM() != null && c.distanceM() < t.minDistanceM()
+                || t.maxDistanceM() != null && c.distanceM() > t.maxDistanceM()) {
+            warnings.add("Cự ly " + c.distanceM() + " m nằm ngoài khoảng " + t.minDistanceM() + "-" + t.maxDistanceM()
+                    + " m của giáo án " + label + ".");
         }
 
-        List<SessionIntensity> mix = new ArrayList<>(planSessions.stream()
+        List<TrainingSession> counted = planSessions.stream()
                 .filter(s -> COUNTED.contains(s.getStatus()))
-                .filter(s -> c.excludeId() == null || !c.excludeId().equals(s.getId()))
-                .map(TrainingSession::getIntensity).toList());
+                .filter(s -> c.excludeId() == null || !c.excludeId().equals(s.getId())).toList();
+
+        List<SessionIntensity> mix = new ArrayList<>(counted.stream().map(TrainingSession::getIntensity).toList());
         mix.add(c.intensity());
         if (mix.size() >= MIN_SESSIONS_FOR_MIX_WARNING) {
-            checkMix(warnings, mix, SessionIntensity.LIGHT, t.getLightPct());
-            checkMix(warnings, mix, SessionIntensity.MEDIUM, t.getMediumPct());
-            checkMix(warnings, mix, SessionIntensity.HEAVY, t.getHeavyPct());
+            checkMix(warnings, mix, SessionIntensity.LIGHT, t.lightPct());
+            checkMix(warnings, mix, SessionIntensity.MEDIUM, t.mediumPct());
+            checkMix(warnings, mix, SessionIntensity.HEAVY, t.heavyPct());
+        }
+
+        if (t.sessionsPerWeek() != null && c.date() != null) {
+            LocalDate start = weekStart(c.date());
+            long inWeek = counted.stream().filter(s -> !s.getSessionDate().isBefore(start)
+                    && s.getSessionDate().isBefore(start.plusDays(7))).count() + 1;
+            if (inWeek > t.sessionsPerWeek()) {
+                warnings.add("Tuần này giáo án sẽ có " + inWeek + " buổi, vượt " + t.sessionsPerWeek()
+                        + " buổi mỗi tuần của giáo án " + label + ".");
+            }
         }
         return warnings;
     }
@@ -257,7 +270,7 @@ final class TrainingRules {
         if (templatePct == null) return;
         long actual = Math.round(100.0 * mix.stream().filter(i -> i == level).count() / mix.size());
         if (Math.abs(actual - templatePct) > MIX_TOLERANCE_POINTS) {
-            warnings.add("Tỷ lệ buổi " + level.label() + " trong giáo án là " + actual + "%, giáo án mẫu quy định "
+            warnings.add("Tỷ lệ buổi " + level.label() + " trong giáo án là " + actual + "%, giáo án quy định "
                     + templatePct + "%.");
         }
     }
