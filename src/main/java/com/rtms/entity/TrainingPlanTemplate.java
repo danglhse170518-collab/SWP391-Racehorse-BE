@@ -49,4 +49,19 @@ public class TrainingPlanTemplate {
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private boolean active = true;
+
+    /** Khóa lạc quan; cột có default 0 để dữ liệu cũ không bị null. */
+    @Version
+    @Column(name = "version", nullable = false, columnDefinition = "bigint default 0")
+    @Builder.Default
+    private Long version = 0L;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by")
+    private User createdBy;
+
+    /** Mẫu do hệ thống nạp lần đầu (vẫn sửa được). */
+    @Column(name = "system_default", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean systemDefault = false;
 }

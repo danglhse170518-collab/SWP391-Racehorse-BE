@@ -13,11 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 /**
- * Tạo 5 giáo án mẫu (Nền tảng, Tăng tải, Đỉnh cao, Giảm tải, Hồi phục) khi chưa có (BR-12).
- * Chạy lại không tạo trùng; để riêng khỏi DataInitializer (file dùng chung) cho nhóm dễ review.
+ * Tạo 5 giáo án mẫu (Nền tảng, Tăng tải, Đỉnh cao, Giảm tải, Hồi phục) khi bảng còn trống (BR-12).
+ * Bảng đã có dữ liệu thì không nạp lại (Head Trainer có thể đã đổi tên hoặc xóa mẫu); để riêng khỏi DataInitializer (file dùng chung) cho nhóm dễ review.
  */
 @Slf4j
 @Component
+@org.springframework.core.annotation.Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor
 public class TrainingTemplateSeeder implements ApplicationRunner {
 
@@ -26,14 +27,9 @@ public class TrainingTemplateSeeder implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        int created = 0;
-        for (TrainingPlanTemplate t : defaults()) {
-            if (templates.findByName(t.getName()).isEmpty()) {
-                templates.save(t);
-                created++;
-            }
-        }
-        if (created > 0) log.info("Seeded {} training plan templates", created);
+        if (templates.count() != 0) return;
+        templates.saveAll(defaults());
+        log.info("Seeded {} initial training plan templates", defaults().size());
     }
 
     static List<TrainingPlanTemplate> defaults() {
@@ -49,6 +45,6 @@ public class TrainingTemplateSeeder implements ApplicationRunner {
                                                  int minDistance, int maxDistance, int light, int medium, int heavy) {
         return TrainingPlanTemplate.builder().phase(phase).name(name).minAgeYears(minAge).sessionsPerWeek(perWeek)
                 .minDistanceM(minDistance).maxDistanceM(maxDistance).lightPct(light).mediumPct(medium).heavyPct(heavy)
-                .active(true).build();
+                .active(true).systemDefault(true).build();
     }
 }

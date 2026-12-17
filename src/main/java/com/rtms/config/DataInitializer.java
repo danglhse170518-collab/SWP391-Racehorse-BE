@@ -393,7 +393,6 @@ public class DataInitializer implements ApplicationRunner {
      * đúng quy tắc; phần nào lỗi thì bỏ qua phần đó.
      */
     private void seedDemoWork() {
-        optional("demo plan templates", this::seedDemoTemplates);
         LocalDate today = LocalDate.now();
         List<LocalDate> days = new java.util.ArrayList<>();
         for (LocalDate d = today.plusDays(1); days.size() < 3; d = d.plusDays(1)) {
@@ -401,9 +400,16 @@ public class DataInitializer implements ApplicationRunner {
             days.add(d);
             d = d.plusDays(1); // cách ngày để ngựa nghỉ
         }
+        // Ba buổi phải cùng một tuần, nếu không buổi sang tuần sau vượt mức tăng cự ly tuần tối đa 20%.
+        var mondayOf = java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY);
+        if (!days.get(0).with(mondayOf).equals(days.get(2).with(mondayOf))) {
+            LocalDate monday = today.with(mondayOf).plusWeeks(1);
+            days = List.of(monday, monday.plusDays(2), monday.plusDays(4));
+        }
+        final List<LocalDate> workDays = days;
         for (int i = 1; i <= 5; i++) {
             String code = String.format("DEMO-%02d", i);
-            optional("demo work " + code, () -> seedDemoHorseWork(code, today, days));
+            optional("demo work " + code, () -> seedDemoHorseWork(code, today, workDays));
             // DEMO-05 để khẩu phần ở trạng thái chờ duyệt cho bác sĩ thử duyệt.
             boolean approve = i != 5;
             optional("demo diet " + code, () -> seedDemoDiet(code, approve));
@@ -482,23 +488,6 @@ public class DataInitializer implements ApplicationRunner {
                     "Khẩu phần mẫu"), vet);
         }
         log.info("Seeded demo diet plan for {} ({})", code, approve ? "active" : "waiting for vet");
-    }
-
-    /** Giáo án mẫu tối thiểu nếu database chưa có (V3 không seed bảng này). */
-    private void seedDemoTemplates() {
-        var all = templateRepository.findAll();
-        if (all.stream().noneMatch(t -> t.isActive() && t.getPhase() == com.rtms.entity.enums.TrainingPhase.BASE)) {
-            templateRepository.save(com.rtms.entity.TrainingPlanTemplate.builder()
-                    .phase(com.rtms.entity.enums.TrainingPhase.BASE).name("Nền tảng (demo)").minAgeYears(2)
-                    .sessionsPerWeek(3).minDistanceM(800).maxDistanceM(1600)
-                    .lightPct(50).mediumPct(40).heavyPct(10).active(true).build());
-        }
-        if (all.stream().noneMatch(t -> t.isActive() && t.getPhase() == com.rtms.entity.enums.TrainingPhase.BUILD)) {
-            templateRepository.save(com.rtms.entity.TrainingPlanTemplate.builder()
-                    .phase(com.rtms.entity.enums.TrainingPhase.BUILD).name("Tăng sức bền (demo)").minAgeYears(3)
-                    .sessionsPerWeek(4).minDistanceM(1200).maxDistanceM(2000)
-                    .lightPct(30).mediumPct(50).heavyPct(20).active(true).build());
-        }
     }
 
     private StableArea area(String name, String description, boolean medicineStore, boolean quarantine) {
