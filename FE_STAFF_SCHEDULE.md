@@ -98,7 +98,7 @@ Trang hồ sơ gồm tiêu đề ngựa, bác sĩ chính, trạng thái khóa, n
 
 ### 8.1. Màn hình checklist
 
-Dùng `GET /api/horses/{id}/injury-checks?weekOf=YYYY-MM-DD`. Trên cùng là dải 7 ngày. Chọn ngày hiển thị các ca trong `days[].shifts`. Mỗi ca có giai đoạn, danh sách cần kiểm tra, trạng thái và nút “Ghi nhận” hoặc “Xem phiếu”. Nếu chưa có mẫu, cho tạo phiếu tự do trong ngày. Không cho nhập bù ngày cũ hoặc ghi kết quả trước ngày.
+Dùng `GET /api/horses/{id}/injury-checks?weekOf=YYYY-MM-DD`. Trên cùng là dải 7 ngày. Chọn ngày hiển thị các ca trong `days[].shifts`. Mỗi ca có giai đoạn, danh sách cần kiểm tra, trạng thái và nút “Ghi nhận” hoặc “Xem phiếu”. Nếu chưa có mẫu, cho tạo phiếu tự do trong ngày. Với ca MISSED, cho phép ghi bổ sung qua `POST /api/horses/{id}/injury-checks/supplements?checkDate=YYYY-MM-DD&shift=MORNING` và kèm planId khi có mẫu. Nhóm lịch sử theo checkDate, hiển thị checkedAt là thời điểm bác sĩ nhập phiếu. Không hoàn thành ngày hoặc ca tương lai.
 
 | Giá trị | Nhãn | Hành động |
 |---|---|---|
@@ -210,3 +210,13 @@ Không bắt đầu hoặc hẹn vào Chủ nhật. Lịch lặp bỏ qua Chủ 
 | CLOSED | Kết thúc theo dõi. |
 
 Lịch tuần trả thêm `attention` cho REVIEW_REQUIRED, OVERDUE và WAITING_UNLOCK. Hiển thị riêng các mục này ngay cả khi không có lịch trong tuần. Hết đợt không tự mở khóa, hủy đơn thuốc hoặc kết thúc công việc của Groom.
+
+## Cài đặt sau tiêm
+
+Manager xem và lưu 7 giá trị qua GET và PUT `/api/settings/medical-care` theo API_FRONTEND.md. Trong lịch bác sĩ, POST_VACCINATION là nhắc theo dõi dự kiến trong ca chăm sóc, sourceId trỏ đến phiếu tiêm. Không hiện nút xác nhận tiêm lần nữa. Lịch Groom dùng nhãn theo dõi sau tiêm trên OBSERVATION lúc 07:00 và 16:00. Khoảng này độc lập với checklist bệnh án và không biến Chủ nhật thành ca khám thường.
+
+## Manager · Kế hoạch khám định kỳ từng khu
+
+Dùng GET `/api/routine-exams/plans`. Duyệt areas theo tên và nối plans, rounds theo areaId. Khu thiếu plan vẫn có thể thiết lập. Mỗi khu chọn ngày áp dụng và ca MORNING hoặc AFTERNOON vào thứ Hai hằng tuần. Hiện bác sĩ theo onDuty của lượt thực tế, kể cả khi chưa có người trực. Thêm ca trực sẽ ảnh hưởng các khu cùng ngày và ca.
+
+Lưu riêng bằng PUT `/api/routine-exams/plans/{areaId}` với `{"startDate":"2030-02-11","intervalWeeks":1,"shifts":{"MONDAY":"MORNING"}}`. Dừng bằng DELETE cùng đường dẫn. Giữ nguyên lượt đã có phiếu và các khu còn lại.

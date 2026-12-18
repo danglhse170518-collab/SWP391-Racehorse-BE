@@ -42,6 +42,10 @@ public class PreventiveCare {
     private LocalDateTime remindedAt;
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
+    @Column(name = "rest_until")
+    private LocalDate restUntil;
+    @Column(name = "monitor_until")
+    private LocalDate monitorUntil;
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "completed_by")
     private User completedBy;

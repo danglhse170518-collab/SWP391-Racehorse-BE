@@ -60,6 +60,17 @@ class TreatmentMonitoringTest extends TrainingTestBase {
         assertThat(schedule.week(TODAY, null, auth(vet)).attention()).anyMatch(t -> t.type().equals("OVERDUE"));
     }
 
+    @Test void appointmentCannotBeCompletedBeforeTheScheduledShift() throws Exception {
+        assess("""
+                "followUpDate":"%s","monitoring":{"mode":"APPOINTMENT","shiftType":"AFTERNOON"}
+                """.formatted(TODAY));
+        var request = json.readValue("""
+                {"diagnosis":"Test","recovered":true,"monitoring":{"mode":"NONE"}}
+                """, TreatmentExamRequest.class);
+        assertThatThrownBy(() -> treatment.record(horse.getId(), auth(vet), request))
+                .isInstanceOf(ApiException.class).hasMessageContaining("Chưa đến");
+    }
+
     @Test void cannotSilentlyStopOngoingTreatment() {
         assertThatThrownBy(() -> assess("\"monitoring\":{\"mode\":\"NONE\"}")).isInstanceOf(ApiException.class);
     }

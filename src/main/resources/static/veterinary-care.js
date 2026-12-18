@@ -563,58 +563,81 @@ const veterinary = (() => {
   const shiftNames = { MORNING: 'Sáng 08:00–12:00', AFTERNOON: 'Chiều 13:00–17:00' };
 
   async function planForm(selected) {
-    const [data, allAreas] = await Promise.all([api('/routine-exams/plans'), api('/stable-areas')]);
+    const data = await api('/routine-exams/plans');
     if (user?.role !== 'CLUB_MANAGER') return;
-    const areas = allAreas.filter(a => !a.medicineStore);
     const panel = byId('routine-config');
-    panel.replaceChildren();
-    if (!areas.length) return panel.append(element('p', 'Chưa có khu chuồng để lên lịch.'));
-    panel.append(element('p', 'Khám định kỳ vào thứ Hai hằng tuần, trừ ngày nghỉ của câu lạc bộ. Lịch được tạo lúc 00:00 thứ Hai. Tất cả bác sĩ trực đúng ca đều nhận thông báo trước một ngày và có thể khám.'));
-    const form = element('form');
-    const settings = grid(form, 'Khu chuồng và chu kỳ');
-    const area = field(settings, 'Khu chuồng', 'select', { required: true });
-    areas.forEach(a => area.add(new Option(a.name + (data.plans.some(p => p.areaId === a.id) ? ' · Đã cấu hình' : ''), a.id)));
-    if (selected && areas.some(a => String(a.id) === String(selected))) area.value = selected;
-    const start = field(settings, 'Áp dụng từ ngày', 'date', { required: true });
-    const mondayShift = field(settings, 'Ca khám thứ Hai hằng tuần', 'select', { required: true }, shiftNames);
-    const summary = element('p');
-    const upcoming = element('div');
-    const apiPath = () => '/routine-exams/plans/' + area.value;
-    const stop = button('Dừng lịch lặp', async () => {
-      if (!confirm('Dừng lịch lặp của khu này? Các lượt chưa khám từ hôm nay sẽ được gỡ. Lịch đã có phiếu vẫn được giữ.')) return;
-      await api(apiPath(), 'DELETE');
-      await planForm(area.value);
-      notice('Đã dừng lịch khám định kỳ của khu đã chọn.');
-    });
-    const actions = element('div');
-    actions.className = 'row';
-    actions.append(element('button', 'Lưu lịch khám'), stop, button('Tải lại lịch', () => planForm(area.value)));
-    form.className = 'clinical';
-    form.append(summary, actions);
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      run(async () => {
-        await api(apiPath(), 'PUT', { startDate: start.value, intervalWeeks: 1, shifts: { MONDAY: mondayShift.value } });
-        await planForm(area.value);
-        notice('Đã lưu lịch khám. Kiểm tra phân công theo ca ở danh sách bên dưới.');
-      });
-    });
-    function populate() {
-      const plan = data.plans.find(p => p.areaId === Number(area.value));
-      start.value = plan?.startDate || data.today;
-      start.min = start.value < data.today ? start.value : data.today;
-      mondayShift.value = plan?.shifts.MONDAY || 'MORNING';
-      stop.hidden = !plan;
-      summary.textContent = plan ? 'Khám thứ Hai hằng tuần, áp dụng từ ' + date(plan.startDate) + '.'
-        : 'Khu này chưa có lịch. Chọn ca và lưu để bắt đầu khám thứ Hai hằng tuần.';
-      const rounds = data.rounds.filter(r => r.areaId === Number(area.value));
-      upcoming.replaceChildren(element('h3', 'Phân công tuần này và thứ Hai kế tiếp'));
-      if (!rounds.length) upcoming.append(element('p', 'Chưa có lượt khám trong khoảng này.'));
-      for (const round of rounds) upcoming.append(roundRow(round, data.today));
+    const drafts = new Map();
+    for (const form of panel.querySelectorAll('form[data-dirty]')) {
+      if (form.dataset.area !== String(selected)) {
+        drafts.set(form.dataset.area, [form.elements.start.value, form.elements.shift.value]);
+      }
     }
-    area.onchange = populate;
-    populate();
-    panel.append(form, upcoming);
+    panel.replaceChildren();
+    if (!data.areas.length) return panel.append(element('p', 'Chưa có khu chuồng để lên lịch.'));
+    panel.append(element('p', 'Thứ Hai hằng tuần, trừ ngày nghỉ của câu lạc bộ. Lưu từng khu riêng. Các bác sĩ trực đúng ca cùng phụ trách khám.'));
+    const plans = new Map(data.plans.map(plan => [plan.areaId, plan]));
+    let focus;
+    for (const area of data.areas) {
+      const plan = plans.get(area.id);
+      const path = '/routine-exams/plans/' + area.id;
+      const card = element('article');
+      card.className = 'area-plan';
+      if (String(area.id) === String(selected)) focus = card;
+      const heading = element('div');
+      heading.className = 'row';
+      heading.append(element('h3', area.name), element('span', plan
+        ? 'Đã lưu · ' + shiftNames[plan.shifts.MONDAY] + ' · Từ ' + date(plan.startDate)
+        : 'Chưa thiết lập'));
+      const form = element('form');
+      form.dataset.area = String(area.id);
+      const fields = element('div');
+      fields.className = 'grid';
+      const start = field(fields, 'Áp dụng từ ngày', 'date', {
+        name: 'start', required: true, value: plan?.startDate || data.today,
+        min: plan?.startDate < data.today ? plan.startDate : data.today
+      });
+      const shift = field(fields, 'Ca khám thứ Hai', 'select', { name: 'shift', required: true }, shiftNames);
+      shift.value = plan?.shifts.MONDAY || 'MORNING';
+      const actions = element('div');
+      actions.className = 'row';
+      const state = element('small');
+      function changed() {
+        form.dataset.dirty = 'true';
+        state.textContent = 'Chưa lưu thay đổi';
+      }
+      form.oninput = changed;
+      const draft = drafts.get(form.dataset.area);
+      if (draft) {
+        [start.value, shift.value] = draft;
+        changed();
+      }
+      actions.append(element('button', 'Lưu lịch ' + area.name));
+      if (plan) actions.append(button('Dừng lịch', async () => {
+        if (!confirm('Dừng lịch khám của ' + area.name + '? Các lượt đã có phiếu vẫn được giữ.')) return;
+        await api(path, 'DELETE');
+        await planForm(area.id);
+        notice('Đã dừng lịch khám của ' + area.name + '.');
+      }));
+      actions.append(button('Tải lại', () => planForm(area.id)), state);
+      form.append(fields, actions);
+      form.onsubmit = event => {
+        event.preventDefault();
+        run(async () => {
+          await api(path, 'PUT', { startDate: start.value, intervalWeeks: 1, shifts: { MONDAY: shift.value } });
+          await planForm(area.id);
+          notice('Đã lưu lịch khám của ' + area.name + '.');
+        });
+      };
+      card.append(heading, form);
+      const rounds = data.rounds.filter(r => r.areaId === area.id && r.scheduledFor >= data.today);
+      if (rounds.length) {
+        for (const round of rounds) card.append(roundRow(round, data.today));
+      } else if (plan) {
+        card.append(element('p', 'Chưa có lượt khám từ hôm nay đến hết thứ Hai kế tiếp.'));
+      }
+      panel.append(card);
+    }
+    focus?.scrollIntoView({ block: 'nearest' });
   }
 
   function roundRow(round, today) {
@@ -637,7 +660,7 @@ const veterinary = (() => {
       options.forEach(v => vet.add(new Option(v.fullName, v.id)));
       controls.append(button('Tạo ca trực', async () => {
         await api('/vet-shifts', 'POST', { vetId: Number(vet.value), shiftDate: round.scheduledFor, shiftType: round.shiftType });
-        await planForm(round.areaId);
+        await planForm();
         notice('Đã bổ sung bác sĩ vào lịch trực.');
       }));
     }));

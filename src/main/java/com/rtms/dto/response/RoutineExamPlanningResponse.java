@@ -8,7 +8,10 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
-public record RoutineExamPlanningResponse(LocalDate today, List<Plan> plans, List<Round> rounds) {
+public record RoutineExamPlanningResponse(LocalDate today, List<Plan> plans, List<Round> rounds,
+                                          List<Area> areas) {
+    public record Area(Integer id, String name) {}
+
     public record Plan(Integer areaId, String areaName, LocalDate startDate, int intervalWeeks,
                        Map<DayOfWeek, ShiftType> shifts) {
         public static Plan from(RoutineExamPlan p) {

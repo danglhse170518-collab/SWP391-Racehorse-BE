@@ -89,6 +89,19 @@ public class TreatmentMonitoringService {
                 p == null ? null : p.getNote(), date, status);
     }
 
+    void requireAppointmentDue(Long id) {
+        var exam = latest(id);
+        if (exam == null || exam.getFollowUpDate() == null) return;
+        var now = LocalDateTime.now(clock);
+        var date = exam.getFollowUpDate();
+        var schedule = plan(exam);
+        if (date.isAfter(now.toLocalDate()) || (date.equals(now.toLocalDate()) && schedule != null
+                && schedule.getShiftType() == ShiftType.AFTERNOON
+                && now.toLocalTime().isBefore(ShiftType.AFTERNOON.start()))) {
+            throw ApiException.conflict("Chưa đến ngày hoặc ca tái khám đã hẹn.");
+        }
+    }
+
     void save(MedicalRecord exam, Monitoring req) {
         if (req == null) return;
         var horse = exam.getHorse();

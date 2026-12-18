@@ -11,6 +11,15 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PreventiveCareRepository extends JpaRepository<PreventiveCare, Long> {
+    @Query("""
+            select p from PreventiveCare p join fetch p.horse
+            where p.monitorUntil >= :start and p.completedAt < :until
+            """)
+    List<PreventiveCare> monitoring(LocalDate start, java.time.LocalDateTime until);
+
+    boolean existsByHorse_IdAndRestUntilGreaterThanEqualAndCompletedAtBefore(
+            Long horseId, LocalDate day, java.time.LocalDateTime until);
+
     List<PreventiveCare> findByHorse_Vet_IdAndDueDateBetweenOrderByDueDateAscIdAsc(
             Long vetId, LocalDate from, LocalDate to);
 

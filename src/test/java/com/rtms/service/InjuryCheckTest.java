@@ -2,6 +2,8 @@ package com.rtms.service;
 
 import com.rtms.entity.InjuryCheck.*;
 import com.rtms.exception.ApiException;
+import com.rtms.entity.enums.ShiftType;
+import com.rtms.entity.PreventiveCare;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.time.Clock;
@@ -89,6 +91,86 @@ class InjuryCheckTest extends TrainingTestBase {
     @Autowired com.rtms.repository.TrainingLockRepository locks;
     @Autowired EmergencyTrainingLockService emergency;
     @Autowired VetTimetableService timetable;
+
+    @Test
+    void supplementBelongsToMissedWeekAndCannotCountForToday() {
+        var id = horse.getId();
+        var date = TODAY.minusWeeks(1);
+        emergency.place(id, vet.getId(), "Chấn thương");
+        locks.findByHorse_IdAndLiftedAtIsNull(id).getFirst().setPlacedAt(date.atTime(8, 0));
+        var entry = injuryChecks.supplement(id, vet.getId(), clearChecklist(), null, date, ShiftType.MORNING);
+        assertThat(entry.supplemental()).isTrue();
+        assertThat(entry.checkDate()).isEqualTo(date);
+        assertThat(entry.shift()).isEqualTo(ShiftType.MORNING);
+        assertThat(entry.checkedAt().toLocalDate()).isEqualTo(TODAY);
+        assertThat(injuryChecks.week(id, TODAY).history()).isEmpty();
+        assertThat(injuryChecks.week(id, date).history()).extracting(InjuryCheckService.Entry::id).containsExactly(entry.id());
+        assertThat(timetable.week(date, null, auth(vet)).dailyChecks())
+                .anyMatch(c -> c.horseId().equals(id) && c.date().equals(date) && c.status().equals("DONE"));
+        assertThatThrownBy(() -> injuryChecks.requireClearance(id)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> injuryChecks.supplement(id, vet.getId(), clearChecklist(), null, date, ShiftType.MORNING))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Autowired com.rtms.repository.InjuryCheckPlanRepository templates;
+
+    @Test
+    void supplementUsesTheTemplateInEffectOnTheMissedDay() {
+        var id = horse.getId();
+        var doctor = vet.getId();
+        var yesterday = TODAY.minusDays(1);
+        emergency.place(id, doctor, "Chấn thương");
+        locks.findByHorse_IdAndLiftedAtIsNull(id).getFirst().setPlacedAt(yesterday.atTime(8, 0));
+        var original = injuryChecks.plan(id, doctor, new InjuryCheckService.PlanRequest(
+                "Theo dõi", ShiftType.MORNING, TODAY, java.util.List.of("Băng chân")));
+        org.springframework.test.util.ReflectionTestUtils.setField(templates.findById(original.id()).orElseThrow(),
+                "effectiveFrom", yesterday);
+        var replacement = injuryChecks.plan(id, doctor, new InjuryCheckService.PlanRequest(
+                "Phục hồi", ShiftType.MORNING, TODAY, java.util.List.of("Vận động")));
+        var form = new InjuryCheckService.Form(null, null, null, null, null, Decision.CONTINUE_MONITORING,
+                "Ghi bổ sung", java.util.List.of(new InjuryCheckService.Item("Băng chân", Finding.NORMAL, null)));
+        var saved = injuryChecks.supplement(id, doctor, form, original.id(), yesterday, ShiftType.MORNING);
+        em.flush();
+        em.clear();
+        var week = injuryChecks.week(id, TODAY);
+        assertThat(week.history().getFirst().template().id()).isEqualTo(original.id());
+        assertThat(week.history().getFirst().checkDate()).isEqualTo(yesterday);
+        assertThat(week.days()).anyMatch(day -> day.date().equals(yesterday) && saved.id().equals(day.checkId())
+                && day.shifts().getFirst().status().equals("DONE"));
+        assertThat(week.days()).anyMatch(day -> day.date().equals(TODAY) && day.status().equals("DUE")
+                && day.shifts().getFirst().template().id().equals(replacement.id()));
+    }
+
+    @Test
+    void rejectFutureAndOutOfEpisodeChecks() {
+        var id = horse.getId();
+        emergency.place(id, vet.getId(), "Chấn thương");
+        locks.findByHorse_IdAndLiftedAtIsNull(id).getFirst().setPlacedAt(TODAY.atTime(8, 0));
+        for (var day : java.util.List.of(TODAY.minusDays(1), TODAY, THURSDAY)) {
+            assertThatThrownBy(() -> injuryChecks.supplement(id, vet.getId(), clearChecklist(), null, day, ShiftType.AFTERNOON))
+                    .isInstanceOf(ApiException.class);
+        }
+        assertThatThrownBy(() -> injuryChecks.submitCurrent(id, vet.getId(), clearChecklist(), null, THURSDAY, ShiftType.MORNING))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> injuryChecks.submitCurrent(id, vet.getId(), clearChecklist(), null, TODAY, ShiftType.AFTERNOON))
+                .isInstanceOf(ApiException.class);
+        assertThat(injuryChecks.week(id, TODAY).history()).isEmpty();
+    }
+
+    @Autowired PreventiveCareService preventive;
+    @Autowired com.rtms.repository.PreventiveCareRepository careRepo;
+
+    @Test
+    void preventiveCareCannotCompleteEarlyButAllowsOverdue() {
+        var today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var item = careRepo.save(PreventiveCare.builder().horse(horse).type(PreventiveCare.Type.DEWORMING)
+                .status(PreventiveCare.Status.SCHEDULED).dueDate(today.minusDays(1)).build());
+        assertThat(preventive.complete(item.getId(), vet.getId()).status()).isEqualTo(PreventiveCare.Status.COMPLETED);
+        var future = careRepo.save(PreventiveCare.builder().horse(horse).type(PreventiveCare.Type.DEWORMING)
+                .status(PreventiveCare.Status.SCHEDULED).dueDate(today.plusDays(1)).build());
+        assertThatThrownBy(() -> preventive.complete(future.getId(), vet.getId())).isInstanceOf(ApiException.class);
+        assertThat(future.getStatus()).isEqualTo(PreventiveCare.Status.SCHEDULED);
+    }
 
     @Test
     void dailyReviewKeepsHistoryAndNeverUnlocksAutomatically() {

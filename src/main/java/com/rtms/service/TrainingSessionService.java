@@ -56,6 +56,18 @@ public class TrainingSessionService {
 
     private final TrainingPlanService planService;
     private final TrainingLockService lockService;
+    private final com.rtms.repository.PreventiveCareRepository preventiveCare;
+
+    private boolean resting(Horse horse, LocalDate day) {
+        return preventiveCare.existsByHorse_IdAndRestUntilGreaterThanEqualAndCompletedAtBefore(
+                horse.getId(), day, day.plusDays(1).atStartOfDay());
+    }
+
+    private void checkVaccinationRest(Horse horse, LocalDate day) {
+        if (resting(horse, day)) {
+            throw ApiException.conflict("Ngựa đang nghỉ sau tiêm phòng. Vui lòng chọn ngày tập khác.");
+        }
+    }
     private final TrainingSessionRepository sessions;
     private final UserRepository users;
     private final TrainingSettings settings;
@@ -142,7 +154,7 @@ public class TrainingSessionService {
         TrainingSession session = findAndLockHorse(id);
         Horse horse = session.getPlan().getHorse();
         TrainingAccess.requireResponsibleTrainer(horse, user);
-        boolean healthException = lockService.isLocked(horse) || isUnfit(horse)
+        boolean healthException = lockService.isLocked(horse) || isUnfit(horse) || resting(horse, session.getSessionDate())
                 || (horse.getHealthStatus() == HealthStatus.MONITORING && session.getIntensity().isDemanding());
         boolean stoppedForLock = session.getStatus() == SessionStatus.IN_PROGRESS && healthException;
         if (session.getStatus() != SessionStatus.BLOCKED && !stoppedForLock) {
@@ -266,6 +278,7 @@ public class TrainingSessionService {
             throw ApiException.badRequest("Chỉ bắt đầu buổi tập vào ngày đã lên lịch.");
         }
         Horse horse = session.getPlan().getHorse();
+        checkVaccinationRest(horse, session.getSessionDate());
         TrainingRules.checkCondition(horse, session.getIntensity(), lockService.isLocked(horse),
                 session.getSessionDate(), settings.minAgeHeavyYears());
         session.setStatus(SessionStatus.IN_PROGRESS);
@@ -286,6 +299,7 @@ public class TrainingSessionService {
         if (session.getStatus() != SessionStatus.IN_PROGRESS) {
             requirePlanned(session, "Chỉ hoàn thành được buổi tập ở trạng thái Đã lên lịch hoặc Đang thực hiện.");
         }
+        checkVaccinationRest(session.getPlan().getHorse(), session.getSessionDate());
         if (isUnfit(session.getPlan().getHorse())) {
             throw ApiException.conflict("Ngựa đang chấn thương hoặc cách ly, không thể đánh dấu Đã tập. "
                     + "Hãy huỷ buổi tập với lý do sức khoẻ.");
@@ -528,6 +542,7 @@ public class TrainingSessionService {
             TrainingRules.checkPackageIntensity(candidate);
             TrainingRules.checkPackageWeekly(candidate, horseSessions, packageSettings.basicMaxSessionsPerWeek());
         }
+        checkVaccinationRest(horse, r.sessionDate());
         return TrainingRules.check(candidate, horse, lockService.isLocked(horse), horseSessions, planSessions, limits,
                 now());
     }

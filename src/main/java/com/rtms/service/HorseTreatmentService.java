@@ -136,6 +136,7 @@ public class HorseTreatmentService {
                     .map(MedicalRecord::getRecovered).orElse(false)) {
             throw ApiException.conflict("Đã có phiếu xác nhận hồi phục. Vui lòng gỡ khóa huấn luyện.");
         }
+        monitoring.requireAppointmentDue(id);
         return saveExam(horse, me, request, null).exam();
     }
 

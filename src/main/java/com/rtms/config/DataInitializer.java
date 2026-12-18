@@ -115,7 +115,8 @@ public class DataInitializer implements ApplicationRunner {
         }
 
         if (cleanRoster) {
-            if (userRepository.count() == 0 && horseRepository.count() == 0) {
+            boolean newRoster = userRepository.count() == 0 && horseRepository.count() == 0;
+            if (newRoster) {
                 seedCleanRoster();
             } else if (horseRepository.count() == 4 && userRepository.count() == 17
                     && horseRepository.findAll().stream().allMatch(h -> h.getCode() != null
@@ -125,6 +126,8 @@ public class DataInitializer implements ApplicationRunner {
                 seedCleanRoster();
             }
             seedRosterVaccinations();
+            // A manager may have deliberately stopped the initial plan.
+            if (!newRoster) return;
             areaRepository.findByName("Khu A").filter(area -> !area.isMedicineStore()
                     && routinePlans.findByArea_Id(area.getId()).isEmpty()).ifPresent(area -> {
                 var plan = new com.rtms.entity.RoutineExamPlan();

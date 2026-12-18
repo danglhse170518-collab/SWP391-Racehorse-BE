@@ -76,6 +76,7 @@ class HorseControllerTest {
     @Autowired RoutineExamRoundRepository rounds;
     @Autowired VetShiftRepository shifts;
     @Autowired com.rtms.service.PreventiveCareService preventiveCare;
+    @Autowired com.rtms.repository.PreventiveCareRepository careItems;
     @Autowired com.rtms.repository.NotificationRepository notifications;
 
     private Long ownerId;
@@ -221,6 +222,11 @@ class HorseControllerTest {
                 .andExpect(jsonPath("$.items[0].followUpDate").value(java.time.LocalDate.now().plusDays(3).toString()));
         mvc.perform(get("/api/treatment/queue").with(vet)).andExpect(status().isOk())
                 .andExpect(jsonPath(entry).isNotEmpty());
+        mvc.perform(post(path).with(vet).contentType("application/json").content(recovery))
+                .andExpect(status().isConflict());
+        // Simulate the appointment becoming overdue before recording recovery.
+        medicalRecords.findFirstByHorse_IdOrderByExamDateDescIdDesc(horse.getId()).orElseThrow()
+                .setFollowUpDate(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).minusDays(1));
         mvc.perform(post(path).with(vet).contentType("application/json").content(recovery))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.healthStatus").value("ELIGIBLE"));
         mvc.perform(get("/api/treatment/queue").with(vet)).andExpect(status().isOk())
@@ -538,6 +544,8 @@ class HorseControllerTest {
         org.assertj.core.api.Assertions.assertThat(notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(
                 vet.getId(), link, org.springframework.data.domain.PageRequest.of(0, 10)).getTotalElements()).isEqualTo(2);
         String complete = "/api/preventive-care/" + id + "/complete";
+        mvc.perform(post(complete).with(actor)).andExpect(status().isConflict());
+        careItems.findById(id).orElseThrow().setDueDate(today.minusDays(1));
         if (today.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
             mvc.perform(post(complete).with(actor)).andExpect(status().isBadRequest());
             return;

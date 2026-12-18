@@ -1,6 +1,8 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.entity.enums.ShiftType;
+import java.time.LocalDate;
 import com.rtms.dto.request.TreatmentExamRequest;
 import com.rtms.dto.response.HorseMedicalHistoryResponse;
 import com.rtms.response.PageResponse;
@@ -50,8 +52,19 @@ public class HorseTreatmentController {
     public com.rtms.service.InjuryCheckService.Entry check(@PathVariable Long id,
             @AuthenticationPrincipal AuthUser me,
             @RequestParam(required = false) Long planId,
+            @RequestParam(required = false) LocalDate checkDate,
+            @RequestParam(required = false) ShiftType shift,
             @Valid @RequestBody com.rtms.service.InjuryCheckService.Form form) {
-        return checks.submit(id, me.id(), form, planId);
+        return checks.submitCurrent(id, me.id(), form, planId, checkDate, shift);
+    }
+
+    @PostMapping("/api/horses/{id}/injury-checks/supplements")
+    @ResponseStatus(HttpStatus.CREATED)
+    public com.rtms.service.InjuryCheckService.Entry supplement(@PathVariable Long id,
+            @AuthenticationPrincipal AuthUser me, @RequestParam LocalDate checkDate, @RequestParam ShiftType shift,
+            @RequestParam(required = false) Long planId,
+            @Valid @RequestBody com.rtms.service.InjuryCheckService.Form form) {
+        return checks.supplement(id, me.id(), form, planId, checkDate, shift);
     }
 
     @PostMapping("/api/incidents/{id}/exam")

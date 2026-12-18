@@ -1,6 +1,8 @@
 package com.rtms.entity;
 
+import com.rtms.entity.enums.ShiftType;
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import lombok.*;
 import java.time.LocalDateTime;
 
@@ -44,6 +46,21 @@ public class InjuryCheck {
     private InjuryCheckPlan plan;
     @Column(name = "checked_at", nullable = false)
     private LocalDateTime checkedAt;
+
+    // checkedAt is always the server time of entry. Only late entries need a different slot.
+    @Column(name = "supplement_date")
+    private LocalDate supplementDate;
+    @Enumerated(EnumType.STRING) @Column(name = "supplement_shift", length = 16)
+    private ShiftType supplementShift;
+
+    public LocalDate checkDate() {
+        return supplementDate == null ? checkedAt.toLocalDate() : supplementDate;
+    }
+
+    public ShiftType checkShift() {
+        return supplementShift == null ? ShiftType.of(checkedAt.toLocalTime()) : supplementShift;
+    }
+
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 24)
     private Finding appetite;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 24)
