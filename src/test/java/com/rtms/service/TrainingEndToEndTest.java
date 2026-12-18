@@ -48,7 +48,7 @@ class TrainingEndToEndTest extends TrainingTestBase {
         // 1. lập giáo án từ giáo án mẫu BUILD
         TrainingPlanResponse plan = planService.create(new CreateTrainingPlanRequest(horse.getId(),
                 template(TrainingPhase.BUILD).getId(), today, today.plusDays(14), "Tăng sức bền"), auth(trainer));
-        assertThat(plan.phase()).isEqualTo(TrainingPhase.BUILD);
+        assertThat(plan.templateName()).isEqualTo("Tăng tải - Nâng cao");
 
         // 2. xếp buổi: API chỉ đặt từ ngày mai, nên buổi Nặng của hôm nay đặt thẳng vào DB.
         //    Cự ly vượt giới hạn và buổi Nặng cách buổi Nặng chưa đủ 48 giờ bị từ chối.
@@ -84,7 +84,7 @@ class TrainingEndToEndTest extends TrainingTestBase {
         assertThat(evaluated.rating()).isEqualTo(4);
         assertThat(evaluated.videoUrls()).containsExactly("https://video.test/a.mp4");
         assertThat(titlesOf(trainer)).anyMatch(t -> t.startsWith("Đề xuất hạ giai đoạn"));
-        assertThat(planService.get(plan.id(), auth(trainer)).phase()).isEqualTo(TrainingPhase.BUILD);
+        assertThat(planService.get(plan.id(), auth(trainer)).templateName()).isEqualTo("Tăng tải - Nâng cao");
 
         // 7. job bỏ lỡ: buổi Nhẹ của ngày mai quá hạn
         assertThat(sessionService.markMissed(THURSDAY)).isEqualTo(1);

@@ -236,6 +236,17 @@ class TrainingJobsTest extends TrainingTestBase {
     }
 
     @Test
+    void aPlanWithoutPhaseStillRemindsAndNamesThePlan() {
+        Horse h = horse("HF2085", "Không Giai Đoạn", 5, HealthStatus.ELIGIBLE);
+        TrainingPlan p = plan(h, TrainingPhase.BASE, today.minusDays(20), today.plusDays(3));
+        p.setPhase(null); // giáo án tạo từ mẫu không có giai đoạn
+        plans.saveAndFlush(p);
+
+        assertThat(coverageService.check(today).plansEndingSoon()).isEqualTo(1);
+        assertThat(titlesLike(trainer, "Không Giai Đoạn")).isEqualTo(1);
+    }
+
+    @Test
     void theMorningJobRunsCoverageAndTheLockSweep() {
         horseWhosePlanEnded("HF2090", 4);
         horse.setTrainingLocked(true);

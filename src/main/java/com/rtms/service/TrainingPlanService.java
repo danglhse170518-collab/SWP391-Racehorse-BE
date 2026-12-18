@@ -15,6 +15,7 @@ import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.PlanStatus;
 import com.rtms.entity.enums.RoleCode;
+import com.rtms.entity.enums.ServicePackage;
 import com.rtms.entity.enums.SessionStatus;
 import com.rtms.entity.enums.TrainingPhase;
 import com.rtms.exception.ApiException;
@@ -61,6 +62,7 @@ public class TrainingPlanService {
     private final TrainingSessionPresenter presenter;
     private final TrainingShiftService shifts;
     private final java.time.Clock clock;
+    private final PackageSettings packageSettings;
 
     /** Ngựa Đủ điều kiện nhưng chưa có giáo án, kèm ngày giáo án gần nhất kết thúc (null nếu chưa từng có). */
     public record Gap(Horse horse, LocalDate lastCovered) {
@@ -74,8 +76,17 @@ public class TrainingPlanService {
     /** {@code editable} = true khi người xem là Head Trainer. */
     @Transactional(readOnly = true)
     public List<TrainingTemplateResponse> listTemplates(com.rtms.config.security.AuthUser actor) {
+        return listTemplates(actor, null);
+    }
+
+    /** Lọc theo gói khi {@code servicePackage} có giá trị (mẫu chưa có gói không nằm trong kết quả lọc). */
+    @Transactional(readOnly = true)
+    public List<TrainingTemplateResponse> listTemplates(com.rtms.config.security.AuthUser actor,
+                                                        com.rtms.entity.enums.ServicePackage servicePackage) {
         boolean editable = actor != null && actor.role() == com.rtms.entity.enums.RoleCode.HEAD_TRAINER;
-        return templates.findByActiveTrueOrderByIdAsc().stream().map(t -> TrainingTemplateResponse.from(t, editable)).toList();
+        List<TrainingPlanTemplate> found = servicePackage == null ? templates.findByActiveTrueOrderByIdAsc()
+                : templates.findByActiveTrueAndServicePackageOrderByIdAsc(servicePackage);
+        return found.stream().map(t -> TrainingTemplateResponse.from(t, editable)).toList();
     }
 
     // ---- lập giáo án ---------------------------------------------------------------------------------
@@ -98,6 +109,7 @@ public class TrainingPlanService {
                     + " ngày (tính cả ngày bắt đầu và ngày kết thúc).");
         }
         checkHorseCanTrain(horse);
+        checkTemplatePackage(horse, template);
         checkRecoveryAfterLock(horse, template);
         TrainingPlan plan = TrainingPlan.builder().horse(horse).trainer(horse.getTrainer()).template(template)
                 .phase(template.getPhase()).startDate(request.startDate()).endDate(request.endDate())
@@ -105,6 +117,8 @@ public class TrainingPlanService {
                 .status(PlanStatus.ACTIVE).build();
         plan.copyParametersFrom(template, false);
         applyOverrides(plan, request);
+        checkPackageLimits(horse, plan.getSessionsPerWeek(), plan.getMinDistanceM(), plan.getMaxDistanceM(),
+                plan.getLightPct(), plan.getMediumPct(), plan.getHeavyPct());
         checkPlanAge(horse, plan, request.startDate());
         if (plans.existsActiveOverlapping(horse.getId(), request.startDate(), request.endDate())) {
             throw ApiException.conflict("Ngựa đã có giáo án đang áp dụng trùng thời gian này.");
@@ -139,16 +153,38 @@ public class TrainingPlanService {
         }
     }
 
-    /** BR-61: giáo án đầu tiên sau khi gỡ khoá phải bắt đầu bằng giai đoạn Hồi phục. */
+    /**
+     * Mẫu phải có gói; ngựa Cơ bản chỉ dùng mẫu Cơ bản, ngựa Nâng cao dùng cả hai. Ngựa chưa ghi gói được coi là
+     * Nâng cao ({@link Horse#effectivePackage()}).
+     */
+    private static void checkTemplatePackage(Horse horse, TrainingPlanTemplate template) {
+        if (template.getServicePackage() == null) {
+            throw ApiException.conflict("TEMPLATE_PACKAGE_REQUIRED", "Giáo án mẫu \"" + template.getName()
+                    + "\" chưa chọn gói dịch vụ. Vui lòng chọn gói cho mẫu trước khi áp dụng.");
+        }
+        if (horse.effectivePackage() == ServicePackage.BASIC && template.getServicePackage() != ServicePackage.BASIC) {
+            throw ApiException.badRequest("Giáo án mẫu \"" + template.getName() + "\" thuộc "
+                    + template.getServicePackage().label() + ", không áp dụng cho ngựa " + ServicePackage.BASIC.label() + ".");
+        }
+    }
+
+    /** Giới hạn của gói thực tế của ngựa cho bộ thông số của giáo án (tạo, ghi đè, sửa). */
+    private void checkPackageLimits(Horse horse, Integer sessionsPerWeek, Integer minDistance, Integer maxDistance,
+                                    Integer light, Integer medium, Integer heavy) {
+        PackageTrainingRules.validate(horse.effectivePackage(), sessionsPerWeek, minDistance, maxDistance, light,
+                medium, heavy, packageSettings.basicMaxSessionsPerWeek());
+    }
+
+    /** BR-61: giáo án đầu tiên sau khi gỡ khoá phải dùng mẫu hồi phục. */
     private void checkRecoveryAfterLock(Horse horse, TrainingPlanTemplate template) {
-        if (template.getPhase() == TrainingPhase.RECOVERY) return;
+        if (template.isRecovery()) return;
         LocalDateTime lifted = lockService.lastLiftedAt(horse.getId()).orElse(null);
         if (lifted == null) return;
         boolean planSinceLift = plans.findFirstByHorse_IdOrderByCreatedAtDescIdDesc(horse.getId())
                 .map(p -> p.getCreatedAt() != null && !p.getCreatedAt().isBefore(lifted)).orElse(false);
         if (!planSinceLift) {
             throw ApiException.badRequest("Ngựa vừa được gỡ khoá huấn luyện nên giáo án kế tiếp phải bắt đầu "
-                    + "bằng giai đoạn Hồi phục.");
+                    + "bằng mẫu Hồi phục.");
         }
     }
 
@@ -174,20 +210,7 @@ public class TrainingPlanService {
         boolean overridden = r.name() != null || r.minAgeYears() != null || r.sessionsPerWeek() != null
                 || r.minDistanceM() != null || r.maxDistanceM() != null || r.lightPct() != null
                 || r.mediumPct() != null || r.heavyPct() != null;
-        if (overridden) {
-            plan.setCustomized(true);
-            checkParameters(plan.getMinDistanceM(), plan.getMaxDistanceM(), plan.getLightPct(), plan.getMediumPct(),
-                    plan.getHeavyPct());
-        }
-    }
-
-    private static void checkParameters(Integer minDistance, Integer maxDistance, Integer light, Integer medium, Integer heavy) {
-        if (minDistance != null && maxDistance != null && minDistance > maxDistance) {
-            throw ApiException.badRequest("Cự ly tối thiểu không được lớn hơn cự ly tối đa.");
-        }
-        if (light != null && medium != null && heavy != null && light + medium + heavy != 100) {
-            throw ApiException.badRequest("Tổng tỷ lệ Nhẹ, Vừa, Nặng phải bằng 100%.");
-        }
+        if (overridden) plan.setCustomized(true);
     }
 
     // ---- sửa giáo án ---------------------------------------------------------------------------------
@@ -217,7 +240,8 @@ public class TrainingPlanService {
             throw ApiException.badRequest("Giáo án phải kéo dài tối thiểu " + MIN_PLAN_DAYS
                     + " ngày (tính cả ngày bắt đầu và ngày kết thúc).");
         }
-        checkParameters(r.minDistanceM(), r.maxDistanceM(), r.lightPct(), r.mediumPct(), r.heavyPct());
+        checkPackageLimits(plan.getHorse(), r.sessionsPerWeek(), r.minDistanceM(), r.maxDistanceM(), r.lightPct(),
+                r.mediumPct(), r.heavyPct());
         if (plans.existsActiveOverlappingExcluding(plan.getHorse().getId(), plan.getStartDate(), r.endDate(), plan.getId())) {
             throw ApiException.conflict("Ngựa đã có giáo án đang áp dụng trùng thời gian này.");
         }

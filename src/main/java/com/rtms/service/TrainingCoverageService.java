@@ -66,12 +66,19 @@ public class TrainingCoverageService {
         return horse.getCreatedAt() == null ? null : horse.getCreatedAt().toLocalDate();
     }
 
+    /** Tên giáo án (hoặc tên mẫu); giáo án không có giai đoạn nên không dùng phase. */
+    private static String planLabel(TrainingPlan plan) {
+        String name = plan.getName() != null && !plan.getName().isBlank() ? plan.getName()
+                : plan.getTemplate() == null ? null : plan.getTemplate().getName();
+        return name == null ? "" : " \"" + name + "\"";
+    }
+
     private int remindPlansEnding(LocalDate day) {
         int reminded = 0;
         for (TrainingPlan plan : planService.activePlansEndingOn(day.plusDays(settings.renewReminderDays()))) {
             Horse horse = plan.getHorse();
             if (notifier.notifyOnce(plan.getTrainer(), "Giáo án của " + horse.getName() + " sắp hết hạn",
-                    "Giáo án " + plan.getPhase().label() + " của ngựa " + horse.getName() + " kết thúc ngày "
+                    "Giáo án" + planLabel(plan) + " của ngựa " + horse.getName() + " kết thúc ngày "
                             + TrainingAccess.date(plan.getEndDate()) + ". Vui lòng chuẩn bị giáo án tiếp theo.",
                     LINK_PLANS, day.atStartOfDay())) {
                 reminded++;

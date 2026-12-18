@@ -42,6 +42,29 @@ class TrainingPlanUpdateControllerTest extends TrainingControllerTestBase {
     }
 
     @Test
+    void basicHorsePlanCannotBeEditedBeyondThePackage() throws Exception {
+        horse.setServicePackage(com.rtms.entity.enums.ServicePackage.BASIC);
+        horses.saveAndFlush(horse);
+        TrainingPlan plan = plan(horse, TrainingPhase.BASE, TODAY, TODAY.plusDays(28));
+        Map<String, Object> b = body(plan, 20); // heavyPct = 20
+        mvc.perform(withBody(put("/api/training-plans/" + plan.getId()).with(as(trainer)), b))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Nhẹ hoặc Vừa")));
+
+        b.put("lightPct", 70);
+        b.put("mediumPct", 30);
+        b.put("heavyPct", 0);
+        b.put("sessionsPerWeek", 4);
+        mvc.perform(withBody(put("/api/training-plans/" + plan.getId()).with(as(trainer)), b))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("tối đa 3 buổi")));
+
+        b.put("sessionsPerWeek", 3);
+        mvc.perform(withBody(put("/api/training-plans/" + plan.getId()).with(as(trainer)), b))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void otherRolesAreForbidden() throws Exception {
         TrainingPlan plan = plan(horse, TrainingPhase.BASE, TODAY, TODAY.plusDays(28));
         for (var u : new com.rtms.entity.User[]{vet, manager, groom, owner, otherTrainer}) {

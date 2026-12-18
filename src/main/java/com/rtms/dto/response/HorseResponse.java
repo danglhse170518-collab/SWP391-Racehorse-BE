@@ -44,7 +44,7 @@ public record HorseResponse(
         String stableAreaName,
         ParentInfo sire,
         ParentInfo dam,
-        /** Gói dịch vụ: BASIC hoặc ADVANCED (ngựa cũ chưa chọn gói được tính là ADVANCED). */
+        /** Gói dịch vụ đã ghi: BASIC hoặc ADVANCED; null = chưa rõ gói (luật huấn luyện vẫn coi là ADVANCED). */
         String servicePackage,
         String servicePackageLabel
 ) {
@@ -91,8 +91,8 @@ public record HorseResponse(
                 h.getStall() == null ? null : h.getStall().getArea().getName(),
                 parent(h.getSire()),
                 parent(h.getDam()),
-                h.effectivePackage().name(),
-                h.effectivePackage().label()
+                h.getServicePackage() == null ? null : h.getServicePackage().name(),
+                h.getServicePackage() == null ? null : h.getServicePackage().label()
         );
     }
 }
