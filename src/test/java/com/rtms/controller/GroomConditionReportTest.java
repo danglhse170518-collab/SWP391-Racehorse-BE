@@ -60,19 +60,21 @@ class GroomConditionReportTest extends TrainingTestBase {
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].link").value("/vet/incidents/" + id))
                 .andExpect(jsonPath("$.items[0].read").value(false));
-        mvc.perform(get(INBOX).with(as(otherVet))).andExpect(jsonPath("$.totalItems").value(0));
+        // Chưa có ca trực nào: báo cho mọi bác sĩ đang hoạt động (VetDutyService.onCall trả null).
+        mvc.perform(get(INBOX).with(as(otherVet))).andExpect(jsonPath("$.totalItems").value(1));
         mvc.perform(get(INBOX).with(as(owner))).andExpect(status().isForbidden());
         assertThat(horse.getHealthStatus()).isEqualTo(HealthStatus.ELIGIBLE);
         assertThat(horse.isTrainingLocked()).isFalse();
     }
 
     @Test
-    void rejectsReportWhenNoActiveVetCanReceiveIt() throws Exception {
+    void reportStillSavedAndManagerAlertedWhenNoActiveVetCanReceiveIt() throws Exception {
+        // Từ f2d3ee3 không còn chặn 409: báo cáo vẫn lưu, Club Manager được báo chưa có bác sĩ trực.
         users.findByRole_CodeAndActiveTrue(RoleCode.VETERINARIAN).forEach(v -> v.setActive(false));
         mvc.perform(post(REPORT).with(as(groom)).contentType("application/json").content(report("Bỏ ăn")))
-                .andExpect(status().isConflict());
+                .andExpect(status().isCreated());
         mvc.perform(get("/api/incidents").with(as(groom)).param("horseId", horse.getId().toString()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(1));
     }
 
     @Test
