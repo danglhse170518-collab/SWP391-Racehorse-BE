@@ -816,7 +816,10 @@ Lịch của bác sĩ phụ trách có mục `FOLLOW_UP` với `sourceId` là ID
 Bác sĩ xem `GET /api/horses/{id}/injury-checks?weekOf=2026-12-16`. Trường `days` là danh sách ngày cần theo dõi trong đợt hiện tại. `history` lưu các phiếu của tuần đã chọn, kể cả sau khi mở khóa. Lịch bác sĩ phụ trách trả về `dailyChecks` riêng, gồm ngày, ngựa, mã phiếu mới nhất, kết luận và trạng thái. Hiển thị cả Chủ nhật để theo dõi liên tục, không tạo ca khám định kỳ hay tiêm phòng.
 
 - `DUE` cần kiểm tra hôm nay, `MISSED` đã qua ngày mà không có phiếu, `UPCOMING` dự kiến, `DONE` đã ghi nhận. DONE chưa có nghĩa là đủ điều kiện tập lại.
-- `POST /api/horses/{id}/injury-checks` lưu phiếu mới bằng thời gian máy chủ theo giờ Việt Nam và tài khoản đăng nhập. Bác sĩ phụ trách hoặc bác sĩ trực được chỉ định có thể ghi nhận. Khi chưa phân công bác sĩ chính, bác sĩ đang hoạt động có thể ghi nhận. Không ghi lùi ngày. Có thể đánh giá lại trong ngày, các phiên bản cũ được giữ nguyên.
+- `POST /api/horses/{id}/injury-checks` lưu phiếu mới bằng thời gian máy chủ theo giờ Việt Nam và tài khoản đăng nhập. Bác sĩ phụ trách hoặc bác sĩ trực được chỉ định có thể ghi nhận. Khi chưa phân công bác sĩ chính, bác sĩ đang hoạt động có thể ghi nhận. Có thể gửi thêm `checkDate=YYYY-MM-DD&shift=MORNING|AFTERNOON` để bảo đảm ca hiện tại chưa thay đổi. Có thể đánh giá lại trong ngày, các phiên bản cũ được giữ nguyên.
+- `POST /api/horses/{id}/injury-checks/supplements?checkDate=YYYY-MM-DD&shift=MORNING` dùng cùng body như phiếu thường. Gửi thêm `planId` nếu ca có mẫu. Chỉ nhận ca đã qua thuộc ngày theo dõi bị bỏ sót của đợt hiện tại. Ca có mẫu phải có trạng thái MISSED. Không ghi trùng hoặc ghi trước ca. Với lịch không chia ca, bác sĩ chọn ca thực tế và chỉ bổ sung khi ngày còn thiếu phiếu.
+- Nhóm phiếu theo `history[].checkDate` và `shift`, không theo ngày nhập `checkedAt`. Cờ `supplemental` phân biệt phiếu ghi bổ sung. Phiếu này không thay thế kiểm tra hiện tại khi gỡ khóa. `days[].shift` là ca cố định nếu có, `days[].shifts` chứa mẫu từng ca. Khi triển khai thủ công, chạy V23__injury_check_supplements.sql trước.
+- API hoàn thành chăm sóc dự phòng và tái khám từ chối lịch chưa đến hạn. Lịch quá hạn ghi nhận thời điểm thực hiện thực tế khi xác nhận.
 
 ```json
 {

@@ -98,7 +98,7 @@ Trang hồ sơ gồm tiêu đề ngựa, bác sĩ chính, trạng thái khóa, n
 
 ### 8.1. Màn hình checklist
 
-Dùng `GET /api/horses/{id}/injury-checks?weekOf=YYYY-MM-DD`. Trên cùng là dải 7 ngày. Chọn ngày hiển thị các ca trong `days[].shifts`. Mỗi ca có giai đoạn, danh sách cần kiểm tra, trạng thái và nút “Ghi nhận” hoặc “Xem phiếu”. Nếu chưa có mẫu, cho tạo phiếu tự do trong ngày. Không cho nhập bù ngày cũ hoặc ghi kết quả trước ngày.
+Dùng `GET /api/horses/{id}/injury-checks?weekOf=YYYY-MM-DD`. Trên cùng là dải 7 ngày. Chọn ngày hiển thị các ca trong `days[].shifts`. Mỗi ca có giai đoạn, danh sách cần kiểm tra, trạng thái và nút “Ghi nhận” hoặc “Xem phiếu”. Nếu chưa có mẫu, cho tạo phiếu tự do trong ngày. Với ca MISSED, cho phép ghi bổ sung qua `POST /api/horses/{id}/injury-checks/supplements?checkDate=YYYY-MM-DD&shift=MORNING` và kèm planId khi có mẫu. Nhóm lịch sử theo checkDate, hiển thị checkedAt là thời điểm bác sĩ nhập phiếu. Không hoàn thành ngày hoặc ca tương lai.
 
 | Giá trị | Nhãn | Hành động |
 |---|---|---|

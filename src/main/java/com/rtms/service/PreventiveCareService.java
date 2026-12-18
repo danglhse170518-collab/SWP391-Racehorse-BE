@@ -95,6 +95,9 @@ public class PreventiveCareService {
         PreventiveCare item = open(id);
         requireActive(item.getHorse());
         var completedAt = LocalDateTime.now(ZoneId.of(TIME_ZONE));
+        if (item.getDueDate().isAfter(completedAt.toLocalDate())) {
+            throw ApiException.conflict("Chưa đến ngày thực hiện lịch chăm sóc.");
+        }
         validateVaccinationDay(item.getType(), completedAt.toLocalDate());
         item.setStatus(Status.COMPLETED);
         item.setCompletedAt(completedAt);

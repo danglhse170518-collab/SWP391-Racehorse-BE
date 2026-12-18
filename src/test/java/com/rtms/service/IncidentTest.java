@@ -59,6 +59,8 @@ class IncidentTest extends TrainingTestBase {
         }
         assertThat(timetable.week(due, null, auth(vet)).slots().stream().flatMap(s -> s.tasks().stream()))
                 .anyMatch(t -> t.type().equals("FOLLOW_UP") && exam.id().equals(t.sourceId()));
+        // The primary doctor can complete this appointment once it is due.
+        medicalRecords.findById(exam.id()).orElseThrow().setFollowUpDate(TODAY);
         treatment.record(horse.getId(), auth(vet), json.readValue("""
                 {"diagnosis":"Theo dõi thêm, chưa hẹn ngày","recovered":false}
                 """, TreatmentExamRequest.class));
