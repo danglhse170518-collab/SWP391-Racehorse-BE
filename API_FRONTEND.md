@@ -472,7 +472,7 @@ Club Manager chọn khu chuồng, ngày bắt đầu và ca khám thứ Hai. M�
 | Vai trò | API | Cách dùng |
 |---|---|---|
 | Club Manager | `GET /api/stable-areas` | Bỏ các khu có `medicineStore=true`. |
-| Club Manager | `GET /api/routine-exams/plans` | Trả `today`, `plans` và `rounds` từ đầu tuần đến hết thứ Hai kế tiếp. Mỗi lượt có `areaId`, `areaName`, `scheduledFor`, `shiftType` và danh sách `onDuty` gồm mã, tên các bác sĩ trực. |
+| Club Manager | `GET /api/routine-exams/plans` | Trả `today`, `areas` (id, name của mọi khu nuôi, kể cả khu chưa có kế hoạch, trừ kho thuốc), `plans` và `rounds` từ đầu tuần đến hết thứ Hai kế tiếp. Ghép theo `areas[].id = plans[].areaId = rounds[].areaId`. Lưu hoặc dừng riêng từng khu và giữ bản nháp khu khác. Mỗi lượt có `areaId`, `areaName`, `scheduledFor`, `shiftType` và danh sách `onDuty` gồm mã, tên các bác sĩ trực. |
 | Club Manager | `PUT /api/routine-exams/plans/{areaId}` | Tạo hoặc thay toàn bộ cấu hình bằng JSON trên. Dùng ngày hiện tại hoặc tương lai khi tạo. Khi sửa có thể giữ ngày bắt đầu cũ. |
 | Club Manager | `DELETE /api/routine-exams/plans/{areaId}` | Dừng lặp. Gỡ các lượt từ hôm nay chưa có kết quả. Lượt đã ghi phiếu và lịch sử vẫn được giữ. |
 | Bác sĩ | `GET /api/routine-exams/schedule` | Xem các ngựa cần khám ở khu thuộc đúng ca đang được giao. Chủ nhật xem được cả lịch thứ Hai hôm sau. Nhóm theo `areaId` và `scheduledFor`, hiện `shiftType`, `onDuty` và trạng thái `UPCOMING`, `DUE`, `OVERDUE` hoặc `COMPLETED`. |
@@ -664,10 +664,10 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 ### Nhập chuồng và chăm sóc dự phòng
 
 - POST /api/admissions/{id}/exam nhận thêm heartRateBpm, respiratoryRate, temperatureC và ba ngày lastVaccinationDate, lastDewormingDate, lastFarrierDate. Gửi đủ bộ ba chỉ số hoặc bỏ cả bộ nếu dùng client cũ. Phí khám nhập chuồng chỉ được ghi khi nhận ngựa. Khám định kỳ, khám sự cố và tái khám nhận examFee tùy chọn.
-- Khi nhận ngựa, mỗi ngày chăm sóc đã biết tạo một lịch standardInterval. Tiêm phòng sau 6 tháng, tẩy giun sau 3 tháng và chăm sóc móng sau 6 tuần. Đọc từ care.vaccination_months, care.deworming_months và care.farrier_weeks trong system_settings.
+- Khi nhận ngựa, mỗi ngày chăm sóc đã biết tạo một lịch standardInterval. Nếu Manager chưa chọn chu kỳ theo ngày, mặc định tiêm phòng sau 6 tháng, tẩy giun sau 3 tháng và chăm sóc móng sau 6 tuần. Đọc từ care.vaccination_months, care.deworming_months và care.farrier_weeks trong system_settings.
 - Bác sĩ tạo lịch qua POST /api/preventive-care với {"horseId":12,"type":"VACCINATION","schedule":{"dueDate":"2030-02-10","repeatEveryDays":90,"note":"Tiêm nhắc"}}. Có ba loại VACCINATION, DEWORMING và FARRIER. Bỏ repeatEveryDays để tạo lịch thủ công một lần.
 - Bác sĩ và quản lý xem GET /api/preventive-care với horseId và status tùy chọn. Giao diện tô đỏ lịch có overdue bằng true. Bác sĩ sửa qua PUT /api/preventive-care/{id} với nội dung schedule, hoàn tất qua POST /api/preventive-care/{id}/complete hoặc hủy qua POST /api/preventive-care/{id}/cancel.
-- Hệ thống nhắc lúc 07:00 giờ Việt Nam trước hạn 7 ngày và 1 ngày. Lịch đến hạn chưa được nhắc lần cuối sẽ được nhắc bù một lần. Người nhận là bác sĩ phụ trách hoặc nhóm bác sĩ đang hoạt động nếu chưa có bác sĩ phù hợp. Chu kỳ kế tiếp tính từ ngày thực hiện.
+- Hệ thống nhắc lúc 07:00 giờ Việt Nam theo hai mốc của Manager (mặc định trước hạn 7 ngày và 1 ngày). Lịch đến hạn chưa được nhắc lần cuối sẽ được nhắc bù một lần. Người nhận là bác sĩ phụ trách hoặc nhóm bác sĩ đang hoạt động nếu chưa có bác sĩ phù hợp. Chu kỳ kế tiếp tính từ ngày thực hiện.
 
 ## Flow 02 · Kết quả buổi tập và phiên đăng nhập (change `flow2-evaluation-visibility`)
 
@@ -943,3 +943,25 @@ Không bắt đầu hoặc hẹn vào Chủ nhật. Lịch lặp bỏ qua Chủ 
 | CLOSED | Kết thúc theo dõi. |
 
 Lịch tuần trả thêm `attention` cho REVIEW_REQUIRED, OVERDUE và WAITING_UNLOCK. Hiển thị riêng các mục này ngay cả khi không có lịch trong tuần. Hết đợt không tự mở khóa, hủy đơn thuốc hoặc kết thúc công việc của Groom.
+
+## Manager · Cài đặt chăm sóc y tế
+
+Chỉ CLUB_MANAGER được gọi `GET /api/settings/medical-care` và `PUT /api/settings/medical-care`. GET trả cấu hình trực tiếp. PUT thay toàn bộ cấu hình và trả giá trị đã lưu. Ví dụ dữ liệu khi Manager chọn chu kỳ theo ngày.
+
+```json
+{
+  "vaccinationDays": 180,
+  "dewormingDays": 90,
+  "farrierDays": 42,
+  "vaccinationRestDays": 3,
+  "vaccinationMonitoringDays": 3,
+  "reminderFirstDays": 7,
+  "reminderLastDays": 1
+}
+```
+
+- Ba chu kỳ đầu nhận 1–3650 ngày. Gửi null để trở về cấu hình tháng hoặc tuần. Luôn gửi đủ ba trường để tránh vô tình xóa tùy chỉnh. Các lịch đã tạo giữ nguyên ngày hẹn. Đơn có repeatEveryDays riêng tiếp tục dùng chu kỳ riêng.
+- Hai khoảng sau tiêm nhận 0–3650 ngày, mặc định 0 (tắt). Ngày xác nhận tiêm là ngày thứ nhất. Phiếu trả restUntil và monitorUntil là ngày cuối cùng tính cả ngày đó. Ví dụ 3 ngày kể từ 18/12 thì nghỉ hết 20/12. Đổi cấu hình không thay đổi phiếu đã hoàn thành.
+- Không cho tạo, sửa vào ngày nghỉ, bắt đầu hoặc xác nhận đã tập trong thời gian nghỉ. Các buổi đặt trước vẫn giữ trên lịch để HLV dời hoặc hủy. Khóa chấn thương độc lập.
+- Hai mốc nhắc tính bằng số ngày trước hạn. Mốc đầu lớn hơn mốc cuối, tối đa 3650. Mốc cuối tối thiểu 0 (đúng ngày). Các thông báo đã gửi giữ nguyên cờ đã nhắc.
+- Khi quản lý schema bằng SQL, áp dụng V24__vaccination_windows.sql trước khi chạy bản mới nếu hai cột chưa tồn tại.

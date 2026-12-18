@@ -24,6 +24,7 @@ public class GroomTimetableService {
     private final PrescriptionRepository prescriptions;
     private final CareTaskSettings settings;
     private final Clock clock;
+    private final PreventiveCareRepository preventive;
 
     public record Animal(Long id, String code, String name, String stall, boolean covering) {}
     public record Work(String type, String label, Long sourceId, Animal horse, LocalTime time,
@@ -55,6 +56,7 @@ public class GroomTimetableService {
         var existing = tasks.findByTaskDateBetween(start, end);
         var training = sessions.findByGroom_IdAndSessionDateBetween(id, start, end);
         var plans = new HashMap<Long, List<DietPlan>>();
+        var monitoring = preventive.monitoring(start, end.plusDays(1).atStartOfDay());
         var days = new ArrayList<Day>();
         for (LocalDate day : start.datesUntil(end.plusDays(1)).toList()) {
             boolean off = leave.stream().anyMatch(l -> !l.getStartDate().isAfter(day)
@@ -102,8 +104,10 @@ public class GroomTimetableService {
             }
             if (!day.isBefore(today)) {
                 for (var horse : animals) {
+                    boolean afterShot = monitoring.stream().anyMatch(p -> p.getHorse().getId().equals(horse.id())
+                            && !day.isBefore(p.getCompletedAt().toLocalDate()) && !day.isAfter(p.getMonitorUntil()));
                     for (var hour : List.of(7, 16)) {
-                        work.add(new Work("OBSERVATION", "Kiểm tra tình trạng, báo bất thường nếu có",
+                        work.add(new Work("OBSERVATION", afterShot ? "Theo dõi sau tiêm, báo bất thường nếu có" : "Kiểm tra tình trạng, báo bất thường nếu có",
                                 null, horse, LocalTime.of(hour, 0), null, "PROJECTED"));
                     }
                 }

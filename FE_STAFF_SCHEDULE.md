@@ -210,3 +210,13 @@ Không bắt đầu hoặc hẹn vào Chủ nhật. Lịch lặp bỏ qua Chủ 
 | CLOSED | Kết thúc theo dõi. |
 
 Lịch tuần trả thêm `attention` cho REVIEW_REQUIRED, OVERDUE và WAITING_UNLOCK. Hiển thị riêng các mục này ngay cả khi không có lịch trong tuần. Hết đợt không tự mở khóa, hủy đơn thuốc hoặc kết thúc công việc của Groom.
+
+## Cài đặt sau tiêm
+
+Manager xem và lưu 7 giá trị qua GET và PUT `/api/settings/medical-care` theo API_FRONTEND.md. Trong lịch bác sĩ, POST_VACCINATION là nhắc theo dõi dự kiến trong ca chăm sóc, sourceId trỏ đến phiếu tiêm. Không hiện nút xác nhận tiêm lần nữa. Lịch Groom dùng nhãn theo dõi sau tiêm trên OBSERVATION lúc 07:00 và 16:00. Khoảng này độc lập với checklist bệnh án và không biến Chủ nhật thành ca khám thường.
+
+## Manager · Kế hoạch khám định kỳ từng khu
+
+Dùng GET `/api/routine-exams/plans`. Duyệt areas theo tên và nối plans, rounds theo areaId. Khu thiếu plan vẫn có thể thiết lập. Mỗi khu chọn ngày áp dụng và ca MORNING hoặc AFTERNOON vào thứ Hai hằng tuần. Hiện bác sĩ theo onDuty của lượt thực tế, kể cả khi chưa có người trực. Thêm ca trực sẽ ảnh hưởng các khu cùng ngày và ca.
+
+Lưu riêng bằng PUT `/api/routine-exams/plans/{areaId}` với `{"startDate":"2030-02-11","intervalWeeks":1,"shifts":{"MONDAY":"MORNING"}}`. Dừng bằng DELETE cùng đường dẫn. Giữ nguyên lượt đã có phiếu và các khu còn lại.

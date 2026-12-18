@@ -37,6 +37,9 @@
     .badge { display: inline-block; padding: .1rem .5rem; border-radius: 1rem; font-size: .85rem; background: #e3efe6; color: #21553e; white-space: nowrap; }
     #routine-admin summary { font-size: 1.25rem; font-weight: 650; color: #21553e; cursor: pointer; }
     #routine-config { margin-top: 1rem; overflow-wrap: anywhere; }
+    #routine-config .area-plan { border: 1px solid #cbdacf; padding: 0 1rem 1rem; border-radius: .65rem; margin: 1rem 0; }
+    #routine-config .area-plan h3 { margin: 0 auto 0 0; }
+    #routine-config .area-plan small { color: #885311; }
     #routine-config .round { border-top: 1px solid #d5ded2; padding: .75rem 0; }
     #routine-config .round .row { margin: .25rem 0 0; }
     #routine-config .row label { flex: 1 1 14rem; }
@@ -184,6 +187,37 @@
     </div>
     <article id="detail" hidden></article>
   </section>
+  <section id="medical-admin" hidden>
+    <h2>Cài đặt · Chăm sóc y tế</h2>
+    <form id="medical-settings">
+      <fieldset>
+        <legend>Chu kỳ chăm sóc (ngày)</legend>
+        <p>Để trống để dùng chu kỳ theo tháng hoặc tuần của câu lạc bộ. Thay đổi áp dụng khi tạo lịch chuẩn tiếp theo. Lịch đã đặt và chu kỳ riêng của bác sĩ được giữ nguyên.</p>
+        <div class="grid">
+          <label>Tiêm phòng<input name="vaccinationDays" type="number" min="1" max="3650" placeholder="Theo cấu hình tháng"></label>
+          <label>Tẩy giun<input name="dewormingDays" type="number" min="1" max="3650" placeholder="Theo cấu hình tháng"></label>
+          <label>Chăm sóc móng<input name="farrierDays" type="number" min="1" max="3650" placeholder="Theo cấu hình tuần"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Sau tiêm phòng</legend>
+        <p>Ngày tiêm là ngày đầu tiên. Nhập 0 để tắt từng mục. Chỉ áp dụng cho những lần tiêm được xác nhận sau khi lưu.</p>
+        <div class="grid">
+          <label>Nghỉ tập (ngày)<input name="vaccinationRestDays" type="number" required min="0" max="3650"></label>
+          <label>Theo dõi (ngày)<input name="vaccinationMonitoringDays" type="number" required min="0" max="3650"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Nhắc lịch chăm sóc dự phòng</legend>
+        <div class="grid">
+          <label>Lần đầu (số ngày trước hạn)<input name="reminderFirstDays" type="number" required min="1" max="3650"></label>
+          <label>Lần cuối (0 là đúng hạn)<input name="reminderLastDays" type="number" required min="0" max="3649"></label>
+        </div>
+      </fieldset>
+      <div class="row"><button type="submit">Lưu cài đặt y tế</button>
+        <button type="button" id="reload-medical">Tải lại cấu hình</button></div>
+    </form>
+  </section>
   <section id="staff-admin" hidden>
     <h2>Quản lý tài khoản nhân viên</h2>
     <form id="staff-create">
@@ -288,6 +322,27 @@
     return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(bytes / (1024 * 1024)) + ' MB';
   }
 
+  async function loadMedicalSettings() {
+    const data = await api('/settings/medical-care');
+    for (const input of byId('medical-settings').querySelectorAll('input')) {
+      input.value = data[input.name] ?? '';
+    }
+  }
+
+  byId('reload-medical').onclick = () => run(loadMedicalSettings);
+  byId('medical-settings').onsubmit = event => {
+    event.preventDefault();
+    const data = Object.fromEntries([...new FormData(event.target)].map(([k,v]) => [k, v === '' ? null : Number(v)]));
+    if (data.reminderFirstDays <= data.reminderLastDays) {
+      notice('Số ngày nhắc lần đầu phải lớn hơn lần cuối.', true);
+      return;
+    }
+    run(async () => {
+      await api('/settings/medical-care', 'PUT', data);
+      notice('Đã lưu cấu hình chăm sóc y tế.');
+    });
+  };
+
   async function run(action) {
     if (busy) return;
     busy = true;
@@ -348,7 +403,7 @@
     byId('routine-settings').open = false;
     byId('routine-config').replaceChildren();
     byId('guest').hidden = false;
-    ['account', 'editor', 'workspace', 'staff-admin', 'staff-credential', 'staff-detail'].forEach(id => byId(id).hidden = true);
+    ['account', 'editor', 'workspace', 'medical-admin', 'staff-admin', 'staff-credential', 'staff-detail'].forEach(id => byId(id).hidden = true);
     ['staff-list', 'staff-credential', 'staff-detail'].forEach(id => byId(id).replaceChildren());
     authPanel('login');
   }
@@ -369,6 +424,12 @@
     byId('workspace').hidden = passwordRequired || !roleNames[role];
     byId('staff-admin').hidden = passwordRequired || role !== 'CLUB_MANAGER';
     byId('routine-admin').hidden = byId('staff-admin').hidden;
+    byId('medical-admin').hidden = byId('staff-admin').hidden;
+    if (!byId('medical-admin').hidden) {
+      byId('medical-settings').reset();
+      try { await loadMedicalSettings(); }
+      catch (error) { notice(error.message, true); }
+    }
     if (!byId('staff-admin').hidden) {
       byId('staff-filters').reset();
       staffFilters = {};

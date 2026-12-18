@@ -52,6 +52,26 @@ class RoutineExamPlanningTest extends TrainingTestBase {
                 """.formatted(monday.plusWeeks(1), weeks, days);
     }
 
+    @Test
+    void managerSeesUnconfiguredAreasAndCanStopOneWithoutChangingAnother() throws Exception {
+        var second = areas.save(StableArea.builder().name("Khu riêng").medicineStore(false).build());
+        var store = areas.save(StableArea.builder().name("Kho riêng").medicineStore(true).build());
+        mvc.perform(get(PLANS).with(as(manager))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.areas[*].id", org.hamcrest.Matchers.hasItem(second.getId())))
+                .andExpect(jsonPath("$.areas[*].id", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(store.getId()))));
+        mvc.perform(put(planPath()).with(as(manager)).contentType("application/json").content(weekly()))
+                .andExpect(status().isOk());
+        mvc.perform(put(PLANS + "/" + second.getId()).with(as(manager)).contentType("application/json")
+                .content(body(1, "\"MONDAY\":\"AFTERNOON\""))).andExpect(status().isOk());
+        assertThat(planning.overview().plans()).hasSize(2);
+        mvc.perform(delete(planPath()).with(as(manager))).andExpect(status().isNoContent());
+        mvc.perform(get(PLANS).with(as(manager))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.plans.length()").value(1))
+                .andExpect(jsonPath("$.plans[0].areaId").value(second.getId()))
+                .andExpect(jsonPath("$.plans[0].shifts.MONDAY").value("AFTERNOON"))
+                .andExpect(jsonPath("$.rounds[0].areaId").value(second.getId()));
+    }
+
     private String weekly() {
         return body(1, "\"MONDAY\":\"MORNING\"");
     }

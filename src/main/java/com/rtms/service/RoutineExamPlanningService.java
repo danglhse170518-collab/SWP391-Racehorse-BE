@@ -49,7 +49,9 @@ public class RoutineExamPlanningService {
     public RoutineExamPlanningResponse overview() {
         LocalDate today = today();
         return new RoutineExamPlanningResponse(today, plans.findAllByOrderByArea_Name().stream().map(Plan::from).toList(),
-                calendarBetween(monday(today), monday(today).plusWeeks(1)));
+                calendarBetween(monday(today), monday(today).plusWeeks(1)),
+                areas.findAllByMedicineStoreFalseOrderByNameAsc().stream()
+                        .map(a -> new RoutineExamPlanningResponse.Area(a.getId(), a.getName())).toList());
     }
 
     public Plan save(Integer areaId, RoutineExamPlanRequest request, AuthUser actor) {

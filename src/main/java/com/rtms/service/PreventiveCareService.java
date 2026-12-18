@@ -41,7 +41,7 @@ public class PreventiveCareService {
                                 @NotNull @jakarta.validation.Valid DatesRequest schedule) {}
     public record View(Long id, Long horseId, String horseName, Type type, Status status, LocalDate dueDate,
                        Integer repeatEveryDays, String note, LocalDateTime completedAt, Long completedBy,
-                       Long nextScheduleId, boolean standardInterval, boolean overdue) {}
+                       Long nextScheduleId, boolean standardInterval, boolean overdue, LocalDate restUntil, LocalDate monitorUntil) {}
 
     // Chỉ gọi khi hồ sơ chuyển sang ADMITTED, sau khi đã phân công bác sĩ.
     void scheduleFromAdmission(MedicalRecord record) {
@@ -101,6 +101,12 @@ public class PreventiveCareService {
         validateVaccinationDay(item.getType(), completedAt.toLocalDate());
         item.setStatus(Status.COMPLETED);
         item.setCompletedAt(completedAt);
+        if (item.getType() == Type.VACCINATION) {
+            var config = settings.medical();
+            var day = completedAt.toLocalDate();
+            if (config.vaccinationRestDays() > 0) item.setRestUntil(day.plusDays(config.vaccinationRestDays() - 1));
+            if (config.vaccinationMonitoringDays() > 0) item.setMonitorUntil(day.plusDays(config.vaccinationMonitoringDays() - 1));
+        }
         item.setCompletedBy(users.getReferenceById(vetId));
         Long nextId = null;
         boolean standard = Boolean.TRUE.equals(item.getStandardInterval());
@@ -127,7 +133,9 @@ public class PreventiveCareService {
     }
 
     public void sendReminders(LocalDate today) {
-        for (PreventiveCare item : care.lockDueReminders(Status.SCHEDULED, today.plusDays(7), today.plusDays(1))) {
+        var config = settings.medical();
+        var first = today.plusDays(config.reminderFirstDays());
+        for (PreventiveCare item : care.lockDueReminders(Status.SCHEDULED, first, today.plusDays(config.reminderLastDays()))) {
             Horse horse = item.getHorse();
             if (horse.getLifeStatus() != LifeStatus.ACTIVE) continue;
             var vet = horse.getVet();
@@ -146,7 +154,7 @@ public class PreventiveCareService {
                 recipients.forEach(recipient -> notifications.notify(recipient, "Lịch chăm sóc dự phòng", content, link));
             }
             var sentAt = LocalDateTime.now(ZoneId.of(TIME_ZONE));
-            if (item.getDueDate().equals(today.plusDays(7))) item.setWeekRemindedAt(sentAt);
+            if (item.getDueDate().equals(first)) item.setWeekRemindedAt(sentAt);
             else item.setRemindedAt(sentAt);
         }
     }
@@ -175,6 +183,7 @@ public class PreventiveCareService {
         return new View(item.getId(), item.getHorse().getId(), item.getHorse().getName(), item.getType(), item.getStatus(),
                 item.getDueDate(), item.getRepeatEveryDays(), item.getNote(), item.getCompletedAt(),
                 vet == null ? null : vet.getId(), nextId, Boolean.TRUE.equals(item.getStandardInterval()),
-                item.getStatus() == Status.SCHEDULED && item.getDueDate().isBefore(LocalDate.now(ZoneId.of(TIME_ZONE))));
+                item.getStatus() == Status.SCHEDULED && item.getDueDate().isBefore(LocalDate.now(ZoneId.of(TIME_ZONE))),
+                item.getRestUntil(), item.getMonitorUntil());
     }
 }

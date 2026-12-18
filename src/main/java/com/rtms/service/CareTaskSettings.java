@@ -1,5 +1,8 @@
 package com.rtms.service;
 
+import com.rtms.exception.ApiException;
+import jakarta.validation.constraints.*;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -22,7 +25,55 @@ public class CareTaskSettings {
 
     private final JdbcTemplate jdbc;
 
+    public record Medical(@Min(1) @Max(3650) Integer vaccinationDays,
+                          @Min(1) @Max(3650) Integer dewormingDays,
+                          @Min(1) @Max(3650) Integer farrierDays,
+                          @NotNull @Min(0) @Max(3650) Integer vaccinationRestDays,
+                          @NotNull @Min(0) @Max(3650) Integer vaccinationMonitoringDays,
+                          @NotNull @Min(1) @Max(3650) Integer reminderFirstDays,
+                          @NotNull @Min(0) @Max(3649) Integer reminderLastDays) {}
+
+    private Integer days(String key) {
+        int value = intValue(key, 0);
+        return value > 0 ? value : null;
+    }
+
+    @Transactional(readOnly = true)
+    public Medical medical() {
+        return new Medical(days("care.vaccination_days"), days("care.deworming_days"), days("care.farrier_days"),
+                intValue("care.vaccination_rest_days", 0), intValue("care.vaccination_monitoring_days", 0),
+                intValue("care.reminder_first_days", 7), intValue("care.reminder_last_days", 1));
+    }
+
+    @Transactional
+    public Medical saveMedical(Medical m) {
+        if (m.reminderFirstDays() <= m.reminderLastDays()) {
+            throw ApiException.badRequest("Số ngày nhắc lần đầu phải lớn hơn lần cuối.");
+        }
+        put("care.vaccination_days", m.vaccinationDays());
+        put("care.deworming_days", m.dewormingDays());
+        put("care.farrier_days", m.farrierDays());
+        put("care.vaccination_rest_days", m.vaccinationRestDays());
+        put("care.vaccination_monitoring_days", m.vaccinationMonitoringDays());
+        put("care.reminder_first_days", m.reminderFirstDays());
+        put("care.reminder_last_days", m.reminderLastDays());
+        return m;
+    }
+
+    private void put(String key, Integer value) {
+        if (value == null) {
+            jdbc.update("delete from system_settings where setting_key = ?", key);
+        } else {
+            jdbc.update("""
+                    insert into system_settings (setting_key, setting_value, description) values (?, ?, ?)
+                    on duplicate key update setting_value = ?
+                    """, key, value.toString(), key, value.toString());
+        }
+    }
+
     public LocalDate nextPreventiveDate(PreventiveCare.Type type, LocalDate from) {
+        Integer override = days("care." + type.name().toLowerCase(java.util.Locale.ROOT) + "_days");
+        if (override != null) return from.plusDays(override);
         return switch (type) {
             case VACCINATION -> from.plusMonths(Math.max(1, intValue("care.vaccination_months", 6)));
             case DEWORMING -> from.plusMonths(Math.max(1, intValue("care.deworming_months", 3)));

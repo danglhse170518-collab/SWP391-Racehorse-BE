@@ -100,6 +100,14 @@ public class VetTimetableService {
                 }
             }
         }
+        for (var shot : preventive.monitoring(start, end.plusDays(1).atStartOfDay())) {
+            if (assigned.stream().noneMatch(h -> h.getId().equals(shot.getHorse().getId()))) continue;
+            for (var slot : careSlots) {
+                if (slot.date.isBefore(shot.getCompletedAt().toLocalDate()) || slot.date.isAfter(shot.getMonitorUntil())) continue;
+                slot.tasks.add(new Task("POST_VACCINATION", shot.getId(), "Theo dõi sau tiêm",
+                        Patient.of(shot.getHorse()), "PROJECTED"));
+            }
+        }
         for (var check : dailyChecks) {
             var p = plans.get(check.horseId());
             var patient = patients.stream().filter(h -> h.id().equals(check.horseId())).findFirst().orElseThrow();
