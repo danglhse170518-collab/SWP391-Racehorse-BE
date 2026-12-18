@@ -64,6 +64,7 @@ public class HorseServiceImpl implements HorseService {
     private final HorseRepository horses;
     private final UserRepository users;
     private final HorseDocumentRepository documents;
+    private final com.rtms.repository.CareTaskRepository careTasks;
     private final CloudinaryService cloudinary;
     private final StallRepository stalls;
     private final AdmissionService admissionService;
@@ -182,6 +183,29 @@ public class HorseServiceImpl implements HorseService {
     @Transactional(readOnly = true)
     public PageResponse<HorseMedicalHistoryResponse> medicalHistory(Long id, AuthUser user, boolean weightsOnly,
                                                                      int page, int size) {
+        requireHistoryAccess(id, user);
+        if (page < 0 || size < 1 || size > 100) {
+            throw ApiException.badRequest("Trang phải từ 0, kích thước trang từ 1 đến 100.");
+        }
+        var pageable = PageRequest.of(page, size);
+        var result = weightsOnly
+                ? medicalRecords.findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(id, pageable)
+                : medicalRecords.findByHorse_IdOrderByExamDateDescIdDesc(id, pageable);
+        return PageResponse.of(result, HorseMedicalHistoryResponse::from);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.List<com.rtms.dto.response.MedicationDoseResponse> medicationDoses(Long id, Long prescriptionId,
+                                                                                    AuthUser user) {
+        requireHistoryAccess(id, user);
+        var now = java.time.LocalDateTime.now();
+        return careTasks.findByHorse_IdAndPrescriptionIdOrderByTaskDateAscDueTimeAsc(id, prescriptionId).stream()
+                .map(t -> com.rtms.dto.response.MedicationDoseResponse.from(t, now)).toList();
+    }
+
+    /** Ai được xem bệnh án của ngựa thì xem được lịch cho thuốc của ngựa đó. */
+    private void requireHistoryAccess(Long id, AuthUser user) {
         if (user.role() == RoleCode.HEAD_TRAINER) {
             accessible(id, user, false);
         } else if (user.role() == RoleCode.VETERINARIAN) {
@@ -196,14 +220,6 @@ public class HorseServiceImpl implements HorseService {
         } else {
             requireRecordAccess(id, user);
         }
-        if (page < 0 || size < 1 || size > 100) {
-            throw ApiException.badRequest("Trang phải từ 0, kích thước trang từ 1 đến 100.");
-        }
-        var pageable = PageRequest.of(page, size);
-        var result = weightsOnly
-                ? medicalRecords.findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(id, pageable)
-                : medicalRecords.findByHorse_IdOrderByExamDateDescIdDesc(id, pageable);
-        return PageResponse.of(result, HorseMedicalHistoryResponse::from);
     }
 
 /**

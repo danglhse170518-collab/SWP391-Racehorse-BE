@@ -47,4 +47,11 @@ public class Prescription {
 
     @Column(name = "end_date")
     private java.time.LocalDate endDate;
+
+    /**
+     * Số giờ uống của ngày bắt đầu đã qua lúc kê đơn. Các liều này dời sang cuối đợt để ngựa uống đủ
+     * dosesPerDay x durationDays liều. null (đơn cũ) = 0.
+     */
+    @Column(name = "skipped_doses")
+    private Integer skippedDoses;
 }

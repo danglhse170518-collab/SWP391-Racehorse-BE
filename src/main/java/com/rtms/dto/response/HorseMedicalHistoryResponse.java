@@ -19,8 +19,11 @@ public record HorseMedicalHistoryResponse(
         Long incidentId, Boolean recovered, BigDecimal examFee, Long vetId,
         List<Medicine> medicines, List<Note> notes, AdmissionHealth admissionHealth) {
 
+/** prescriptionId, giờ uống, đợt thuốc: để xem lịch cho thuốc (GET /api/horses/{id}/medication-doses). */
     public record Medicine(Integer supplyId, String name, String unit, BigDecimal quantity,
-                           String dosage, Integer durationDays, String instructions) {}
+                           String dosage, Integer durationDays, String instructions, Long prescriptionId,
+                           Integer dosesPerDay, BigDecimal doseQuantity, List<java.time.LocalTime> doseTimes,
+                           LocalDate startDate, LocalDate endDate) {}
     public record Note(Long id, String vetName, String note, LocalDateTime createdAt) {}
     public record AdmissionHealth(Integer heartRateBpm, Integer respiratoryRate, BigDecimal temperatureC,
                                   LocalDate lastVaccinationDate, LocalDate lastDewormingDate, LocalDate lastFarrierDate) {
@@ -36,7 +39,9 @@ public record HorseMedicalHistoryResponse(
     public static HorseMedicalHistoryResponse from(MedicalRecord exam) {
         var medicines = exam.getMedicines().stream().map(p -> new Medicine(p.getSupply().getId(),
                 p.getSupply().getName(), p.getSupply().getUnit(), p.getQuantity(), p.getDosage(),
-                p.getDurationDays(), p.getInstructions())).toList();
+                p.getDurationDays(), p.getInstructions(), p.getId(), p.getDosesPerDay(), p.getDoseQuantity(),
+                p.getDosesPerDay() == null ? List.of() : com.rtms.service.CareTaskService.doseTimes(p.getDosesPerDay()),
+                p.getStartDate(), p.getEndDate())).toList();
         var notes = exam.getNotes().stream().map(n -> new Note(n.getId(), n.getVet().getFullName(),
                 n.getNote(), n.getCreatedAt())).toList();
         return new HorseMedicalHistoryResponse(exam.getId(), exam.getExamType(), exam.getExamDate(),

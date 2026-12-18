@@ -42,8 +42,9 @@ class MedicationTaskTest {
     @Autowired PrescriptionService prescriptionService;
     @Autowired SupplyService supplyService;
     @Autowired StallService stallService;
+    @Autowired HorseService horseService;
 
-    User vet, groom, manager;
+    User vet, groom, manager, owner;
     Horse horse;
     Supply medicine;
     StableArea store;
@@ -53,7 +54,7 @@ class MedicationTaskTest {
         vet = user("vet@med.test", RoleCode.VETERINARIAN);
         groom = user("groom@med.test", RoleCode.GROOM);
         manager = user("cm@med.test", RoleCode.CLUB_MANAGER);
-        User owner = user("owner@med.test", RoleCode.HORSE_OWNER);
+        owner = user("owner@med.test", RoleCode.HORSE_OWNER);
         StableArea area = areas.save(StableArea.builder().name("Khu MED").build());
         Stall stall = stalls.save(Stall.builder().area(area).code("MED-01").groom(groom).build());
         horse = horses.save(Horse.builder().code("HMED01").name("Thuốc Test").photoUrl("/h.jpg").sex(HorseSex.MALE)
@@ -115,6 +116,53 @@ class MedicationTaskTest {
     }
 
     @Test
+    void dosesPassedOnThePrescriptionDayMoveToTheEndSoTheHorseGetsEveryDose() {
+        // Kê 1 liều/ngày trong 3 ngày lúc 10:00 (đã qua 08:00): uống ngày 2, 3, 4 thay vì chỉ 2 liều.
+        LocalDate start = LocalDate.now().plusDays(1);
+        MedicalRecord exam = records.save(MedicalRecord.builder().horse(horse).vet(vet).examType(ExamType.INCIDENT)
+                .examDate(start.atTime(10, 0)).build());
+        int skipped = CareTaskService.passedDoses(1, LocalTime.of(10, 0));
+        Prescription p = prescriptions.save(Prescription.builder().record(exam).supply(medicine)
+                .quantity(new BigDecimal("3")).dosage("1 lần/ngày").durationDays(3).dosesPerDay(1)
+                .doseQuantity(BigDecimal.ONE).startDate(start).skippedDoses(skipped)
+                .endDate(CareTaskService.lastDoseDate(start, 1, 3, skipped)).build());
+        assertThat(skipped).isEqualTo(1);
+        assertThat(p.getEndDate()).isEqualTo(start.plusDays(3));
+
+        int total = 0;
+        for (int d = 0; d <= 4; d++) {
+            careTaskService.generateFor(start.plusDays(d));
+            total += medicationTasks(start.plusDays(d)).size();
+        }
+        assertThat(medicationTasks(start)).isEmpty();
+        assertThat(medicationTasks(start.plusDays(3))).hasSize(1);
+        assertThat(total).isEqualTo(3);
+
+        // 2 liều/ngày kê lúc 15:00: liều 08:00 dời, đợt 2 ngày = 4 liều kết thúc 08:00 ngày thứ 3.
+        assertThat(CareTaskService.lastDoseDate(start, 2, 2, CareTaskService.passedDoses(2, LocalTime.of(15, 0))))
+                .isEqualTo(start.plusDays(2));
+    }
+
+    @Test
+    void ownerSeesEachDoseWithTimeStatusAndGroomButOtherOwnersCannot() {
+        LocalDate day = LocalDate.now().plusDays(1);
+        Prescription p = prescription(day, 1, 2, "3");
+        careTaskService.generateFor(day);
+
+        var doses = horseService.medicationDoses(horse.getId(), p.getId(), auth(owner));
+        assertThat(doses).extracting(d -> d.dueTime()).containsExactly(LocalTime.of(8, 0), LocalTime.of(20, 0));
+        assertThat(doses).allSatisfy(d -> {
+            assertThat(d.status()).isEqualTo(CareTaskStatus.PENDING);
+            assertThat(d.groomName()).isEqualTo(groom.getFullName());
+            assertThat(d.plannedQuantity()).isEqualByComparingTo("3");
+        });
+
+        User stranger = user("other@med.test", RoleCode.HORSE_OWNER);
+        assertThatThrownBy(() -> horseService.medicationDoses(horse.getId(), p.getId(), auth(stranger)))
+                .isInstanceOf(com.rtms.exception.ApiException.class);
+    }
+
+    @Test
     void groomConfirmsDoseWithoutTakingStockTwice() {
         prescription(LocalDate.now(), 1, 4, "2");
         careTaskService.generateFor(LocalDate.now());
@@ -135,7 +183,8 @@ class MedicationTaskTest {
 
         Prescription line = exam.getMedicines().getFirst();
         assertThat(line.getDoseQuantity()).isEqualByComparingTo("2");
-        assertThat(line.getEndDate()).isEqualTo(LocalDate.now().plusDays(2));
+        // Giờ uống đã qua hôm nay dời sang cuối đợt: đủ 12 liều, ngày cuối lùi thêm 1 ngày nếu có liều bị dời.
+        assertThat(line.getEndDate()).isEqualTo(LocalDate.now().plusDays(line.getSkippedDoses() > 0 ? 3 : 2));
         long remaining = CareTaskService.doseTimes(4).stream().filter(t -> !t.isBefore(LocalTime.now().withNano(0))).count();
         assertThat(medicationTasks(LocalDate.now())).hasSizeBetween((int) Math.max(0, remaining - 1), (int) remaining);
         assertThat(supplyService.bookQuantity(medicine.getId(), store.getId())).isEqualByComparingTo("76");

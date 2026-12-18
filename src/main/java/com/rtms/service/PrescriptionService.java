@@ -45,10 +45,13 @@ public class PrescriptionService {
                         + perDay + " liều/ngày trong " + item.durationDays() + " ngày.");
             }
             var start = exam.getExamDate().toLocalDate();
+            // Kê đơn hôm nay: giờ uống đã qua dời sang cuối đợt, ngựa vẫn uống đủ số liều đã cấp.
+            int skipped = start.equals(java.time.LocalDate.now())
+                    ? CareTaskService.passedDoses(perDay, java.time.LocalTime.now()) : 0;
             var line = Prescription.builder().record(exam).supply(supply).quantity(item.quantity())
                     .dosage(item.dosage().strip()).durationDays(item.durationDays()).instructions(item.instructions())
-                    .dosesPerDay(perDay).doseQuantity(dose).startDate(start)
-                    .endDate(start.plusDays(item.durationDays() - 1L)).build();
+                    .dosesPerDay(perDay).doseQuantity(dose).startDate(start).skippedDoses(skipped)
+                    .endDate(CareTaskService.lastDoseDate(start, perDay, item.durationDays(), skipped)).build();
             entityManager.persist(line);
             exam.getMedicines().add(line);
             supplies.move(supply, store, item.quantity().negate(), SupplyTxType.PRESCRIPTION, exam.getHorse(),

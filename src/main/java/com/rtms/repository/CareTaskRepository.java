@@ -26,6 +26,8 @@ public interface CareTaskRepository extends JpaRepository<CareTask, Long> {
 
     List<CareTask> findByTaskDate(LocalDate date);
 
+    List<CareTask> findByHorse_IdAndPrescriptionIdOrderByTaskDateAscDueTimeAsc(Long horseId, Long prescriptionId);
+
     boolean existsByTaskDate(LocalDate date);
 
     @Query("""

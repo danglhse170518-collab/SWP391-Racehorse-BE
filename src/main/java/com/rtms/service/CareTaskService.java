@@ -140,8 +140,11 @@ public class CareTaskService {
     private int createDoseTasks(Prescription p, Horse horse, LocalDate date, java.time.LocalTime notBefore,
                                 Set<String> existing) {
         int created = 0;
-        for (java.time.LocalTime due : doseTimes(p.getDosesPerDay())) {
+        List<java.time.LocalTime> times = doseTimes(p.getDosesPerDay());
+        for (int slot = 0; slot < times.size(); slot++) {
+            java.time.LocalTime due = times.get(slot);
             if (notBefore != null && due.isBefore(notBefore)) continue;
+            if (!inCourse(p, date, slot)) continue;
             String k = medicationKey(horse.getId(), p.getId(), due);
             if (!existing.add(k)) continue;
             CareTask t = newTask(horse, GroomAssignmentService.currentGroom(horse, date), CareTaskType.MEDICATION, date);
@@ -155,8 +158,29 @@ public class CareTaskService {
         return created;
     }
 
+/**
+     * Liều thứ slot của ngày date có thuộc đợt thuốc không: đợt có đúng dosesPerDay x durationDays liều,
+     * bắt đầu từ giờ uống đầu tiên sau lúc kê (các giờ đã qua của ngày kê dời sang cuối đợt).
+     */
+    static boolean inCourse(Prescription p, LocalDate date, int slot) {
+        int perDay = p.getDosesPerDay();
+        long index = java.time.temporal.ChronoUnit.DAYS.between(p.getStartDate(), date) * perDay + slot
+                - (p.getSkippedDoses() == null ? 0 : p.getSkippedDoses());
+        return index >= 0 && index < (long) perDay * p.getDurationDays();
+    }
+
+    /** Giờ uống đã qua của ngày kê đơn (đơn kê hôm nay lúc now), để dời sang cuối đợt. */
+    public static int passedDoses(int perDay, java.time.LocalTime now) {
+        return (int) doseTimes(perDay).stream().filter(t -> t.isBefore(now)).count();
+    }
+
+    /** Ngày uống liều cuối khi đợt có perDay x days liều và skipped giờ đầu bị dời. */
+    public static LocalDate lastDoseDate(LocalDate start, int perDay, int days, int skipped) {
+        return start.plusDays(((long) perDay * days - 1 + skipped) / perDay);
+    }
+
     /** Giờ uống theo số liều mỗi ngày. */
-    static List<java.time.LocalTime> doseTimes(int perDay) {
+    public static List<java.time.LocalTime> doseTimes(int perDay) {
         return switch (perDay) {
             case 1 -> List.of(java.time.LocalTime.of(8, 0));
             case 2 -> List.of(java.time.LocalTime.of(8, 0), java.time.LocalTime.of(20, 0));

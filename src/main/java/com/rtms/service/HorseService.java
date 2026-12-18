@@ -26,6 +26,9 @@ public interface HorseService {
 
     PageResponse<HorseMedicalHistoryResponse> medicalHistory(Long id, AuthUser user, boolean weightsOnly, int page, int size);
 
+    /** Các liều cho thuốc của một đơn: giờ uống, đã cho chưa, ai cho, lúc nào. */
+    java.util.List<com.rtms.dto.response.MedicationDoseResponse> medicationDoses(Long id, Long prescriptionId, AuthUser user);
+
     Horse getById(Long id);
 
     HorseResponse get(Long id, AuthUser user);

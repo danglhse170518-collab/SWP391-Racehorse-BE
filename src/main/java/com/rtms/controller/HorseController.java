@@ -68,6 +68,13 @@ public class HorseController {
         return service.medicalHistory(id, user, weightsOnly, page, size);
     }
 
+    @GetMapping("/{id}/medication-doses")
+    @PreAuthorize("hasAnyRole('CLUB_MANAGER','HORSE_OWNER','VETERINARIAN','HEAD_TRAINER')")
+    public java.util.List<com.rtms.dto.response.MedicationDoseResponse> medicationDoses(
+            @PathVariable Long id, @RequestParam Long prescriptionId, @AuthenticationPrincipal AuthUser user) {
+        return service.medicationDoses(id, prescriptionId, user);
+    }
+
     @GetMapping("/available-stalls")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public List<HorseService.AvailableStall> availableStalls(@AuthenticationPrincipal AuthUser user) {
