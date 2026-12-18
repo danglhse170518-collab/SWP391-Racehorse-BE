@@ -293,13 +293,14 @@ class TrainingSchedulingTest extends TrainingTestBase {
 
     @Test
     void routineExamInTheSameShiftWarnsButStillSaves() {
+        // Lịch khám định kỳ chỉ xếp vào thứ Hai (RoutineExamPlanningService.calendarBetween).
         StableArea area = horse.getStall().getArea();
-        rounds.save(new RoutineExamRound(area, THURSDAY, ShiftType.MORNING));
-        TrainingSessionResponse same = book(plan, THURSDAY, ShiftType.MORNING, trainer);
+        rounds.save(new RoutineExamRound(area, MONDAY, ShiftType.MORNING));
+        TrainingSessionResponse same = book(plan, MONDAY, ShiftType.MORNING, trainer);
         assertThat(same.warnings()).anySatisfy(w -> assertThat(w).contains("khám định kỳ").contains("sáng"));
         assertThat(sessions.findById(same.id())).isPresent();
 
-        TrainingSessionResponse other = book(plan, THURSDAY, ShiftType.AFTERNOON, trainer);
+        TrainingSessionResponse other = book(plan, MONDAY, ShiftType.AFTERNOON, trainer);
         assertThat(other.warnings()).noneMatch(w -> w.contains("khám định kỳ"));
     }
 

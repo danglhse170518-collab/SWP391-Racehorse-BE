@@ -1,6 +1,6 @@
 package com.rtms.dto.request;
 
-import com.rtms.entity.enums.TrainingPhase;
+import com.rtms.entity.enums.ServicePackage;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -8,9 +8,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** Head Trainer tạo hoặc sửa giáo án mẫu. {@code version} bắt buộc khi sửa (PUT), bỏ qua khi tạo. */
+/**
+ * Head Trainer tạo hoặc sửa giáo án mẫu. Không còn nhận {@code phase} (giai đoạn cũ của mẫu được giữ nguyên).
+ * {@code servicePackage} bắt buộc khi tạo; khi sửa, bỏ trống nghĩa là giữ gói hiện có (mẫu cũ chưa có gói vẫn chưa có).
+ * {@code recovery} bỏ trống = không phải mẫu hồi phục. {@code version} bắt buộc khi sửa (PUT), bỏ qua khi tạo.
+ */
 public record TrainingTemplateRequest(
-        @NotNull(message = "Vui lòng chọn giai đoạn.") TrainingPhase phase,
+        ServicePackage servicePackage,
+        Boolean recovery,
         @NotBlank(message = "Vui lòng nhập tên giáo án mẫu.")
         @Size(max = 100, message = "Tên tối đa 100 ký tự.") String name,
         @NotNull(message = "Vui lòng nhập tuổi tối thiểu.")

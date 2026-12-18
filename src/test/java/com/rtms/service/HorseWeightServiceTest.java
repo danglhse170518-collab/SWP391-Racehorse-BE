@@ -77,6 +77,18 @@ class HorseWeightServiceTest extends TrainingTestBase {
     }
 
     @Test
+    void admissionWeightWithUnknownDateDoesNotBreakTheSummary() {
+        horse.setWeightKg(new BigDecimal("440.0"));
+        horse.setAdmittedAt(null);
+        horses.save(horse);
+
+        HorseWeightService.Summary s = weightService.summary(horse);
+
+        assertThat(s.current().weightKg()).isEqualByComparingTo("440.0");
+        assertThat(s.current().date()).isNull();
+    }
+
+    @Test
     void noWeightAnywhereGivesAnEmptySummary() {
         HorseWeightService.Summary s = weightService.summary(horse);
 

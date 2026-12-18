@@ -11,6 +11,8 @@ public interface TrainingPlanTemplateRepository extends JpaRepository<TrainingPl
 
     List<TrainingPlanTemplate> findByActiveTrueOrderByIdAsc();
 
+    List<TrainingPlanTemplate> findByActiveTrueAndServicePackageOrderByIdAsc(com.rtms.entity.enums.ServicePackage servicePackage);
+
     Optional<TrainingPlanTemplate> findByName(String name);
 
     long countByPhase(TrainingPhase phase);

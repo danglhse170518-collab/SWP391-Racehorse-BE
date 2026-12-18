@@ -70,7 +70,7 @@ class FlowConcurrencyFixture {
                     .healthStatus(HealthStatus.ELIGIBLE).lifeStatus(LifeStatus.ACTIVE).build());
             horseId = h.getId();
             TrainingPlan p = plans.save(TrainingPlan.builder().horse(h).trainer(trainer)
-                    .template(templates.findByActiveTrueOrderByIdAsc().stream().filter(t -> t.getPhase() == TrainingPhase.BASE).findFirst().orElseThrow())
+                    .template(templates.findByName("Nền tảng - Nâng cao").orElseThrow())
                     .phase(TrainingPhase.BASE).startDate(LocalDate.now().minusDays(5)).endDate(LocalDate.now().plusDays(30))
                     .status(PlanStatus.ACTIVE).build());
             planId = p.getId();

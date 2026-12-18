@@ -4,6 +4,7 @@ import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.TrainingTemplateRequest;
 import com.rtms.dto.response.TrainingTemplateResponse;
 import com.rtms.entity.TrainingPlanTemplate;
+import com.rtms.entity.enums.ServicePackage;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.TrainingPlanTemplateRepository;
 import com.rtms.repository.UserRepository;
@@ -18,14 +19,18 @@ public class TrainingTemplateService {
 
     private final TrainingPlanTemplateRepository templates;
     private final UserRepository users;
+    private final PackageSettings packageSettings;
 
     @Transactional
     public TrainingTemplateResponse create(TrainingTemplateRequest r, AuthUser actor) {
         String name = r.name().trim();
+        if (r.servicePackage() == null) {
+            throw ApiException.badRequest("Vui lòng chọn gói dịch vụ cho giáo án mẫu.");
+        }
         if (templates.findByName(name).isPresent()) throw nameTaken();
         TrainingPlanTemplate t = TrainingPlanTemplate.builder().active(true).systemDefault(false)
                 .createdBy(users.getReferenceById(actor.id())).build();
-        apply(t, r, name);
+        apply(t, r, name, r.servicePackage());
         return TrainingTemplateResponse.from(templates.saveAndFlush(t), true);
     }
 
@@ -40,7 +45,8 @@ public class TrainingTemplateService {
         }
         String name = r.name().trim();
         if (templates.findByName(name).filter(o -> !o.getId().equals(id)).isPresent()) throw nameTaken();
-        apply(t, r, name);
+        // Bỏ trống gói khi sửa = giữ gói hiện có; mẫu cũ chưa có gói chỉ có gói khi HLV chọn.
+        apply(t, r, name, r.servicePackage() != null ? r.servicePackage() : t.getServicePackage());
         try {
             return TrainingTemplateResponse.from(templates.saveAndFlush(t), true);
         } catch (org.springframework.orm.ObjectOptimisticLockingFailureException e) {
@@ -49,8 +55,11 @@ public class TrainingTemplateService {
         }
     }
 
-    private static void apply(TrainingPlanTemplate t, TrainingTemplateRequest r, String name) {
-        t.setPhase(r.phase());
+    private void apply(TrainingPlanTemplate t, TrainingTemplateRequest r, String name, ServicePackage servicePackage) {
+        PackageTrainingRules.validate(servicePackage, r.sessionsPerWeek(), r.minDistanceM(), r.maxDistanceM(),
+                r.lightPct(), r.mediumPct(), r.heavyPct(), packageSettings.basicMaxSessionsPerWeek());
+        t.setServicePackage(servicePackage);
+        t.setRecovery(Boolean.TRUE.equals(r.recovery()));
         t.setName(name);
         t.setMinAgeYears(r.minAgeYears());
         t.setSessionsPerWeek(r.sessionsPerWeek());

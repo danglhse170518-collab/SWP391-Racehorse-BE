@@ -84,7 +84,7 @@ public class HorseWeightService {
                 .findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(horse.getId(), page).getContent()) {
             all.add(new Reading(m.getExamDate().toLocalDate(), m.getWeightKg(), Source.MEDICAL_EXAM));
         }
-        all.sort(Comparator.comparing(Reading::date).reversed());
+        all.sort(Comparator.comparing(Reading::date, Comparator.nullsFirst(Comparator.naturalOrder())).reversed());
         List<Reading> history = new ArrayList<>(all.subList(0, Math.min(HISTORY_SIZE, all.size())));
 
         if (history.isEmpty() && horse.getWeightKg() != null) {

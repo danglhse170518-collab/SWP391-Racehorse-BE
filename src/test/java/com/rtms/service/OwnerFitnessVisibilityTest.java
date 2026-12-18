@@ -117,6 +117,38 @@ class OwnerFitnessVisibilityTest extends TrainingTestBase {
     }
 
     @Test
+    void admissionWeightIsAlwaysReturnedSeparatelyFromTheHistory() {
+        scenarioAB(); // ngựa nhập trại 480 kg cách đây 6 tháng
+        evaluate(a);
+        evaluate(b);
+
+        for (HorseFitnessResponse r : new HorseFitnessResponse[]{asOwner(), asTrainer()}) {
+            assertThat(r.admissionWeightKg()).isEqualByComparingTo("480.0");
+            assertThat(r.admissionWeightDate()).isEqualTo(today.minusMonths(6));
+            // đã có cân sau tập: weightHistory vẫn chỉ gồm các lần cân đó, không lẫn mốc nhập trại
+            assertThat(r.weightHistory()).extracting(w -> w.source()).doesNotContain("ADMISSION");
+            assertThat(r.currentWeightKg()).isEqualByComparingTo("502.4");
+        }
+    }
+
+    @Test
+    void admissionWeightIsNullWithoutOneAndHasNullDateWhenAdmissionDateIsUnknown() {
+        horse.setWeightKg(null);
+        horse.setAdmittedAt(null);
+        horses.save(horse);
+        HorseFitnessResponse none = asOwner();
+        assertThat(none.admissionWeightKg()).isNull();
+        assertThat(none.admissionWeightDate()).isNull();
+
+        horse.setWeightKg(new java.math.BigDecimal("445.5"));
+        horses.save(horse);
+        HorseFitnessResponse noDate = asOwner();
+        assertThat(noDate.admissionWeightKg()).isEqualByComparingTo("445.5");
+        assertThat(noDate.admissionWeightDate()).isNull();
+        assertThat(noDate.currentWeightSource()).isEqualTo("ADMISSION"); // chưa có cân nào khác, không lỗi dù ngày null
+    }
+
+    @Test
     void bothEvaluatedShowsEverything() {
         scenarioAB();
         evaluate(a);

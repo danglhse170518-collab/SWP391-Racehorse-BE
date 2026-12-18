@@ -40,9 +40,72 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     // ---- giáo án mẫu ---------------------------------------------------------------------------------
 
     @Test
-    void trainerListsTheFiveActiveTemplates() {
-        assertThat(planService.listTemplates()).hasSize(5)
-                .extracting(t -> t.phase()).containsExactlyInAnyOrder(TrainingPhase.values());
+    void trainerListsTheNineActiveTemplatesOfBothPackages() {
+        assertThat(planService.listTemplates()).hasSize(9);
+        assertThat(planService.listTemplates(null, ServicePackage.BASIC)).hasSize(4)
+                .allMatch(t -> t.servicePackage() == ServicePackage.BASIC && t.heavyPct() == 0);
+        assertThat(planService.listTemplates(null, ServicePackage.ADVANCED)).hasSize(5);
+    }
+
+    // ---- áp mẫu theo gói của ngựa (GA03) ---------------------------------------------------------------
+
+    private CreateTrainingPlanRequest requestWith(com.rtms.entity.TrainingPlanTemplate t) {
+        return new CreateTrainingPlanRequest(horse.getId(), t.getId(), today, today.plusDays(28), null);
+    }
+
+    @Test
+    void basicHorseUsesBasicTemplateButNotAdvanced() {
+        horse.setServicePackage(ServicePackage.BASIC);
+        assertThat(planService.create(requestWith(basicTemplate("Nền tảng")), auth(trainer)).status())
+                .isEqualTo(PlanStatus.ACTIVE);
+        assertThatThrownBy(() -> planService.create(requestWith(template(TrainingPhase.BASE)), auth(trainer)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST))
+                .hasMessageContaining("không áp dụng cho ngựa Gói cơ bản");
+    }
+
+    @Test
+    void advancedHorseUsesBothPackagesTemplates() {
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        assertThat(planService.create(requestWith(basicTemplate("Nền tảng")), auth(trainer)).status())
+                .isEqualTo(PlanStatus.ACTIVE);
+        var next = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BUILD).getId(),
+                today.plusDays(29), today.plusDays(57), null);
+        assertThat(planService.create(next, auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+    }
+
+    @Test
+    void horseWithNoPackageIsTreatedAsAdvanced() {
+        horse.setServicePackage(null);
+        assertThat(planService.create(requestWith(template(TrainingPhase.BUILD)), auth(trainer)).status())
+                .isEqualTo(PlanStatus.ACTIVE);
+    }
+
+    @Test
+    void templateWithoutPackageIsRefusedWith409() {
+        var legacy = template(TrainingPhase.BASE);
+        legacy.setServicePackage(null);
+        templates.saveAndFlush(legacy);
+        assertThatThrownBy(() -> planService.create(requestWith(legacy), auth(trainer)))
+                .satisfies(e -> {
+                    assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(((com.rtms.exception.ApiException) e).getCode()).isEqualTo("TEMPLATE_PACKAGE_REQUIRED");
+                });
+    }
+
+    @Test
+    void overridesBeyondThePackageLimitsAreRefused() {
+        horse.setServicePackage(ServicePackage.BASIC);
+        var base = basicTemplate("Nền tảng");
+        assertThatThrownBy(() -> planService.create(new CreateTrainingPlanRequest(horse.getId(), base.getId(), today,
+                today.plusDays(28), null, null, null, null, null, null, 50, 30, 20), auth(trainer)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST))
+                .hasMessageContaining("Nhẹ hoặc Vừa");
+        assertThatThrownBy(() -> planService.create(new CreateTrainingPlanRequest(horse.getId(), base.getId(), today,
+                today.plusDays(28), null, null, null, 4, null, null, null, null, null), auth(trainer)))
+                .hasMessageContaining("tối đa 3 buổi");
+        assertThatThrownBy(() -> planService.create(new CreateTrainingPlanRequest(horse.getId(), base.getId(), today,
+                today.plusDays(28), null, null, null, null, 100, 6000, null, null, null), auth(trainer)))
+                .hasMessageContaining("200 đến 5000");
     }
 
     // ---- tạo giáo án ---------------------------------------------------------------------------------
@@ -52,7 +115,9 @@ class TrainingPlanFlowTest extends TrainingTestBase {
         TrainingPlanResponse r = planService.create(request(TrainingPhase.BASE), auth(trainer));
 
         assertThat(r.status()).isEqualTo(PlanStatus.ACTIVE);
-        assertThat(r.phase()).isEqualTo(TrainingPhase.BASE);
+        assertThat(r.phase()).isNull(); // mẫu mới không có giai đoạn
+        assertThat(r.phaseName()).isNull();
+        assertThat(r.templateName()).isEqualTo("Nền tảng - Nâng cao");
         assertThat(r.horseId()).isEqualTo(horse.getId());
         assertThat(r.trainerId()).isEqualTo(trainer.getId());
         assertThat(r.goal()).isEqualTo("Tăng sức bền");
@@ -134,7 +199,7 @@ class TrainingPlanFlowTest extends TrainingTestBase {
         planService.create(request(TrainingPhase.BASE), auth(trainer));
         var next = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BUILD).getId(),
                 today.plusDays(29), today.plusDays(57), null);
-        assertThat(planService.create(next, auth(trainer)).phase()).isEqualTo(TrainingPhase.BUILD);
+        assertThat(planService.create(next, auth(trainer)).templateName()).isEqualTo("Tăng tải - Nâng cao");
     }
 
     // ---- sức khoẻ (BR-13) -----------------------------------------------------------------------------
@@ -194,9 +259,18 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     }
 
     @Test
+    void recoveryRuleFollowsTheRecoveryFlagNotThePhase() {
+        liftedLockWithNoPlanSince();
+        var flagged = template(TrainingPhase.BASE);
+        flagged.setRecovery(true); // phase vẫn là BASE/null nhưng được đánh dấu hồi phục
+        templates.saveAndFlush(flagged);
+        assertThat(planService.create(requestWith(flagged), auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+    }
+
+    @Test
     void recoveryPlanIsAcceptedAfterALiftedLock() {
         liftedLockWithNoPlanSince();
-        assertThat(planService.create(request(TrainingPhase.RECOVERY), auth(trainer)).phase()).isEqualTo(TrainingPhase.RECOVERY);
+        assertThat(planService.create(request(TrainingPhase.RECOVERY), auth(trainer)).templateName()).isEqualTo("Hồi phục - Nâng cao");
     }
 
     @Test
@@ -205,7 +279,7 @@ class TrainingPlanFlowTest extends TrainingTestBase {
         planService.create(request(TrainingPhase.RECOVERY), auth(trainer));
         var next = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(),
                 today.plusDays(29), today.plusDays(57), null);
-        assertThat(planService.create(next, auth(trainer)).phase()).isEqualTo(TrainingPhase.BASE);
+        assertThat(planService.create(next, auth(trainer)).templateName()).isEqualTo("Nền tảng - Nâng cao");
     }
 
     @Test
@@ -214,7 +288,7 @@ class TrainingPlanFlowTest extends TrainingTestBase {
         locks.save(TrainingLock.builder().horse(horse).record(record).placedBy(vet).placedAt(LocalDateTime.now().minusDays(20))
                 .reason("Đau gân").liftedBy(vet).liftedAt(LocalDateTime.now().minusDays(10)).build());
         plan(horse, TrainingPhase.RECOVERY, today.minusDays(9), today.minusDays(1)); // tạo bây giờ, sau lần gỡ khoá
-        assertThat(planService.create(request(TrainingPhase.BASE), auth(trainer)).phase()).isEqualTo(TrainingPhase.BASE);
+        assertThat(planService.create(request(TrainingPhase.BASE), auth(trainer)).templateName()).isEqualTo("Nền tảng - Nâng cao");
     }
 
     // ---- tuổi ngựa so với giáo án mẫu ----------------------------------------------------------------
@@ -230,7 +304,7 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     void recoveryHasNoMinimumAgeSoYoungHorsesCanRecover() {
         Horse young = horse("HF2011", "Non Tơ Hai", 1, HealthStatus.ELIGIBLE);
         var recovery = new CreateTrainingPlanRequest(young.getId(), template(TrainingPhase.RECOVERY).getId(), today, today.plusDays(14), null);
-        assertThat(planService.create(recovery, auth(trainer)).phase()).isEqualTo(TrainingPhase.RECOVERY);
+        assertThat(planService.create(recovery, auth(trainer)).templateName()).isEqualTo("Hồi phục - Nâng cao");
     }
 
     // ---- xem và lọc ---------------------------------------------------------------------------------
@@ -239,8 +313,12 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     void trainerManagerAndVetListPlansWithFilters() {
         Horse other = horse("HF2012", "Gió Núi", 5, HealthStatus.ELIGIBLE);
         planService.create(request(TrainingPhase.BASE), auth(trainer));
-        planService.create(new CreateTrainingPlanRequest(other.getId(), template(TrainingPhase.PEAK).getId(), today,
-                today.plusDays(14), null), auth(trainer));
+        Long otherPlan = planService.create(new CreateTrainingPlanRequest(other.getId(), template(TrainingPhase.PEAK).getId(),
+                today, today.plusDays(14), null), auth(trainer)).id();
+        // bộ lọc giai đoạn chỉ còn có nghĩa với giáo án cũ: gán giai đoạn cũ cho giáo án này
+        var legacy = plans.findById(otherPlan).orElseThrow();
+        legacy.setPhase(TrainingPhase.PEAK);
+        plans.saveAndFlush(legacy);
 
         assertThat(planService.list(null, null, null, null, 0, 20, auth(manager)).totalItems()).isEqualTo(2);
         assertThat(planService.list(horse.getId(), null, null, null, 0, 20, auth(vet)).items()).singleElement()
@@ -328,7 +406,7 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     void aClosedPlanNoLongerBlocksANewOneOnTheSameDates() {
         TrainingPlanResponse created = planService.create(request(TrainingPhase.BASE), auth(trainer));
         planService.close(created.id(), auth(trainer));
-        assertThat(planService.create(request(TrainingPhase.BUILD), auth(trainer)).phase()).isEqualTo(TrainingPhase.BUILD);
+        assertThat(planService.create(request(TrainingPhase.BUILD), auth(trainer)).templateName()).isEqualTo("Tăng tải - Nâng cao");
     }
 
     // ---- ngựa chưa có giáo án ------------------------------------------------------------------------

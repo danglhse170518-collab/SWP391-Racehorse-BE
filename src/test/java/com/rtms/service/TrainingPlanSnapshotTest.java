@@ -157,7 +157,7 @@ class TrainingPlanSnapshotTest extends TrainingTestBase {
         assertThat(u.version()).isGreaterThan(p.version());
         // các trường không đổi
         assertThat(u.startDate()).isEqualTo(today);
-        assertThat(u.phase()).isEqualTo(TrainingPhase.BASE);
+        assertThat(u.phase()).isEqualTo(p.phase());
         assertThat(u.templateId()).isEqualTo(p.templateId());
         assertThat(u.horseId()).isEqualTo(p.horseId());
     }

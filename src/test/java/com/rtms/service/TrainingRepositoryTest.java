@@ -23,10 +23,12 @@ class TrainingRepositoryTest extends TrainingTestBase {
     // ---- seed giáo án mẫu --------------------------------------------------------------------------
 
     @Test
-    void freshSystemHasFiveActiveTemplatesOnePerPhase() {
+    void freshSystemHasNineActiveTemplatesForTwoPackages() {
         List<TrainingPlanTemplate> all = templates.findByActiveTrueOrderByIdAsc();
-        assertThat(all).hasSize(5);
-        assertThat(all).extracting(TrainingPlanTemplate::getPhase).containsExactlyInAnyOrder(TrainingPhase.values());
+        assertThat(all).hasSize(9);
+        assertThat(all).filteredOn(t -> t.getServicePackage() == com.rtms.entity.enums.ServicePackage.BASIC).hasSize(4);
+        assertThat(all).filteredOn(t -> t.getServicePackage() == com.rtms.entity.enums.ServicePackage.ADVANCED).hasSize(5);
+        assertThat(all).filteredOn(TrainingPlanTemplate::isRecovery).hasSize(2);
         assertThat(all).allSatisfy(t -> {
             assertThat(t.getLightPct() + t.getMediumPct() + t.getHeavyPct()).isEqualTo(100);
             assertThat(t.getMaxDistanceM()).isGreaterThanOrEqualTo(t.getMinDistanceM());
@@ -38,7 +40,7 @@ class TrainingRepositoryTest extends TrainingTestBase {
     @Test
     void runningTheSeederAgainDoesNotDuplicate() throws Exception {
         seeder.run(null);
-        assertThat(templates.count()).isEqualTo(5);
+        assertThat(templates.count()).isEqualTo(9);
     }
 
     // ---- entity khớp ERD ---------------------------------------------------------------------------

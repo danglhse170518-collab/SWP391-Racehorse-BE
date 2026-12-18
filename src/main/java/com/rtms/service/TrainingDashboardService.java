@@ -92,7 +92,8 @@ public class TrainingDashboardService {
                 owner ? alerts.countOpenOfEvaluatedSessions(horseId) : alerts.countByHorse_IdAndHandledAtIsNull(horseId), rows,
                 current == null ? null : current.weightKg(), current == null ? null : current.date(),
                 current == null ? null : current.source().name(), current == null ? null : current.source().label(),
-                weight.changeKg(), weight.changePct(), weightHistory);
+                weight.changeKg(), weight.changePct(), weightHistory,
+                horse.getWeightKg(), horse.getWeightKg() == null ? null : horse.getAdmittedAt());
     }
 
     private static VitalSign latest(VitalSign a, VitalSign b) {

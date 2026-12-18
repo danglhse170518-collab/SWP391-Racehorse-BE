@@ -42,6 +42,7 @@ public class PackageService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final com.rtms.repository.TrainingSessionRepository sessionRepository;
+    private final com.rtms.repository.TrainingPlanRepository planRepository;
 
     @Transactional
     public Horse change(Long horseId, ServicePackage target, AuthUser actor) {
@@ -50,6 +51,7 @@ public class PackageService {
         if (before == target && horse.getServicePackage() != null) {
             throw ApiException.conflict("Ngựa đang dùng " + target.label() + ".");
         }
+        if (target == ServicePackage.BASIC) requireNoIncompatiblePlans(horse);
         horse.setServicePackage(target);
         User manager = userRepository.getReferenceById(actor.id());
         auditLogService.log(manager, "HORSE_PACKAGE_CHANGE", "horses", horseId, before.label() + " -> " + target.label());
@@ -58,6 +60,41 @@ public class PackageService {
                     "Ngựa " + horse.getName() + " chuyển sang " + target.label() + ".", "/horses/" + horseId);
         }
         return horse;
+    }
+
+    /**
+     * Hạ xuống Cơ bản bị chặn (409 PACKAGE_PLAN_CONFLICT) khi ngựa còn giáo án đang áp dụng không hợp lệ với Cơ bản:
+     * có buổi Nặng, vượt trần số buổi/tuần hoặc lập từ mẫu không phải Cơ bản. Kèm danh sách giáo án cần đóng hoặc sửa.
+     */
+    private void requireNoIncompatiblePlans(Horse horse) {
+        LocalDate today = LocalDate.now();
+        int cap = settings.basicMaxSessionsPerWeek();
+        java.util.List<java.util.Map<String, Object>> conflicts = new java.util.ArrayList<>();
+        for (var plan : planRepository.findByHorse_IdAndStatus(horse.getId(), com.rtms.entity.enums.PlanStatus.ACTIVE)) {
+            if (plan.getEndDate().isBefore(today)) continue;
+            java.util.List<String> reasons = new java.util.ArrayList<>();
+            String param = PackageTrainingRules.basicViolation(plan.getSessionsPerWeek(), plan.getHeavyPct(), cap);
+            if (param != null) reasons.add(param);
+            var template = plan.getTemplate();
+            if (template != null && template.getServicePackage() != ServicePackage.BASIC) {
+                reasons.add("Lập từ giáo án mẫu \"" + template.getName() + "\" "
+                        + (template.getServicePackage() == null ? "chưa chọn gói" : "thuộc " + template.getServicePackage().label()) + ".");
+            }
+            if (reasons.isEmpty()) continue;
+            java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("planId", plan.getId());
+            m.put("name", plan.getName());
+            m.put("templateName", template == null ? null : template.getName());
+            m.put("startDate", plan.getStartDate());
+            m.put("endDate", plan.getEndDate());
+            m.put("reasons", reasons);
+            conflicts.add(m);
+        }
+        if (!conflicts.isEmpty()) {
+            throw ApiException.conflict("PACKAGE_PLAN_CONFLICT", "Ngựa " + horse.getName() + " còn " + conflicts.size()
+                    + " giáo án đang áp dụng không hợp lệ với Gói cơ bản. Hãy đóng hoặc sửa giáo án trước khi hạ gói.",
+                    conflicts);
+        }
     }
 
     /**

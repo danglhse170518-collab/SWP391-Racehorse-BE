@@ -300,6 +300,70 @@ class TrainingEvaluationVideoControllerTest extends TrainingControllerTestBase {
         mvc.perform(get("/api/training-sessions/{id}", s.getId()).with(as(other))).andExpect(status().isForbidden());
     }
 
+    // ---- video theo gói của chủ ngựa -------------------------------------------------------------------
+
+    private void setPackage(ServicePackage p) {
+        horse.setServicePackage(p);
+        horses.saveAndFlush(horse);
+    }
+
+    private JsonNode ownerView(TrainingSession s) throws Exception {
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                mvc.perform(get("/api/training-sessions/{id}", s.getId()).with(as(owner))).andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString());
+    }
+
+    @Test
+    void basicOwnerSeesNoUrlsButAnExplicitLockAfterEvaluationWithVideo() throws Exception {
+        setPackage(ServicePackage.BASIC);
+        TrainingSession s = done(2);
+        mvc.perform(eval(s.getId(), trainer, "5", "Hay", mp4("a.mp4"))).andExpect(status().isOk());
+
+        JsonNode v = ownerView(s);
+        assertThat(v.get("evaluatedAt").isNull()).isFalse();
+        assertThat(v.get("videosLocked").asBoolean()).isTrue();
+        assertThat(v.get("videoUrls")).isEmpty();
+        // nhân viên vẫn thấy video
+        assertThat(urls(mvc.perform(get("/api/training-sessions/{id}", s.getId()).with(as(trainer))).andReturn())).hasSize(1);
+    }
+
+    @Test
+    void advancedOwnerSeesTheUrlsAfterEvaluation() throws Exception {
+        setPackage(ServicePackage.ADVANCED);
+        TrainingSession s = done(2);
+        mvc.perform(eval(s.getId(), trainer, "5", "Hay", mp4("a.mp4"))).andExpect(status().isOk());
+
+        JsonNode v = ownerView(s);
+        assertThat(v.get("videosLocked").asBoolean()).isFalse();
+        assertThat(v.get("videoUrls")).hasSize(1);
+        assertThat(v.get("videoUrls").get(0).asText()).startsWith("https://");
+    }
+
+    @Test
+    void beforeEvaluationNoOneSeesALockOrALinkForEitherPackage() throws Exception {
+        TrainingSession s = done(2);
+        for (ServicePackage p : ServicePackage.values()) {
+            setPackage(p);
+            JsonNode v = ownerView(s);
+            assertThat(v.get("evaluatedAt").isNull()).isTrue();
+            assertThat(v.get("videosLocked").asBoolean()).isFalse();
+            assertThat(v.get("videoUrls")).isEmpty();
+        }
+    }
+
+    @Test
+    void evaluationWithoutVideoNeverShowsALockToABasicOwner() throws Exception {
+        setPackage(ServicePackage.BASIC);
+        TrainingSession s = done(2);
+        mvc.perform(withBody(post("/api/training-sessions/{id}/evaluate", s.getId()).with(as(trainer)),
+                Map.of("rating", 4, "comment", "Tốt"))).andExpect(status().isOk());
+
+        JsonNode v = ownerView(s);
+        assertThat(v.get("evaluatedAt").isNull()).isFalse();
+        assertThat(v.get("videosLocked").asBoolean()).isFalse();
+        assertThat(v.get("videoUrls")).isEmpty();
+    }
+
     @Test
     void unauthenticatedGets401() throws Exception {
         TrainingSession s = done(2);
