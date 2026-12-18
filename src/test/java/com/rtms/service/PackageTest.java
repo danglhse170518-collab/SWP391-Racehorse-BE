@@ -32,7 +32,7 @@ class PackageTest extends TrainingTestBase {
 
     @Test
     void basicPackageTrainsOnlyLightOrMediumAndDowngradeWarnsAboutHeavySessions() {
-        TrainingPlan plan = plan(horse, TrainingPhase.BASE, LocalDate.now(), LocalDate.now().plusDays(30));
+        TrainingPlan plan = basicPlan(horse, LocalDate.now(), LocalDate.now().plusDays(30));
         LocalDate day = LocalDate.now().plusDays(2);
         assertThatThrownBy(() -> TrainingRules.checkPackageIntensity(
                 new TrainingRules.Candidate(plan, day, LocalTime.of(7, 0), 1000, SessionIntensity.HEAVY, null)))
@@ -44,6 +44,80 @@ class PackageTest extends TrainingTestBase {
         horse.setServicePackage(ServicePackage.ADVANCED);
         packages.change(horse.getId(), ServicePackage.BASIC, auth(manager));
         assertThat(packages.downgradeWarnings(horse)).singleElement().asString().contains("1 buổi tập cường độ Nặng");
+    }
+
+    /** Giáo án hợp lệ với gói Cơ bản (mẫu Cơ bản, không có buổi Nặng). */
+    private TrainingPlan basicPlan(Horse h, LocalDate start, LocalDate end) {
+        TrainingPlan p = TrainingPlan.builder().horse(h).trainer(h.getTrainer()).template(basicTemplate("Nền tảng"))
+                .startDate(start).endDate(end).status(PlanStatus.ACTIVE).build();
+        p.copyParametersFrom(p.getTemplate(), false);
+        return plans.save(p);
+    }
+
+    private Throwable downgradeConflict() {
+        return org.assertj.core.api.Assertions.catchThrowable(
+                () -> packages.change(horse.getId(), ServicePackage.BASIC, auth(manager)));
+    }
+
+    @Test
+    void downgradeToBasicIsBlockedByAnIncompatibleActivePlanAndListsIt() {
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        TrainingPlan plan = plan(horse, TrainingPhase.TAPER, LocalDate.now(), LocalDate.now().plusDays(30)); // mẫu Nâng cao, có Nặng 10%
+
+        Throwable e = downgradeConflict();
+
+        assertThat(e).isInstanceOf(com.rtms.exception.ApiException.class);
+        var api = (com.rtms.exception.ApiException) e;
+        assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(api.getCode()).isEqualTo("PACKAGE_PLAN_CONFLICT");
+        assertThat(api.getDetails().toString()).contains("planId=" + plan.getId()).contains("Nặng").contains("Nâng cao");
+        assertThat(horse.getServicePackage()).isEqualTo(ServicePackage.ADVANCED);
+    }
+
+    @Test
+    void downgradeIsAllowedOnceTheIncompatiblePlanIsClosed() {
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        TrainingPlan plan = plan(horse, TrainingPhase.PEAK, LocalDate.now(), LocalDate.now().plusDays(30));
+        assertThat(statusOf(downgradeConflict())).isEqualTo(HttpStatus.CONFLICT);
+
+        plan.setStatus(PlanStatus.CLOSED);
+        plans.saveAndFlush(plan);
+        packages.change(horse.getId(), ServicePackage.BASIC, auth(manager));
+        assertThat(horse.getServicePackage()).isEqualTo(ServicePackage.BASIC);
+    }
+
+    @Test
+    void downgradeIsAllowedOnceThePlanIsEditedToFitBasic() {
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        TrainingPlan plan = plan(horse, TrainingPhase.BASE, LocalDate.now(), LocalDate.now().plusDays(30)); // 4 buổi/tuần, mẫu Nâng cao
+        assertThat(((com.rtms.exception.ApiException) downgradeConflict()).getDetails().toString()).contains("vượt trần");
+
+        plan.setSessionsPerWeek(3);
+        plan.setTemplate(basicTemplate("Nền tảng"));
+        plans.saveAndFlush(plan);
+        packages.change(horse.getId(), ServicePackage.BASIC, auth(manager));
+        assertThat(horse.getServicePackage()).isEqualTo(ServicePackage.BASIC);
+    }
+
+    @Test
+    void downgradeIsAllowedWithACompatiblePlanAndIgnoresExpiredOnes() {
+        horse.setServicePackage(ServicePackage.ADVANCED);
+        basicPlan(horse, LocalDate.now(), LocalDate.now().plusDays(30));
+        plan(horse, TrainingPhase.PEAK, LocalDate.now().minusDays(40), LocalDate.now().minusDays(10)); // đã quá hạn
+        packages.change(horse.getId(), ServicePackage.BASIC, auth(manager));
+        assertThat(horse.getServicePackage()).isEqualTo(ServicePackage.BASIC);
+    }
+
+    @Test
+    void upgradeToAdvancedLeavesPlansUnchanged() {
+        horse.setServicePackage(ServicePackage.BASIC);
+        TrainingPlan plan = basicPlan(horse, LocalDate.now(), LocalDate.now().plusDays(30));
+        packages.change(horse.getId(), ServicePackage.ADVANCED, auth(manager));
+        assertThat(horse.getServicePackage()).isEqualTo(ServicePackage.ADVANCED);
+        var after = plans.findById(plan.getId()).orElseThrow();
+        assertThat(after.getHeavyPct()).isZero();
+        assertThat(after.getSessionsPerWeek()).isEqualTo(plan.getSessionsPerWeek());
+        assertThat(after.getStatus()).isEqualTo(PlanStatus.ACTIVE);
     }
 
     @Autowired RoutineExamService routineExams;
