@@ -47,6 +47,8 @@ public class SecurityConfig {
                                 "/api/auth/reset-password", "/api/package-payments/payos/webhook").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/horse-workflow.html", "/veterinary-care.js").permitAll()
+                        // Bảng giá hai gói hiện trên trang chủ cho cả khách chưa đăng nhập.
+                        .requestMatchers(HttpMethod.GET, "/api/packages").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
