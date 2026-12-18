@@ -38,8 +38,9 @@ public class TrainingPlan {
     @JoinColumn(name = "template_id")
     private TrainingPlanTemplate template;
 
+    /** Giai đoạn của giáo án cũ; null với giáo án tạo từ mẫu không có giai đoạn. */
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(length = 20)
     private TrainingPhase phase;
 
     @Column(name = "start_date", nullable = false)

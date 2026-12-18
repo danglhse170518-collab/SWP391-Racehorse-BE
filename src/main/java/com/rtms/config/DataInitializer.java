@@ -546,10 +546,11 @@ public class DataInitializer implements ApplicationRunner {
             if (horse == null || horse.getTrainer() == null) return;
             if (planRepository.existsActiveOverlapping(horse.getId(), today, today.plusDays(27))) return;
             boolean basic = horse.effectivePackage() == ServicePackage.BASIC;
-            var template = templateRepository.findAll().stream().filter(t -> t.isActive())
-                    .filter(t -> t.getPhase() == (basic ? com.rtms.entity.enums.TrainingPhase.BASE
-                            : com.rtms.entity.enums.TrainingPhase.BUILD))
-                    .filter(t -> t.getMinAgeYears() == null || t.getMinAgeYears() <= 3).findFirst().orElse(null);
+            // Mẫu demo theo gói của ngựa: Cơ bản dùng "Nền tảng - Cơ bản", Nâng cao dùng "Tăng tải - Nâng cao" (không dùng mẫu hồi phục).
+            var template = templateRepository.findAll().stream().filter(t -> t.isActive() && !t.isRecovery())
+                    .filter(t -> t.getServicePackage() == (basic ? ServicePackage.BASIC : ServicePackage.ADVANCED))
+                    .filter(t -> t.getMinAgeYears() == null || t.getMinAgeYears() <= 3)
+                    .filter(t -> t.getName().startsWith(basic ? "Nền tảng" : "Tăng tải")).findFirst().orElse(null);
             if (template == null) return;
             var trainer = new com.rtms.config.security.AuthUser(horse.getTrainer().getId(), horse.getTrainer().getEmail(),
                     RoleCode.HEAD_TRAINER, java.util.Set.of(), false, null, null);

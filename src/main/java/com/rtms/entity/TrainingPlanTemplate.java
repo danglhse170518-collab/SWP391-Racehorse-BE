@@ -1,5 +1,6 @@
 package com.rtms.entity;
 
+import com.rtms.entity.enums.ServicePackage;
 import com.rtms.entity.enums.TrainingPhase;
 import jakarta.persistence.*;
 import lombok.*;
@@ -18,9 +19,20 @@ public class TrainingPlanTemplate {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    /** Giai đoạn cũ; null với mẫu mới (không còn bắt buộc chọn giai đoạn). */
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(length = 20)
     private TrainingPhase phase;
+
+    /** Gói dịch vụ của mẫu; null = mẫu cũ chưa chọn gói (chưa áp dụng được). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "service_package", length = 20)
+    private ServicePackage servicePackage;
+
+    /** Mẫu hồi phục: giáo án đầu tiên sau khi gỡ khoá huấn luyện phải dùng mẫu này (BR-61). */
+    @Column(name = "recovery", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean recovery = false;
 
     @Column(nullable = false, length = 100, unique = true)
     private String name;

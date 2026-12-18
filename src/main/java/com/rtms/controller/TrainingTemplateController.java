@@ -24,14 +24,15 @@ public class TrainingTemplateController {
     private final TrainingPlanService planService;
     private final TrainingTemplateService templateService;
 
-    @Operation(summary = "Danh sách giáo án mẫu đang dùng, kèm version, createdByName, editable")
+    @Operation(summary = "Danh sách giáo án mẫu đang dùng, kèm version, createdByName, editable. ?servicePackage=BASIC|ADVANCED để lọc theo gói")
     @GetMapping("/api/training-templates")
     @PreAuthorize("hasAnyRole('HEAD_TRAINER','VETERINARIAN','CLUB_MANAGER')")
-    public List<TrainingTemplateResponse> list(@AuthenticationPrincipal AuthUser user) {
-        return planService.listTemplates(user);
+    public List<TrainingTemplateResponse> list(@AuthenticationPrincipal AuthUser user,
+                                               @RequestParam(required = false) com.rtms.entity.enums.ServicePackage servicePackage) {
+        return planService.listTemplates(user, servicePackage);
     }
 
-    @Operation(summary = "Head Trainer tạo giáo án mẫu (nhiều mẫu cùng giai đoạn được phép). 400 sai giá trị, 409 TEMPLATE_NAME_TAKEN")
+    @Operation(summary = "Head Trainer tạo giáo án mẫu (bắt buộc servicePackage, không cần phase). 400 sai giá trị hoặc vượt giới hạn gói, 409 TEMPLATE_NAME_TAKEN")
     @PostMapping("/api/training-templates")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('HEAD_TRAINER')")

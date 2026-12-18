@@ -95,8 +95,21 @@ public abstract class TrainingTestBase {
         return new AuthUser(u.getId(), u.getEmail(), u.getRole().getCode(), Set.of(), false, "t", Instant.now());
     }
 
+    /** Mẫu Nâng cao khởi tạo tương ứng với giai đoạn cũ (mẫu mới không còn phase; tên theo seeder). */
     protected TrainingPlanTemplate template(TrainingPhase phase) {
-        return templates.findByActiveTrueOrderByIdAsc().stream().filter(t -> t.getPhase() == phase).findFirst().orElseThrow();
+        String prefix = switch (phase) {
+            case BASE -> "Nền tảng";
+            case BUILD -> "Tăng tải";
+            case PEAK -> "Đỉnh cao";
+            case TAPER -> "Giảm tải";
+            case RECOVERY -> "Hồi phục";
+        };
+        return templates.findByName(prefix + " - Nâng cao").orElseThrow();
+    }
+
+    /** Mẫu Cơ bản khởi tạo: "Nền tảng", "Tăng tải", "Giảm tải" hoặc "Hồi phục". */
+    protected TrainingPlanTemplate basicTemplate(String prefix) {
+        return templates.findByName(prefix + " - Cơ bản").orElseThrow();
     }
 
     /** Lưu thẳng một giáo án đang áp dụng (bỏ qua luật tạo) để test các luật khác. */
