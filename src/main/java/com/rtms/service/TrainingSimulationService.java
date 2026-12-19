@@ -201,7 +201,11 @@ public class TrainingSimulationService {
     }
 
     private static void requireWritableSession(TrainingSession session) {
-        if (session.getStatus() != SessionStatus.PLANNED && session.getStatus() != SessionStatus.IN_PROGRESS) {
+        if (session.getStatus() == SessionStatus.PLANNED) {
+            throw ApiException.conflict("SESSION_NOT_STARTED",
+                    "Buổi tập chưa được bắt đầu. Hãy bắt đầu buổi tập trước khi ghi mô phỏng.");
+        }
+        if (session.getStatus() != SessionStatus.IN_PROGRESS) {
             throw ApiException.conflict("SIMULATION_SESSION_CLOSED",
                     "Buổi tập đã kết thúc hoặc không còn hiệu lực, không ghi mô phỏng được nữa.");
         }
@@ -210,6 +214,20 @@ public class TrainingSimulationService {
     private static boolean isAbandoned(TrainingSimulationRun run, LocalDateTime now) {
         LocalDateTime last = run.getLastBatchAt() != null ? run.getLastBatchAt() : run.getStartedAt();
         return last.plus(ABANDON_AFTER).isBefore(now);
+    }
+
+    /** Lượt phải thuộc buổi này, nếu không 404 (như đọc theo runId). */
+    @Transactional(readOnly = true)
+    public void requireRunOfSession(UUID runId, Long sessionId) {
+        runs.findByRunId(runId).filter(r -> r.getSession().getId().equals(sessionId))
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy lượt mô phỏng này của buổi tập."));
+    }
+
+    /** Hoàn thành buổi tập thì đóng lượt đang ghi, không chờ lần đọc sau. */
+    @Transactional
+    public void closeActiveRun(Long sessionId) {
+        runs.findFirstBySession_IdAndActiveSessionIdIsNotNull(sessionId)
+                .ifPresent(r -> close(r, LocalDateTime.now(clock)));
     }
 
     private void expire(TrainingSimulationRun run, LocalDateTime now) {

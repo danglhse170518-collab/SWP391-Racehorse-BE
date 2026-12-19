@@ -215,6 +215,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
     @Test
     void ratingOutsideOneToFiveIsAFieldError() throws Exception {
         long id = todaySession("LIGHT");
+        mvc.perform(post("/api/training-sessions/{id}/start", id).with(as(trainer))).andExpect(status().isOk());
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(trainer))).andExpect(status().isOk());
         mvc.perform(withBody(post("/api/training-sessions/{id}/evaluate", id).with(as(trainer)), Map.of("rating", 6)))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.rating").value("Điểm đánh giá từ 1 đến 5."));
@@ -223,6 +224,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
     @Test
     void vitalSignsAndAlertsAreForVetsAndTrainersOnly() throws Exception {
         long id = todaySession("HEAVY");
+        mvc.perform(post("/api/training-sessions/{id}/start", id).with(as(groom))).andExpect(status().isOk());
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(groom))).andExpect(status().isOk());
         Map<String, Object> vitals = Map.of("heartRateBpm", 230, "temperatureC", 38.0);
 
@@ -244,6 +246,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
     @Test
     void alertIsHandledOnceByTheVetOrTheResponsibleTrainer() throws Exception {
         long id = todaySession("HEAVY");
+        mvc.perform(post("/api/training-sessions/{id}/start", id).with(as(trainer))).andExpect(status().isOk());
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(trainer))).andExpect(status().isOk());
         String body = mvc.perform(withBody(post("/api/training-sessions/{id}/vital-signs", id).with(as(vet)),
                 Map.of("heartRateBpm", 235, "temperatureC", 38.0))).andReturn().getResponse().getContentAsString();
@@ -261,6 +264,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
     void fullPathFromPlanToEvaluation() throws Exception {
         long id = todaySession("HEAVY");
 
+        mvc.perform(post("/api/training-sessions/{id}/start", id).with(as(groom))).andExpect(status().isOk());
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(groom))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DONE"));
         String vitalBody = mvc.perform(withBody(post("/api/training-sessions/{id}/vital-signs", id).with(as(vet)),

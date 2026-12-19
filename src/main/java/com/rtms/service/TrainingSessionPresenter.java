@@ -36,10 +36,15 @@ public class TrainingSessionPresenter {
     }
 
     public TrainingSessionResponse one(TrainingSession s, AuthUser viewer, List<String> warnings) {
+        return one(s, viewer, warnings, List.of());
+    }
+
+    public TrainingSessionResponse one(TrainingSession s, AuthUser viewer, List<String> warnings,
+                                       List<com.rtms.dto.response.WarningDetail> warningDetails) {
         boolean hide = hides(s, viewer);
         VitalSign latest = hide || s.getId() == null ? null
                 : vitals.findBySession_IdOrderByRecordedAtDescIdDesc(s.getId()).stream().findFirst().orElse(null);
-        return build(s, warnings, latest, viewer);
+        return build(s, warnings, warningDetails, latest, viewer);
     }
 
     /** Nạp chỉ số của cả danh sách bằng một truy vấn, lấy bản ghi mới nhất theo từng buổi. */
@@ -51,17 +56,18 @@ public class TrainingSessionPresenter {
                     .sorted(Comparator.comparing(VitalSign::getRecordedAt).thenComparing(VitalSign::getId))
                     .forEach(v -> latest.put(v.getSession().getId(), v));
         }
-        return list.stream().map(s -> build(s, List.of(), latest.get(s.getId()), viewer)).toList();
+        return list.stream().map(s -> build(s, List.of(), List.of(), latest.get(s.getId()), viewer)).toList();
     }
 
-    private TrainingSessionResponse build(TrainingSession s, List<String> warnings, VitalSign latest, AuthUser viewer) {
+    private TrainingSessionResponse build(TrainingSession s, List<String> warnings,
+                                          List<com.rtms.dto.response.WarningDetail> warningDetails, VitalSign latest, AuthUser viewer) {
         boolean hide = hides(s, viewer);
         LocalDateTime now = LocalDateTime.now(clock);
         // Chủ ngựa chưa được đánh giá thì latest đã null và response che trạng thái; nhân viên thấy đủ.
         VitalsStatus status = hide ? null : VitalsStatus.of(s, latest != null, now);
         LocalDateTime deadline = hide ? null : VitalsStatus.deadlineOrNull(s);
         boolean owner = viewer != null && viewer.role() == RoleCode.HORSE_OWNER;
-        return TrainingSessionResponse.of(s, warnings, latest, hide, videosLocked(s, viewer), status, deadline, owner);
+        return TrainingSessionResponse.of(s, warnings, warningDetails, latest, hide, videosLocked(s, viewer), status, deadline, owner);
     }
 
     /** Video đánh giá là quyền lợi gói nâng cao: chủ ngựa gói cơ bản không xem được (nhân viên vẫn xem). */

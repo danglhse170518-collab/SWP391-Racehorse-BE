@@ -27,7 +27,7 @@ class TrainingSimulationControllerTest extends TrainingControllerTestBase {
     @BeforeEach
     void setUp() {
         TrainingPlan plan = plan(horse, TrainingPhase.BUILD, TODAY.minusDays(3), TODAY.plusDays(20));
-        session = session(plan, TODAY, LocalTime.of(7, 0), 1400, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        session = session(plan, TODAY, LocalTime.of(7, 0), 1400, SessionIntensity.LIGHT, SessionStatus.IN_PROGRESS);
         session.setGroom(groom);
         session = sessions.save(session);
         base = "/api/training-sessions/" + session.getId() + "/simulation";
@@ -145,7 +145,7 @@ class TrainingSimulationControllerTest extends TrainingControllerTestBase {
         send(groom, run, 0L, 1, 500L, 2).andExpect(status().isOk());
         mvc.perform(get(base).with(as(trainer))).andExpect(status().isOk());
         TrainingSession after = sessions.findById(session.getId()).orElseThrow();
-        assertThat(after.getStatus()).isEqualTo(SessionStatus.PLANNED);
+        assertThat(after.getStatus()).isEqualTo(SessionStatus.IN_PROGRESS);
         assertThat(after.getCompletedAt()).isNull();
         assertThat(vitalSigns.count()).isEqualTo(vitalsBefore);
         assertThat(alerts.count()).isEqualTo(alertsBefore);
@@ -275,5 +275,17 @@ class TrainingSimulationControllerTest extends TrainingControllerTestBase {
         mvc.perform(get("/v3/api-docs").with(as(trainer))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/training-sessions/{id}/simulation'].get.parameters[?(@.name=='runId')].required")
                         .value(false));
+    }
+
+    @Test
+    void plannedSessionRejectsOpeningAndWritingBeforeItIsStarted() throws Exception {
+        String run = start(groom);
+        session.setStatus(SessionStatus.PLANNED);
+        sessions.save(session);
+        mvc.perform(post(base + "/runs").with(as(groom))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SESSION_NOT_STARTED"));
+        send(groom, run, 0L, 1).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SESSION_NOT_STARTED"));
+        assertThat(runRepo.count()).isEqualTo(1);
     }
 }

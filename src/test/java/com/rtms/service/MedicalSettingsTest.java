@@ -82,6 +82,8 @@ class MedicalSettingsTest extends TrainingTestBase {
         var planned = session(plan(horse, TrainingPhase.BASE, TODAY, MONDAY), TODAY, LocalTime.of(8,0),
                 1000, SessionIntensity.LIGHT, SessionStatus.PLANNED);
         assertThatThrownBy(() -> training.start(planned.getId(), auth(trainer))).hasMessageContaining("nghỉ sau tiêm");
+        planned.setStatus(SessionStatus.IN_PROGRESS);
+        sessions.save(planned);
         assertThatThrownBy(() -> training.complete(planned.getId(), auth(trainer))).hasMessageContaining("nghỉ sau tiêm");
         assertThat(timetable.week(TODAY, null, auth(vet)).slots().stream()
                 .filter(s -> s.tasks().stream().anyMatch(a -> a.type().equals("POST_VACCINATION")))

@@ -288,6 +288,7 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     @Test
     void assignedGroomMarksTodaysSessionDone() {
         TrainingSession created = todays(groom, SessionIntensity.LIGHT);
+        sessionService.start(created.getId(), auth(groom));
         TrainingSessionResponse done = sessionService.complete(created.getId(), auth(groom));
 
         assertThat(done.status()).isEqualTo(SessionStatus.DONE);
@@ -303,17 +304,20 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     @Test
     void responsibleTrainerMayCompleteAndFutureSessionsMayNot() {
         TrainingSession todays = todays(null, SessionIntensity.LIGHT);
+        sessionService.start(todays.getId(), auth(trainer));
         assertThat(sessionService.complete(todays.getId(), auth(trainer)).status()).isEqualTo(SessionStatus.DONE);
 
+        // buổi của ngày sau chưa bắt đầu được nên cũng chưa hoàn thành được
         TrainingSessionResponse future = add(monday, 1200, SessionIntensity.LIGHT);
-        assertRejected(() -> sessionService.complete(future.id(), auth(trainer)), HttpStatus.BAD_REQUEST, "Chưa đến ngày tập");
+        assertRejected(() -> sessionService.complete(future.id(), auth(trainer)), HttpStatus.CONFLICT, "chưa được bắt đầu");
     }
 
     @Test
     void aSessionCanBeCompletedOnlyOnce() {
         TrainingSession todays = todays(null, SessionIntensity.LIGHT);
+        sessionService.start(todays.getId(), auth(trainer));
         sessionService.complete(todays.getId(), auth(trainer));
-        assertRejected(() -> sessionService.complete(todays.getId(), auth(trainer)), HttpStatus.BAD_REQUEST, "Đã lên lịch");
+        assertRejected(() -> sessionService.complete(todays.getId(), auth(trainer)), HttpStatus.CONFLICT, "đã được hoàn thành");
     }
 
     // ---- đánh giá --------------------------------------------------------------------------------------
