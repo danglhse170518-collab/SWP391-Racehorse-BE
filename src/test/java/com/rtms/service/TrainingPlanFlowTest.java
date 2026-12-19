@@ -456,6 +456,62 @@ class TrainingPlanFlowTest extends TrainingTestBase {
                 .doesNotContain(injured.getId(), monitoring.getId(), locked.getId(), openLock.getId());
     }
 
+    // ---- thanh toán gói tháng đầu ----------------------------------------------------------------------
+
+    private void assertPaymentRequired(Runnable call) {
+        assertThatThrownBy(call::run).satisfies(e -> {
+            assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(((com.rtms.exception.ApiException) e).getCode()).isEqualTo("INITIAL_PACKAGE_PAYMENT_REQUIRED");
+        });
+    }
+
+    @Test
+    void horseResponseReportsInitialPackagePaid() {
+        horse.setPackageDueDate(today.plusDays(3));
+        assertThat(com.rtms.dto.response.HorseResponse.from(horse).initialPackagePaid()).isFalse();
+        horse.setPackageDueDate(null);
+        assertThat(com.rtms.dto.response.HorseResponse.from(horse).initialPackagePaid()).isTrue();
+    }
+
+    @Test
+    void unpaidHorseCannotGetAPlan() {
+        horse.setPackageDueDate(today.plusDays(3));
+        horses.saveAndFlush(horse);
+        assertPaymentRequired(() -> planService.create(request(TrainingPhase.BASE), auth(trainer)));
+        assertThat(plans.findByHorse_IdIn(java.util.List.of(horse.getId()))).isEmpty();
+    }
+
+    @Test
+    void unpaidAndInjuredHorseReportsPaymentFirst() {
+        horse.setPackageDueDate(today.plusDays(3));
+        horse.setHealthStatus(HealthStatus.INJURED);
+        assertPaymentRequired(() -> planService.create(request(TrainingPhase.BASE), auth(trainer)));
+    }
+
+    @Test
+    void horseWithoutDueDateAndHorseJustPaidCanGetAPlan() {
+        horse.setPackageDueDate(null);
+        assertThat(planService.create(request(TrainingPhase.BASE), auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+
+        Horse other = horse("HF2030", "Vừa Trả", 4, HealthStatus.ELIGIBLE);
+        other.setPackageDueDate(today.plusDays(2));
+        assertPaymentRequired(() -> planService.create(new CreateTrainingPlanRequest(other.getId(),
+                template(TrainingPhase.BASE).getId(), today, today.plusDays(28), null), auth(trainer)));
+        other.setPackageDueDate(null); // PackagePaymentService.markPaid xoá hạn thanh toán
+        assertThat(planService.create(new CreateTrainingPlanRequest(other.getId(), template(TrainingPhase.BASE).getId(),
+                today, today.plusDays(28), null), auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+    }
+
+    @Test
+    void unpaidHorsesAreNotReportedAsUncovered() {
+        Horse unpaid = horse("HF2031", "Chưa Trả", 4, HealthStatus.ELIGIBLE);
+        unpaid.setPackageDueDate(today.plusDays(5));
+        Horse paid = horse("HF2032", "Đã Trả", 4, HealthStatus.ELIGIBLE);
+
+        assertThat(planService.uncoveredHorses(auth(manager))).extracting(UncoveredHorseResponse::horseId)
+                .contains(paid.getId()).doesNotContain(unpaid.getId());
+    }
+
     @Test
     void uncoveredListShowsLastPlanEndAndTrainerSeesOnlyOwnHorses() {
         TrainingPlan old = plan(horse, TrainingPhase.BASE, today.minusDays(20), today.minusDays(5));

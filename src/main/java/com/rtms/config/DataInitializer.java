@@ -271,7 +271,7 @@ public class DataInitializer implements ApplicationRunner {
                     .registrationStatus(HorseRegistrationStatus.APPROVED).registrationReviewedBy(manager)
                     .registrationSubmittedAt(now.minusDays(1)).registrationReviewedAt(now).admittedAt(now.toLocalDate())
                     .servicePackage(i % 2 == 0 ? ServicePackage.BASIC : ServicePackage.ADVANCED)
-                    .packageDueDate(now.toLocalDate().plusMonths(1)).build());
+                    .packageDueDate(n == 12 ? now.toLocalDate().plusMonths(1) : null).build()); // chỉ ngựa cuối chưa trả tháng đầu (demo ca bị chặn)
             stallAssignmentRepository.save(StallAssignment.builder().horse(horse).stall(stall)
                     .movedInAt(now).movedBy(manager).reason("Nhập chuồng").build());
         }

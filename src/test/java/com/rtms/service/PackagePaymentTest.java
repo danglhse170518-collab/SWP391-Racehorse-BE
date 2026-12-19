@@ -38,6 +38,8 @@ class PackagePaymentTest extends TrainingTestBase {
         when(payOs.createLink(anyLong(), eq(6000000L), anyString(), anyString(), anyString(), anyLong()))
                 .thenReturn(new PayOsClient.Link("https://pay.payos.vn/web/abc", "000201QR", "plid"));
 
+        horse.setPackageDueDate(java.time.LocalDate.now().plusDays(3));
+        assertThat(com.rtms.dto.response.HorseResponse.from(horse).initialPackagePaid()).isFalse();
         var order = service.pay(feeId, auth(owner));
         assertThat(order.status()).isEqualTo("PENDING");
         assertThat(order.checkoutUrl()).isEqualTo("https://pay.payos.vn/web/abc");
@@ -60,6 +62,7 @@ class PackagePaymentTest extends TrainingTestBase {
         when(payOs.verifyWebhook(any(), eq("ok"))).thenReturn(true);
         service.webhook(body);
         service.webhook(body);
+        assertThat(com.rtms.dto.response.HorseResponse.from(horse).initialPackagePaid()).isTrue();
 
         assertThat(service.myFees(auth(owner))).singleElement().satisfies(f -> {
             assertThat(f.paid()).isTrue();

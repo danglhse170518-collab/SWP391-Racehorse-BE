@@ -109,6 +109,7 @@ public class TrainingPlanService {
             throw ApiException.badRequest("Giáo án phải kéo dài tối thiểu " + MIN_PLAN_DAYS
                     + " ngày (tính cả ngày bắt đầu và ngày kết thúc).");
         }
+        checkInitialPackagePaid(horse);
         checkHorseCanTrain(horse);
         checkTemplatePackage(horse, template);
         checkRecoveryAfterLock(horse, template);
@@ -137,6 +138,14 @@ public class TrainingPlanService {
                     + (weight.date() == null ? "" : " (ngày " + TrainingAccess.date(weight.date()) + ")") + ".");
         }
         return TrainingPlanResponse.from(plan, notes, List.of());
+    }
+
+    /** Chỉ lập giáo án mới cho ngựa đã thanh toán gói tháng đầu của đợt nhập chuồng hiện tại. */
+    private void checkInitialPackagePaid(Horse horse) {
+        if (!horse.isInitialPackagePaid()) {
+            throw ApiException.conflict("INITIAL_PACKAGE_PAYMENT_REQUIRED", "Ngựa " + horse.getName()
+                    + " chưa thanh toán gói tháng đầu nên chưa thể lập giáo án mới.");
+        }
     }
 
     /** BR-13, BR-14: ngựa phải đang ở trung tâm, không Chấn thương/Cách ly và không bị khoá huấn luyện. */
@@ -367,7 +376,7 @@ public class TrainingPlanService {
         Set<Long> covered = new HashSet<>(plans.horseIdsCoveredOn(day));
         Set<Long> locked = new HashSet<>(locks.openLockedHorseIds());
         List<Horse> candidates = horseService.activeInStalls().stream()
-                .filter(h -> h.getHealthStatus() == HealthStatus.ELIGIBLE && !h.isTrainingLocked())
+                .filter(h -> h.getHealthStatus() == HealthStatus.ELIGIBLE && !h.isTrainingLocked() && h.isInitialPackagePaid())
                 .filter(h -> !covered.contains(h.getId()) && !locked.contains(h.getId())).toList();
         if (candidates.isEmpty()) return List.of();
 
