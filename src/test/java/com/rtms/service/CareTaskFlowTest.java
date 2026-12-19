@@ -49,6 +49,7 @@ class CareTaskFlowTest {
     @Autowired SupplyService supplyService;
     @Autowired SupplyRequestService supplyRequestService;
     @Autowired StockCountService stockCountService;
+    @Autowired StallService stallService;
     @Autowired CostEntryService costEntryService;
 
     User trainer, vet, groom, otherGroom, owner, manager;
@@ -318,19 +319,38 @@ class CareTaskFlowTest {
     }
 
     @Test
-    void lowStockAndNegativeStockAlertTheGroomAndManager() {
+    void lowStockAlertsTheGroomAndManager() {
         activePlan("6");
         careTaskService.generateFor(LocalDate.now());
         careTaskService.confirm(feedingTask().getId(), new ConfirmCareTaskRequest(null, null, null, false), auth(groom));
         assertThat(stock()).isEqualByComparingTo("4");
         assertThat(titlesOf(groom)).contains("Sắp hết Yến mạch");
         assertThat(titlesOf(manager)).contains("Sắp hết Yến mạch");
+    }
+
+    @Test
+    void feedingMayTakeStockBelowZeroButALossMayNot() {
+        assertThatThrownBy(() -> supplyService.recordLoss(new RecordLossRequest(oats.getId(), area.getId(),
+                new BigDecimal("11"), "Gõ nhầm"), auth(manager)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(stock()).isEqualByComparingTo("10");
 
         // Kho cho phép âm (ngựa vẫn phải ăn) nhưng báo Club Manager kiểm kê.
-        supplyService.recordLoss(new RecordLossRequest(oats.getId(), area.getId(), new BigDecimal("5"), "Ẩm mốc"),
-                auth(manager));
+        activePlan("11");
+        careTaskService.generateFor(LocalDate.now());
+        careTaskService.confirm(feedingTask().getId(), new ConfirmCareTaskRequest(null, null, null, false), auth(groom));
         assertThat(stock()).isEqualByComparingTo("-1");
         assertThat(titlesOf(manager)).contains("Kho bị lệch, cần kiểm kê");
+    }
+
+    @Test
+    void stocktakeRejectsFeedInTheMedicineStoreButLetsAWrongRecordBeCleared() {
+        Integer store = stallService.getMedicineStore().getId();
+        assertThatThrownBy(() -> stockCountService.create(new CreateStockCountRequest(store, null,
+                List.of(new StockCountItemRequest(oats.getId(), new BigDecimal("5"), "Nhầm kho"))), auth(manager)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+        assertThat(stockCountService.create(new CreateStockCountRequest(store, null,
+                List.of(new StockCountItemRequest(oats.getId(), BigDecimal.ZERO, null))), auth(manager)).items()).hasSize(1);
     }
 
     @Test
