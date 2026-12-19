@@ -120,7 +120,7 @@ public class TrainingPlanService {
         applyOverrides(plan, request);
         checkPackageLimits(horse, plan.getSessionsPerWeek(), plan.getMinDistanceM(), plan.getMaxDistanceM(),
                 plan.getLightPct(), plan.getMediumPct(), plan.getHeavyPct());
-        checkPlanAge(horse, plan, request.startDate());
+        checkPlanAge(horse, plan, request.startDate(), plan.getHeavyPct());
         if (plans.existsActiveOverlapping(horse.getId(), request.startDate(), request.endDate())) {
             throw ApiException.conflict("Ngựa đã có giáo án đang áp dụng trùng thời gian này.");
         }
@@ -189,10 +189,10 @@ public class TrainingPlanService {
         }
     }
 
-    private void checkPlanAge(Horse horse, TrainingPlan plan, LocalDate start) {
+    private void checkPlanAge(Horse horse, TrainingPlan plan, LocalDate start, Integer heavyPct) {
         if (horse.getBirthDate() == null) return;
         int heavyAge = settings.minAgeHeavyYears();
-        if (plan.getHeavyPct() != null && plan.getHeavyPct() > 0
+        if (heavyPct != null && heavyPct > 0
                 && Period.between(horse.getBirthDate(), start).getYears() < heavyAge) {
             throw ApiException.badRequest("HEAVY_PLAN_UNDER_AGE", "Ngựa dưới " + heavyAge
                     + " tuổi không áp dụng được giáo án có buổi Nặng. Hãy chọn mẫu không có buổi Nặng.");
@@ -250,6 +250,7 @@ public class TrainingPlanService {
         }
         checkPackageLimits(plan.getHorse(), r.sessionsPerWeek(), r.minDistanceM(), r.maxDistanceM(), r.lightPct(),
                 r.mediumPct(), r.heavyPct());
+        checkPlanAge(plan.getHorse(), plan, plan.getStartDate(), r.heavyPct());
         if (plans.existsActiveOverlappingExcluding(plan.getHorse().getId(), plan.getStartDate(), r.endDate(), plan.getId())) {
             throw ApiException.conflict("Ngựa đã có giáo án đang áp dụng trùng thời gian này.");
         }

@@ -101,7 +101,8 @@ public class TrainingSessionController {
     @Operation(summary = "Đánh dấu buổi tập đã tập xong (Head Trainer phụ trách hoặc Groom được giao; không trước ngày tập)",
             description = "Chỉ nhận buổi đang thực hiện (IN_PROGRESS): Đã lên lịch -> 409 SESSION_NOT_STARTED, Đã tập -> 409 SESSION_ALREADY_COMPLETED, trạng thái khác -> 409 SESSION_NOT_IN_PROGRESS. "
                     + "Body JSON tùy chọn {\"completionNote\": \"...\", \"runId\": \"uuid\", \"savedDistanceM\": 900} (ghi chú tối đa 1000 ký tự, vượt thì 400); gọi không body vẫn được. "
-                    + "Có runId thì phải có savedDistanceM (lượt phải thuộc buổi này, nếu không 404); savedDistanceM nhỏ hơn cự ly buổi thì bắt buộc completionNote, thiếu -> 400 COMPLETION_NOTE_REQUIRED. "
+                    + "runId và savedDistanceM là cặp tùy chọn. Lượt khác buổi trả 404, lượt đã thay đổi trả 409 SIMULATION_RUN_CHANGED. "
+                    + "Dù không gửi cặp này, BE kiểm tra cự ly tại mốc cuối đã lưu. Lượt chưa đủ cự ly cần completionNote, thiếu trả 400 COMPLETION_NOTE_REQUIRED. "
                     + "Người xác nhận lấy từ tài khoản đăng nhập. Ghi chú và người xác nhận không trả cho chủ ngựa.")
     @PostMapping("/api/training-sessions/{id}/complete")
     @PreAuthorize("hasAnyRole('HEAD_TRAINER','GROOM')")

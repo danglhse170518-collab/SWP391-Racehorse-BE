@@ -30,6 +30,53 @@ class Flow02PostDemoTest extends TrainingTestBase {
     @Autowired TrainingRulesCatalog catalog;
     @Autowired GroomCoverageRepository coverages;
 
+    @Autowired TrainingPlanService planService;
+
+    private void saveDistance(TrainingSession s, UUID run, long ms, double metres) {
+        var payload = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("distance", metres);
+        var point = new com.rtms.dto.request.SaveSimulationBatchRequest.Point(ms, payload);
+        simulations.saveBatch(s.getId(), new com.rtms.dto.request.SaveSimulationBatchRequest(run, java.util.List.of(point)), auth(trainer));
+    }
+
+    @Test
+    void incompleteRunCannotBeHiddenOrReportedAsFull() {
+        var s = stored(SessionStatus.IN_PROGRESS);
+        s.setDistanceM(600);
+        sessions.saveAndFlush(s);
+        var run = simulations.start(s.getId(), auth(trainer)).runId();
+        saveDistance(s, run, 1000L, 5);
+        assertThatThrownBy(() -> sessionService.complete(s.getId(), auth(trainer), (CompleteSessionRequest) null))
+                .satisfies(e -> assertThat(api(e).getCode()).isEqualTo("COMPLETION_NOTE_REQUIRED"));
+        assertThatThrownBy(() -> sessionService.complete(s.getId(), auth(trainer), new CompleteSessionRequest(null, run, 600)))
+                .satisfies(e -> assertThat(api(e).getCode()).isEqualTo("COMPLETION_NOTE_REQUIRED"));
+        assertThat(s.getStatus()).isEqualTo(SessionStatus.IN_PROGRESS);
+        var done = sessionService.complete(s.getId(), auth(trainer), "Dừng sớm");
+        assertThat(done.status()).isEqualTo(SessionStatus.DONE);
+        assertThat(done.distanceM()).isEqualTo(600);
+        assertThat(simulations.getForSession(s.getId(), run, auth(trainer)).points().getLast().payload().get("distance").asDouble()).isEqualTo(5);
+    }
+
+    @Test
+    void editUnderagePlanCannotIntroduceHeavySessions() {
+        horse.setBirthDate(TODAY.minusYears(2).plusDays(1));
+        horses.saveAndFlush(horse);
+        plan.setHeavyPct(0);
+        plan.setMinAgeYears(0);
+        plans.saveAndFlush(plan);
+        var edit = new com.rtms.dto.request.UpdateTrainingPlanRequest("Test", null, plan.getEndDate(), 3, 900, 1800, 60, 30, 10, plan.getVersion());
+        assertThatThrownBy(() -> planService.update(plan.getId(), edit, auth(trainer)))
+                .satisfies(e -> assertThat(api(e).getCode()).isEqualTo("HEAVY_PLAN_UNDER_AGE"));
+        assertThat(plan.getHeavyPct()).isZero();
+    }
+
+    @Test
+    void editAtHeavyAgeBoundaryIsAllowed() {
+        horse.setBirthDate(TODAY.minusYears(2));
+        horses.saveAndFlush(horse);
+        var edit = new com.rtms.dto.request.UpdateTrainingPlanRequest("Test", null, plan.getEndDate(), 3, 900, 1800, 60, 30, 10, plan.getVersion());
+        assertThat(planService.update(plan.getId(), edit, auth(trainer)).heavyPct()).isEqualTo(10);
+    }
+
     private TrainingPlan plan;
 
     @BeforeEach
@@ -95,6 +142,7 @@ class Flow02PostDemoTest extends TrainingTestBase {
     void earlyFinishNeedsANoteAndKeepsTheSessionInProgressWhenMissing() {
         TrainingSession s = stored(SessionStatus.IN_PROGRESS);
         UUID run = simulations.start(s.getId(), auth(trainer)).runId();
+        saveDistance(s, run, 1000L, 900);
         assertThatThrownBy(() -> sessionService.complete(s.getId(), auth(trainer), new CompleteSessionRequest(" ", run, 900)))
                 .satisfies(e -> {
                     assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -111,6 +159,7 @@ class Flow02PostDemoTest extends TrainingTestBase {
     void fullRunNeedsNoNoteAndCompletionClosesTheActiveRun() {
         TrainingSession s = stored(SessionStatus.IN_PROGRESS);
         UUID run = simulations.start(s.getId(), auth(trainer)).runId();
+        saveDistance(s, run, 1000L, 1600);
         assertThat(sessionService.complete(s.getId(), auth(trainer), new CompleteSessionRequest(null, run, 1600)).status())
                 .isEqualTo(SessionStatus.DONE);
         var stored = runs.findByRunId(run).orElseThrow();
@@ -281,6 +330,7 @@ class Flow02PostDemoTest extends TrainingTestBase {
             runs.save(com.rtms.entity.TrainingSimulationRun.builder().session(s).runId(UUID.randomUUID()).writer(trainer)
                     .status(SimulationRunStatus.CLOSED).startedAt(java.time.LocalDateTime.now()).lastSavedElapsedMs(1000L).build());
         }
+        saveDistance(s, run, 1000L, 2000);
         var done = sessionService.complete(s.getId(), auth(trainer), new CompleteSessionRequest(null, run, 2000));
         assertThat(done.status()).isEqualTo(SessionStatus.DONE);
         assertThat(done.warningDetails()).extracting(w -> w.code())
