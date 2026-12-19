@@ -44,6 +44,7 @@ class CareTaskFlowTest {
     @Autowired CareTaskRepository careTasks;
     @Autowired DietPlanService dietPlanService;
     @Autowired CareTaskService careTaskService;
+    @Autowired CareTaskSettings settings;
     @Autowired IncidentService incidents;
     @Autowired SupplyService supplyService;
     @Autowired SupplyRequestService supplyRequestService;
@@ -154,13 +155,60 @@ class CareTaskFlowTest {
     @Test
     void generatesFeedingAndCleaningOnceForTheGroomOfTheStall() {
         activePlan("2");
-        assertThat(careTaskService.generateFor(LocalDate.now())).isEqualTo(2);
+        // Duyệt trước 06:00 thì bữa sáng đã có việc ngay, nên đếm tổng số việc thay vì số việc mới.
+        careTaskService.generateFor(LocalDate.now());
         assertThat(careTaskService.generateFor(LocalDate.now())).isZero();
+        assertThat(careTasks.findByTaskDate(LocalDate.now())).filteredOn(t -> t.getHorse().getId().equals(horse.getId()))
+                .hasSize(2);
 
         List<CareTaskResponse> mine = careTaskService.myToday(auth(groom));
         assertThat(mine).extracting(CareTaskResponse::taskType)
                 .containsExactlyInAnyOrder(CareTaskType.FEEDING, CareTaskType.CLEANING);
         assertThat(careTaskService.myToday(auth(otherGroom))).isEmpty();
+    }
+
+    private DietPlanResponse proposeThreeMeals(String kg) {
+        return dietPlanService.propose(new SaveDietPlanRequest(horse.getId(), List.of(
+                new DietItemRequest(Meal.MORNING, oats.getId(), new BigDecimal(kg)),
+                new DietItemRequest(Meal.NOON, oats.getId(), new BigDecimal(kg)),
+                new DietItemRequest(Meal.EVENING, oats.getId(), new BigDecimal(kg)))), auth(trainer));
+    }
+
+    private List<Meal> mealsWithTask(LocalDate date) {
+        return careTasks.findByTaskDate(date).stream().filter(t -> t.getTaskType() == CareTaskType.FEEDING)
+                .filter(t -> t.getHorse().getId().equals(horse.getId())).map(CareTask::getMeal).sorted().toList();
+    }
+
+    @Test
+    void approvingForTodayCreatesTheRemainingMealsRightAway() {
+        LocalDateTime before = LocalDateTime.now();
+        dietPlanService.approve(proposeThreeMeals("2").id(), null, auth(vet));
+
+        // Bữa nào chưa tới giờ lúc duyệt thì có việc ngay, giao cho Groom của ô.
+        var expected = java.util.stream.Stream.of(Meal.values())
+                .filter(m -> !settings.mealTime(m).isBefore(before.toLocalTime())).toList();
+        assertThat(mealsWithTask(before.toLocalDate())).isEqualTo(expected);
+        assertThat(careTasks.findByTaskDate(before.toLocalDate()))
+                .allSatisfy(t -> assertThat(t.getGroom().getId()).isEqualTo(groom.getId()));
+    }
+
+    @Test
+    void remainingMealsSkipPassedMealsAndNeverDuplicate() {
+        // Dùng một ngày khác hôm nay để không lẫn việc mà approve vừa sinh theo giờ thật.
+        LocalDate day = LocalDate.now().plusDays(3);
+        dietPlanService.approve(proposeThreeMeals("2").id(), null, auth(vet));
+
+        assertThat(careTaskService.addTodayMeals(horse.getId(), day, java.time.LocalTime.of(18, 0))).isZero();
+        assertThat(careTaskService.addTodayMeals(horse.getId(), day, java.time.LocalTime.of(10, 0))).isEqualTo(2);
+        assertThat(mealsWithTask(day)).containsExactly(Meal.NOON, Meal.EVENING);
+        assertThat(careTaskService.addTodayMeals(horse.getId(), day, java.time.LocalTime.of(10, 0))).isZero();
+    }
+
+    @Test
+    void approvingForALaterDayCreatesNoTaskToday() {
+        dietPlanService.approve(proposeThreeMeals("2").id(),
+                new ApproveDietPlanRequest(LocalDate.now().plusDays(1), null), auth(vet));
+        assertThat(mealsWithTask(LocalDate.now())).isEmpty();
     }
 
     @Test
@@ -221,7 +269,8 @@ class CareTaskFlowTest {
         dietPlanService.approve(plan.id(), null, auth(vet));
         careTaskService.generateFor(LocalDate.now());
         var feedings = careTasks.findByTaskDate(LocalDate.now()).stream()
-                .filter(t -> t.getTaskType() == CareTaskType.FEEDING).toList();
+                .filter(t -> t.getTaskType() == CareTaskType.FEEDING)
+                .sorted(java.util.Comparator.comparing(CareTask::getMeal)).toList();
         var little = List.of(new ConfirmCareItemRequest(oats.getId(), new BigDecimal("1")));
 
         careTaskService.confirm(feedings.get(0).getId(), new ConfirmCareTaskRequest(little, "Bỏ ăn", null, false), auth(groom));

@@ -15,6 +15,7 @@ import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,20 +70,7 @@ public class CareTaskService {
             if (groom == null) horsesWithoutGroom.add(horse.getName() + " (ô " + horse.getStall().getCode() + ")");
 
             Optional<DietPlan> plan = Optional.ofNullable(activePlans.get(horse.getId()));
-            if (plan.isPresent()) {
-                Map<Meal, List<DietItem>> byMeal = new EnumMap<>(Meal.class);
-                plan.get().getItems().forEach(i -> byMeal.computeIfAbsent(i.getMeal(), m -> new ArrayList<>()).add(i));
-                for (var e : byMeal.entrySet()) {
-                    if (existing.contains(key(horse.getId(), CareTaskType.FEEDING, e.getKey(), null))) continue;
-                    CareTask t = newTask(horse, groom, CareTaskType.FEEDING, date);
-                    t.setMeal(e.getKey());
-                    t.setDueTime(settings.mealTime(e.getKey()));
-                    e.getValue().forEach(i -> t.getItems().add(CareTaskItem.builder().careTask(t)
-                            .supply(i.getSupply()).plannedQuantity(i.getQuantity()).build()));
-                    careTaskRepository.save(t);
-                    created++;
-                }
-            }
+            if (plan.isPresent()) created += createMealTasks(plan.get(), horse, groom, date, null, existing);
             if (!existing.contains(key(horse.getId(), CareTaskType.CLEANING, null, null))) {
                 CareTask t = newTask(horse, groom, CareTaskType.CLEANING, date);
                 t.setDueTime(settings.cleaningTime());
@@ -113,6 +101,45 @@ public class CareTaskService {
     private CareTask newTask(Horse horse, User groom, CareTaskType type, LocalDate date) {
         return CareTask.builder().horse(horse).groom(groom).taskType(type).taskDate(date)
                 .status(CareTaskStatus.PENDING).build();
+    }
+
+    /** Khẩu phần vừa duyệt, áp dụng hôm nay: các bữa chưa tới giờ thành việc cho Groom ngay, không chờ 00:05. */
+    @EventListener
+    @Transactional
+    public void onDietPlanActivated(DietPlanActivated event) {
+        addTodayMeals(event.horseId(), LocalDate.now(), java.time.LocalTime.now());
+    }
+
+    /** Bữa đã qua giờ thì bỏ; bữa đã có việc trong ngày thì giữ nguyên việc cũ. Trả về số việc mới. */
+    int addTodayMeals(Long horseId, LocalDate today, java.time.LocalTime now) {
+        DietPlan plan = dietPlanService.findActive(horseId).orElse(null);
+        if (plan == null) return 0;
+        Horse horse = plan.getHorse();
+        if (horse.getStall() == null || horse.getLifeStatus() != LifeStatus.ACTIVE) return 0;
+        Set<String> existing = careTaskRepository.findByTaskDate(today).stream().map(CareTaskService::key)
+                .collect(Collectors.toSet());
+        return createMealTasks(plan, horse, GroomAssignmentService.currentGroom(horse, today), today, now, existing);
+    }
+
+    /** Một việc cho ăn cho mỗi bữa của khẩu phần; notBefore: bỏ các bữa đã qua giờ (khẩu phần duyệt giữa ngày). */
+    private int createMealTasks(DietPlan plan, Horse horse, User groom, LocalDate date, java.time.LocalTime notBefore,
+                                Set<String> existing) {
+        Map<Meal, List<DietItem>> byMeal = new EnumMap<>(Meal.class);
+        plan.getItems().forEach(i -> byMeal.computeIfAbsent(i.getMeal(), m -> new ArrayList<>()).add(i));
+        int created = 0;
+        for (var e : byMeal.entrySet()) {
+            java.time.LocalTime due = settings.mealTime(e.getKey());
+            if (notBefore != null && due.isBefore(notBefore)) continue;
+            if (existing.contains(key(horse.getId(), CareTaskType.FEEDING, e.getKey(), null))) continue;
+            CareTask t = newTask(horse, groom, CareTaskType.FEEDING, date);
+            t.setMeal(e.getKey());
+            t.setDueTime(due);
+            e.getValue().forEach(i -> t.getItems().add(CareTaskItem.builder().careTask(t)
+                    .supply(i.getSupply()).plannedQuantity(i.getQuantity()).build()));
+            careTaskRepository.save(t);
+            created++;
+        }
+        return created;
     }
 
     /** Đơn vừa kê: các liều còn lại của hôm nay thành việc cho Groom ngay, không chờ 00:05. */

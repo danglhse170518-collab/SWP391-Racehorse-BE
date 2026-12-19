@@ -35,6 +35,7 @@ public class DietPlanService {
     private final HorseService horseService;
     private final SupplyService supplyService;
     private final NotificationService notificationService;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional
     public DietPlanResponse propose(SaveDietPlanRequest req, AuthUser user) {
@@ -103,6 +104,7 @@ public class DietPlanService {
         if (groom != null) {
             notificationService.notify(groom, "Khẩu phần mới", content, "/horses/" + horse.getId() + "/diet");
         }
+        if (plan.getStatus() == DietPlanStatus.ACTIVE) events.publishEvent(new DietPlanActivated(horse.getId()));
         return DietPlanResponse.from(plan);
     }
 
