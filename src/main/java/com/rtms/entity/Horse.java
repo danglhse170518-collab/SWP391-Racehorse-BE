@@ -164,6 +164,11 @@ public class Horse extends BaseEntity {
     @Column(name = "package_due_date")
     private java.time.LocalDate packageDueDate;
 
+    /** Đã trả tháng đầu của đợt nhập hiện tại: không còn hạn thanh toán chờ xử lý (ngựa cũ không có hạn coi như đã trả). */
+    public boolean isInitialPackagePaid() {
+        return packageDueDate == null;
+    }
+
     public ServicePackage effectivePackage() {
         return servicePackage == null ? ServicePackage.ADVANCED : servicePackage;
     }

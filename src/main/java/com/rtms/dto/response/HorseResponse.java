@@ -46,7 +46,9 @@ public record HorseResponse(
         ParentInfo dam,
         /** Gói dịch vụ đã ghi: BASIC hoặc ADVANCED; null = chưa rõ gói (luật huấn luyện vẫn coi là ADVANCED). */
         String servicePackage,
-        String servicePackageLabel
+        String servicePackageLabel,
+        /** Đã thanh toán gói tháng đầu của đợt nhập chuồng hiện tại; false thì chưa lập được giáo án mới. */
+        boolean initialPackagePaid
 ) {
 
     public record ParentInfo(Long id, String code, String name, String registrationNo,
@@ -92,7 +94,8 @@ public record HorseResponse(
                 parent(h.getSire()),
                 parent(h.getDam()),
                 h.getServicePackage() == null ? null : h.getServicePackage().name(),
-                h.getServicePackage() == null ? null : h.getServicePackage().label()
+                h.getServicePackage() == null ? null : h.getServicePackage().label(),
+                h.isInitialPackagePaid()
         );
     }
 }
