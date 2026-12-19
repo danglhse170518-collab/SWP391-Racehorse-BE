@@ -3,8 +3,10 @@ package com.rtms.service;
 import com.rtms.config.security.AuthUser;
 import com.rtms.entity.Horse;
 import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.InjuryCheck;
 import com.rtms.entity.MedicalRecord;
 import com.rtms.entity.TrainingLock;
+import com.rtms.entity.User;
 import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.exception.ApiException;
@@ -82,14 +84,16 @@ public class EmergencyTrainingLockService {
         Horse horse = horse(horseId);
         var open = locks.findByHorse_IdAndLiftedAtIsNull(horseId);
         if (open.isEmpty() && !horse.isTrainingLocked()) throw ApiException.conflict("Ngựa chưa bị khóa huấn luyện.");
-        MedicalRecord recovery = records.findFirstByHorse_IdOrderByExamDateDescIdDesc(horseId)
+        var check = injuryChecks.requireClearance(horseId);
+        requireNoNewerProblem(horse, open, check);
+        var vet = users.getReferenceById(vetId);
+        MedicalRecord recovery = records.findFirstByHorse_IdAndExamTypeInOrderByExamDateDescIdDesc(
+                        horseId, List.of(ExamType.INCIDENT, ExamType.FOLLOW_UP))
                 .filter(exam -> exam.getExamType() == ExamType.FOLLOW_UP && Boolean.TRUE.equals(exam.getRecovered()))
                 .filter(exam -> horse.getHealthStatus() == HealthStatus.ELIGIBLE && !HorseTreatmentService.needsFollowUp(horse))
                 .filter(exam -> open.stream().allMatch(lock -> !exam.getExamDate().isBefore(lock.getPlacedAt())
                         && exam.getId() > lock.getRecord().getId()))
-                .orElseThrow(() -> ApiException.conflict("Cần tái khám xác nhận hồi phục sau lần đặt khóa gần nhất."));
-        injuryChecks.requireClearance(horseId);
-        var vet = users.getReferenceById(vetId);
+                .orElseGet(() -> recordRecovery(horse, vet, check));
         var now = LocalDateTime.now();
         sessions.cancelDemandingSessions(horseId, "Ngựa bị khóa huấn luyện.");
         open.forEach(lock -> {
@@ -105,6 +109,29 @@ public class EmergencyTrainingLockService {
         if (horse.getOwner() != null) notifications.notify(horse.getOwner(), title, content, "/horses/" + horseId);
         audit.log(vet, "TRAINING_LOCK_LIFT", "horses", horseId, reason.trim());
         return new Result(horseId, false, null, null, 0, 0, List.of(), List.of());
+    }
+
+    /** Phiếu gỡ khóa chỉ có giá trị khi sau nó không có lần khám nào kết luận ngựa còn bệnh. */
+    private void requireNoNewerProblem(Horse horse, List<TrainingLock> open, InjuryCheck check) {
+        if (horse.getHealthStatus() == HealthStatus.ELIGIBLE && !HorseTreatmentService.needsFollowUp(horse)) return;
+        records.findFirstByHorse_IdOrderByExamDateDescIdDesc(horse.getId())
+                .filter(exam -> open.stream().allMatch(lock -> exam.getId() > lock.getRecord().getId()))
+                .filter(exam -> exam.getExamDate().isAfter(check.getCheckedAt()))
+                .ifPresent(exam -> {
+                    throw ApiException.conflict("Có kết quả khám mới hơn phiếu gỡ khóa. Vui lòng lập lại phiếu gỡ khóa.");
+                });
+    }
+
+    /** Phiếu gỡ khóa xác nhận luôn hồi phục: tự lưu bệnh án tái khám và kết thúc đợt điều trị, bác sĩ không phải lập phiếu thứ hai. */
+    private MedicalRecord recordRecovery(Horse horse, User vet, InjuryCheck check) {
+        String diagnosis = "Đã hồi phục. " + check.getNote();
+        var exam = records.save(MedicalRecord.builder().horse(horse).vet(vet).examType(ExamType.FOLLOW_UP)
+                .examDate(LocalDateTime.now()).diagnosis(diagnosis.substring(0, Math.min(1000, diagnosis.length())))
+                .healthStatusAfter(HealthStatus.ELIGIBLE).recovered(true).build());
+        horse.setHealthStatus(HealthStatus.ELIGIBLE);
+        horse.setTreatmentFollowUp(false);
+        audit.log(vet, "HORSE_TREATMENT_RECOVERY", "medical_records", exam.getId(), horse.getCode());
+        return exam;
     }
 
     public record History(Long id, Long medicalRecordId, String reason, String placedBy, LocalDateTime placedAt,

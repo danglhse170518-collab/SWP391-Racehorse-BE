@@ -193,7 +193,8 @@ class InjuryCheckTest extends TrainingTestBase {
         assertThat(week.history()).hasSize(2);
         assertThat(week.days()).anyMatch(c -> c.date().equals(today) && c.status().equals("DONE"));
         assertThat(horse.isTrainingLocked()).isTrue();
-        assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Chưa tái khám")).hasMessageContaining("tái khám");
+        assertThat(emergency.lift(id, vet.getId(), "Đã kiểm tra").trainingLocked()).isFalse();
+        assertThat(horse.isTrainingLocked()).isFalse();
     }
 
     @Test

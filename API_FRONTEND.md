@@ -658,7 +658,8 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 
 - Bác sĩ gửi POST /api/horses/{horseId}/training-lock với {"reason":"Nghi chấn thương"}. Hệ thống ghi nhận khóa, hủy buổi Vừa/Nặng từ hôm nay và giữ lịch Nhẹ. Kiểm tra sức khỏe vẫn áp dụng khi bắt đầu tập. Kết quả có canceledSessions, inProgressSessionIds và warnings. Trường blockedSessions luôn bằng 0 để tương thích.
 - Buổi IN_PROGRESS được cảnh báo. HLV phụ trách có thể dừng và hủy buổi khi đang khóa. Buổi đã hủy không tự xếp lại.
-- Tái khám với {"diagnosis":"Đã hồi phục","recovered":true}. Sau đó gửi POST /api/horses/{horseId}/training-lock/lift kèm reason. Phiếu mới nhất phải xác nhận hồi phục sau lần đặt khóa này và checklist mới nhất trong hôm nay của đợt khóa phải có kết luận READY_FOR_CLEARANCE. Nếu thiếu phiếu, API trả 409. HLV và chủ ngựa được thông báo sau khi gỡ.
+- Gỡ khóa chỉ cần một phiếu: checklist mới nhất trong hôm nay của đợt khóa có kết luận READY_FOR_CLEARANCE. Sau đó gửi POST /api/horses/{horseId}/training-lock/lift kèm reason. Nếu chưa có phiếu tái khám hồi phục của đợt khóa, hệ thống tự lưu một bệnh án FOLLOW_UP có recovered=true, chuyển ngựa sang ELIGIBLE và kết thúc đợt điều trị. Nếu thiếu phiếu, hoặc có lần khám sau phiếu kết luận ngựa còn bệnh, API trả 409. HLV và chủ ngựa được thông báo sau khi gỡ.
+- GET /api/horses/{horseId}/injury-checks trả thêm currentTemplate: mẫu bắt buộc của ca hiện tại, hoặc null. Dùng khi days không có hôm nay.
 - GET /api/horses/{horseId}/training-lock trả lịch sử và recoveryRecordId cho bác sĩ, quản lý, HLV và chủ của ngựa.
 
 ### Nhập chuồng và chăm sóc dự phòng
@@ -835,7 +836,7 @@ Bác sĩ xem `GET /api/horses/{id}/injury-checks?weekOf=2026-12-16`. Trường `
 
 Năm mục mặc định gồm ăn uống, hành vi, vùng chấn thương, dấu hiệu đau hoặc khó chịu và vận động. Khi theo dõi thường ngày có thể chỉ gửi các mục phù hợp. Mục mặc định không gửi được lưu là NOT_ASSESSED. Mỗi mục dùng NORMAL, ABNORMAL hoặc NOT_ASSESSED. Ghi chú bắt buộc, tối đa 1000 ký tự. Bác sĩ chọn CONTINUE_MONITORING, REQUEST_REVIEW hoặc READY_FOR_CLEARANCE. Chỉ cho phép đề nghị mở khóa khi cả năm mục mặc định và mọi mục bổ sung trên phiếu đều NORMAL. REQUEST_REVIEW chỉ ghi nhận đề nghị, không tự đặt lịch tái khám.
 
-Khi gỡ khóa, backend kiểm tra phiếu mới nhất hôm nay thuộc đúng đợt khóa, điều kiện tái khám và tình trạng ngựa. Các ngày bỏ sót được đánh dấu để bác sĩ xem xét. API không tự gỡ khóa. Ngày mới cần phiếu mới nếu ngựa vẫn khóa.
+Khi gỡ khóa, backend kiểm tra phiếu mới nhất hôm nay thuộc đúng đợt khóa và không có lần khám mới hơn kết luận ngựa còn bệnh. Phiếu này xác nhận luôn hồi phục. Các ngày bỏ sót được đánh dấu để bác sĩ xem xét. API không tự gỡ khóa. Ngày mới cần phiếu mới nếu ngựa vẫn khóa.
 
 #### Tùy chỉnh theo từng ngựa và từng ngày
 
@@ -898,7 +899,7 @@ Ví dụ minh họa dữ liệu, ngày bắt đầu phải từ hôm nay theo gi
 - Mẫu MORNING và AFTERNOON độc lập. Muốn đổi cả hai ca, lưu hai phiên bản. Với mỗi ca, lấy ngày hiệu lực gần nhất không sau ngày xem, sau đó lấy phiên bản có ID lớn nhất nếu cùng ngày. Phiên bản đã hẹn cho ngày tương lai vẫn có hiệu lực khi đến ngày. Không sửa ngược ca đã qua.
 - GET lịch tuần trả `dailyChecks[].shifts[]`. GET checklist theo tuần trả `days[].shifts[]`. Mỗi phần tử có `template`, `status`, `checkId`. Dùng `template.labels` tạo các dòng trống. Không sao chép kết quả y tế của ca trước. Đọc `history[].template` để xem đúng phiên bản đã sử dụng.
 - Gửi `POST /api/horses/{id}/injury-checks?planId={template.id}` với body theo cấu trúc Form. Mỗi nhãn trong mẫu phải xuất hiện một lần ở `items[].label`, có thể bổ sung mục phát sinh. Cho phép ghi NOT_ASSESSED nếu chưa đánh giá. ID cũ, khác ca hay khác ngựa trả 409. Khi không gửi planId, backend tự chọn mẫu hiện hành và vẫn kiểm tra các mục bắt buộc.
-- Mốc phân nhóm phiếu là 13:00 giờ Việt Nam theo ShiftType.of. Quyền bác sĩ trực thay vẫn phụ thuộc giờ trực thực tế. Một phiếu sáng không hoàn thành mẫu chiều. Khi đổi mẫu hiện tại, bác sĩ phải lưu phiếu theo phiên bản mới trước khi đề nghị gỡ khóa. Vẫn cần kết luận tái khám theo quy trình cũ.
+- Mốc phân nhóm phiếu là 13:00 giờ Việt Nam theo ShiftType.of. Quyền bác sĩ trực thay vẫn phụ thuộc giờ trực thực tế. Một phiếu sáng không hoàn thành mẫu chiều. Khi đổi mẫu hiện tại, bác sĩ phải lưu phiếu theo phiên bản mới trước khi đề nghị gỡ khóa. Không cần lập thêm phiếu tái khám.
 - Nếu quản lý schema thủ công, áp dụng V20 sau V18 và V19 trước khi chạy backend.
 
 ### Ưu tiên lịch tái khám trên thời khóa biểu bác sĩ

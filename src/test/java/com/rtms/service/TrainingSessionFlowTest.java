@@ -449,7 +449,7 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         assertThatThrownBy(() -> add(monday.plusDays(2), 1000, SessionIntensity.HEAVY))
                 .hasMessageContaining("khoá");
         assertThatThrownBy(() -> emergencyLocks.lift(horse.getId(), vet.getId(), "Chưa khám"))
-                .hasMessageContaining("tái khám");
+                .hasMessageContaining("checklist");
         treatment.record(horse.getId(), auth(vet), json.readValue("""
                 {"diagnosis":"Đã bình phục","recovered":true}
                 """, com.rtms.dto.request.TreatmentExamRequest.class));

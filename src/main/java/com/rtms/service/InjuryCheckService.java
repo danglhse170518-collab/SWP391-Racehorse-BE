@@ -97,7 +97,8 @@ public class InjuryCheckService {
     public record ShiftCheck(Template template, Long checkId, String status) {}
     public record Daily(Long horseId, String horseName, LocalDate date, String status, Long checkId,
                         Decision decision, ShiftType shift, List<ShiftCheck> shifts) {}
-    public record Week(LocalDate monday, List<Daily> days, List<Entry> history) {}
+    /** currentTemplate: mẫu bắt buộc của ca hiện tại, có cả khi hôm nay không có lịch theo dõi (đã hẹn tái khám hoặc đã hồi phục). */
+    public record Week(LocalDate monday, List<Daily> days, List<Entry> history, Template currentTemplate) {}
 
     private static Long lockIdOf(InjuryCheck c) {
         return c.getTrainingLock() == null ? null : c.getTrainingLock().getId();
@@ -169,7 +170,10 @@ public class InjuryCheckService {
                         latest == null ? null : latest.getId(), latest == null ? null : latest.getDecision(), scheduledShift, byShift));
             }
         }
-        return new Week(monday, days, history.stream().map(Entry::from).toList());
+        var required = tracking(h, active)
+                ? selected(versions(h, active, today), today, ShiftType.of(now.toLocalTime())) : null;
+        return new Week(monday, days, history.stream().map(Entry::from).toList(),
+                required == null || required.getLabels().isEmpty() ? null : Template.from(required));
     }
 
     private static String slotStatus(LocalDate day, ShiftType shift, LocalDateTime now, boolean done) {
@@ -309,7 +313,7 @@ public class InjuryCheckService {
         return Entry.from(saved);
     }
 
-    void requireClearance(Long horseId) {
+    InjuryCheck requireClearance(Long horseId) {
         var active = current(horseId);
         Long lockId = active == null ? null : active.getId();
         var today = LocalDate.now(clock);
@@ -324,5 +328,6 @@ public class InjuryCheckService {
         if (latest.getDecision() != Decision.READY_FOR_CLEARANCE) {
             throw ApiException.conflict("Checklist mới nhất chưa đề nghị mở khóa tập luyện.");
         }
+        return latest;
     }
 }

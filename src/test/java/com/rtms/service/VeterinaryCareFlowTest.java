@@ -80,7 +80,7 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
         assertThat(supplies.bookQuantity(second, store)).isEqualByComparingTo("0");
         assertThat(costs.monthly(id, YearMonth.now(), ownerUser).total()).isEqualByComparingTo("53000");
 
-        assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Chưa tái khám")).hasMessageContaining("tái khám");
+        assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Chưa có phiếu")).hasMessageContaining("checklist");
         var recovery = treatment.record(id, vetUser, json.readValue("""
                 {"diagnosis":"Đã hồi phục","recovered":true}
                 """, TreatmentExamRequest.class));
@@ -91,6 +91,6 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
         assertThat(titlesOf(owner)).anyMatch(t -> t.contains("gỡ khóa"));
         assertThat(titlesOf(trainer)).anyMatch(t -> t.contains("gỡ khóa"));
         emergency.place(id, vet.getId(), "Sự cố mới");
-        assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Dùng kết quả cũ")).hasMessageContaining("tái khám");
+        assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Dùng kết quả cũ")).hasMessageContaining("checklist");
     }
 }
