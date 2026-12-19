@@ -393,6 +393,10 @@ class OwnerAdmissionJourneyTest {
         manager.setMustChangePassword(false);
         var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
         var second = otherVet(vet);
+        // Chỉ để hai bác sĩ nhận ca: dữ liệu demo còn vet1, vet3, vet4.
+        users.findAll().stream().filter(u -> u.getRole().getCode() == com.rtms.entity.enums.RoleCode.VETERINARIAN
+                && !u.getId().equals(vet.getId()) && !u.getId().equals(second.getId())).forEach(u -> u.setActive(false));
+        users.flush();
         String managerHeader = "Bearer " + jwt.issue(manager).value();
         String vetHeader = "Bearer " + jwt.issue(vet).value();
         LocalDate monday = LocalDate.of(2035, 1, 1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));

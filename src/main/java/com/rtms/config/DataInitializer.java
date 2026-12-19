@@ -313,6 +313,18 @@ public class DataInitializer implements ApplicationRunner {
         ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Lê Minh Cường", "owner3@rtms.local", "0900000013"),
                 "8 Võ Văn Tần, Quận 3, TP.HCM", "0312345673");
 
+        // Các tài khoản còn thiếu so với bộ 19 tài khoản của clean-roster, cùng email và họ tên.
+        staffProfile(createDemoUser(RoleCode.VETERINARIAN, "Lê Minh Anh", "vet1@rtms.local", "0900000021"), "VET-DEMO-003", "Thú y ngựa đua");
+        staffProfile(createDemoUser(RoleCode.VETERINARIAN, "Bùi Thu Lan", "vet3@rtms.local", "0900000023"), "VET-DEMO-004", "Thú y ngựa đua");
+        staffProfile(createDemoUser(RoleCode.VETERINARIAN, "Hồ Đức Tâm", "vet4@rtms.local", "0900000024"), "VET-DEMO-005", "Thú y ngựa đua");
+        staffProfile(createDemoUser(RoleCode.HEAD_TRAINER, "Đỗ Văn Nam", "trainer1@rtms.local", "0900000031"), null, "Huấn luyện ngựa đua");
+        staffProfile(createDemoUser(RoleCode.HEAD_TRAINER, "Lý Hải Đăng", "trainer3@rtms.local", "0900000033"), null, "Huấn luyện ngựa đua");
+        staffProfile(createDemoUser(RoleCode.HEAD_TRAINER, "Tô Minh Khang", "trainer4@rtms.local", "0900000034"), null, "Huấn luyện ngựa đua");
+        staffProfile(createDemoUser(RoleCode.GROOM, "Phan Hải Sơn", "groom1@rtms.local", "0900000041"), null, "Chăm sóc ngựa");
+        staffProfile(createDemoUser(RoleCode.GROOM, "Võ Khánh Ly", "groom6@rtms.local", "0900000046"), null, "Chăm sóc ngựa");
+        ownerProfile(createDemoUser(RoleCode.HORSE_OWNER, "Võ Thanh Tú", "owner4@rtms.local", "0900000015"),
+                "24 Nguyễn Du, TP.HCM", "0312345674");
+
         // Kho thuốc và khu cách ly giống V3__seed_reference_data.sql (khi database do Hibernate tự tạo).
         area("Medicine store", "Medicines used by prescriptions (BR-44)", true, false);
         area("Isolation area", "Stalls for horses in quarantine", false, true);
