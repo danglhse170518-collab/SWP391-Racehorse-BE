@@ -8,6 +8,7 @@ import com.rtms.entity.enums.SessionStatus;
 import com.rtms.entity.enums.ShiftType;
 import com.rtms.entity.enums.Surface;
 import com.rtms.entity.enums.VitalsStatus;
+import com.rtms.entity.enums.WorkoutType;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -21,12 +22,12 @@ import java.util.List;
  * distanceM là cự ly kế hoạch, chưa có quãng đường thực tế.
  */
 public record TrainingSessionResponse(Long id, Long planId, Long horseId, String horseCode, String horseName,
-                                      LocalDate sessionDate, LocalTime startTime, LocalTime endTime, Integer distanceM, String volume,
+                                      LocalDate sessionDate, LocalTime startTime, LocalTime endTime, Integer distanceM, String volume, WorkoutType workoutType,
                                       Surface surface, String surfaceName, SessionIntensity intensity, String intensityName,
                                       Long groomId, String groomName, SessionStatus status, String statusName,
                                       Integer rating, String trainerComment, LocalDateTime evaluatedAt,
                                       LocalDateTime completedAt, String cancelReason, List<String> videoUrls,
-                                      List<String> warnings, Integer heartRateBpm, BigDecimal temperatureC,
+                                      List<String> warnings, List<WarningDetail> warningDetails, Integer heartRateBpm, BigDecimal temperatureC,
                                       BigDecimal speedKmh, LocalDateTime vitalsRecordedAt, ShiftType shift,
                                       LocalDateTime canceledAt, String canceledByName, boolean videosLocked,
                                       Integer respiratoryRate, BigDecimal weightKg, VitalsStatus vitalsStatus,
@@ -56,16 +57,23 @@ public record TrainingSessionResponse(Long id, Long planId, Long horseId, String
     public static TrainingSessionResponse of(TrainingSession s, List<String> warnings, VitalSign vitals, boolean hideResults,
                                              boolean videosLocked, VitalsStatus vitalsStatus, LocalDateTime vitalsDeadline,
                                              boolean hideInternal) {
+        return of(s, warnings, List.of(), vitals, hideResults, videosLocked, vitalsStatus, vitalsDeadline, hideInternal);
+    }
+
+    /** warningDetails đi cùng warnings cùng thứ tự (mã cố định và dữ liệu đã dùng để tính). */
+    public static TrainingSessionResponse of(TrainingSession s, List<String> warnings, List<WarningDetail> warningDetails,
+                                             VitalSign vitals, boolean hideResults, boolean videosLocked,
+                                             VitalsStatus vitalsStatus, LocalDateTime vitalsDeadline, boolean hideInternal) {
         var horse = s.getPlan().getHorse();
         boolean hasVitals = vitals != null && !hideResults;
         return new TrainingSessionResponse(s.getId(), s.getPlan().getId(), horse.getId(), horse.getCode(), horse.getName(),
-                s.getSessionDate(), s.getStartTime(), s.getEndTime(), s.getDistanceM(), s.getVolume(), s.getSurface(),
+                s.getSessionDate(), s.getStartTime(), s.getEndTime(), s.getDistanceM(), s.getVolume(), s.getWorkoutType(), s.getSurface(),
                 s.getSurface().getDisplayName(), s.getIntensity(), s.getIntensity().label(),
                 s.getGroom() == null ? null : s.getGroom().getId(), s.getGroom() == null ? null : s.getGroom().getFullName(),
                 s.getStatus(), s.getStatus().label(), hideResults ? null : s.getRating(),
                 hideResults ? null : s.getTrainerComment(), s.getEvaluatedAt(),
                 s.getCompletedAt(), s.getCancelReason(),
-                hideResults || videosLocked ? List.of() : s.getVideos().stream().map(SessionVideo::getVideoUrl).toList(), warnings,
+                hideResults || videosLocked ? List.of() : s.getVideos().stream().map(SessionVideo::getVideoUrl).toList(), warnings, warningDetails,
                 hasVitals ? vitals.getHeartRateBpm() : null, hasVitals ? vitals.getTemperatureC() : null,
                 hasVitals ? vitals.getSpeedKmh() : null, hasVitals ? vitals.getRecordedAt() : null,
                 s.getShift(), s.getCanceledAt(), canceledByName(s), videosLocked && !hideResults && !s.getVideos().isEmpty(),

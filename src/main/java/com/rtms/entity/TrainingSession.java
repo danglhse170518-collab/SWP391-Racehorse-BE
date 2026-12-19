@@ -58,6 +58,11 @@ public class TrainingSession {
     @Column(length = 100)
     private String volume;
 
+    /** Loại bài; null với buổi cũ không rõ loại. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "workout_type", length = 20)
+    private com.rtms.entity.enums.WorkoutType workoutType;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private Surface surface;

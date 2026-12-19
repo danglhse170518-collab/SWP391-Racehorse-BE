@@ -52,6 +52,11 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.BAD_REQUEST, message);
     }
 
+    /** 400 kèm mã lỗi máy đọc được. */
+    public static ApiException badRequest(String code, String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, code, message);
+    }
+
     /** 409 when the data already exists or the record is in the wrong state. */
     public static ApiException conflict(String message) {
         return new ApiException(HttpStatus.CONFLICT, message);

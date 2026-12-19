@@ -104,7 +104,7 @@ class TrainingSessionVitalsStatusTest extends TrainingTestBase {
 
     @Test
     void packageChangeAfterCompletionKeepsStatus() {
-        TrainingSession s = session(plan, TODAY, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        TrainingSession s = session(plan, TODAY, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.IN_PROGRESS);
         sessionService.complete(s.getId(), auth(trainer));
         assertThat(s.getPackageAtCompletion()).isEqualTo(ServicePackage.BASIC);
         horse.setServicePackage(ServicePackage.ADVANCED);
@@ -128,7 +128,7 @@ class TrainingSessionVitalsStatusTest extends TrainingTestBase {
     // ---- ghi chú hoàn thành ---------------------------------------------------------------------------
 
     private TrainingSession planned() {
-        return session(plan, TODAY, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        return session(plan, TODAY, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.IN_PROGRESS);
     }
 
     @Test

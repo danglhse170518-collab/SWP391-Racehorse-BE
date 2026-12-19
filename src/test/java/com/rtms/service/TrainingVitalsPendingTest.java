@@ -47,7 +47,7 @@ class TrainingVitalsPendingTest extends TrainingTestBase {
     @Test
     void advancedPackageNeedsVitalsAfterLightSessionsToo() {
         horse.setServicePackage(com.rtms.entity.enums.ServicePackage.ADVANCED);
-        TrainingSession light = session(plan, today, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        TrainingSession light = session(plan, today, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.IN_PROGRESS);
         sessionService.complete(light.getId(), auth(trainer));
         assertThat(notifications.findAll()).anySatisfy(n -> assertThat(n.getTitle()).startsWith("Cần nhập chỉ số sinh tồn"));
         assertThat(vitalService.pending(auth(vet))).extracting(p -> p.sessionId()).contains(light.getId());
@@ -65,7 +65,7 @@ class TrainingVitalsPendingTest extends TrainingTestBase {
 
     @Test
     void completingAHeavyOrMediumSessionNotifiesTheHorsesVet() {
-        TrainingSession heavy = session(plan, today, LocalTime.of(6, 0), 1400, SessionIntensity.HEAVY, SessionStatus.PLANNED);
+        TrainingSession heavy = session(plan, today, LocalTime.of(6, 0), 1400, SessionIntensity.HEAVY, SessionStatus.IN_PROGRESS);
         sessionService.complete(heavy.getId(), auth(trainer));
 
         assertThat(titlesOf(vet)).contains(NOTIFY_TITLE);
@@ -73,7 +73,7 @@ class TrainingVitalsPendingTest extends TrainingTestBase {
 
     @Test
     void completingALightSessionDoesNotNotifyTheVet() {
-        TrainingSession light = session(plan, today, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        TrainingSession light = session(plan, today, LocalTime.of(6, 0), 1200, SessionIntensity.LIGHT, SessionStatus.IN_PROGRESS);
         sessionService.complete(light.getId(), auth(trainer));
 
         assertThat(titlesOf(vet)).doesNotContain(NOTIFY_TITLE);
@@ -83,7 +83,7 @@ class TrainingVitalsPendingTest extends TrainingTestBase {
     void completingASessionOfAHorseWithoutVetStillWorks() {
         horse.setVet(null);
         horses.save(horse);
-        TrainingSession medium = session(plan, today, LocalTime.of(6, 0), 1400, SessionIntensity.MEDIUM, SessionStatus.PLANNED);
+        TrainingSession medium = session(plan, today, LocalTime.of(6, 0), 1400, SessionIntensity.MEDIUM, SessionStatus.IN_PROGRESS);
 
         assertThat(sessionService.complete(medium.getId(), auth(trainer)).status()).isEqualTo(SessionStatus.DONE);
         assertThat(titlesOf(vet)).doesNotContain(NOTIFY_TITLE);

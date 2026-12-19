@@ -84,6 +84,7 @@ public class TrainingSessionService {
     private final com.rtms.repository.SessionCancelRequestRepository cancelRequests;
     private final jakarta.persistence.EntityManager entityManager;
     private final GroomAssignmentService groomAssignments;
+    private final TrainingSimulationService simulations;
 
     // ---- xếp lịch ------------------------------------------------------------------------------------
 
@@ -97,17 +98,19 @@ public class TrainingSessionService {
         if (plan.getStatus() != PlanStatus.ACTIVE) {
             throw ApiException.badRequest("Giáo án đã đóng, không thể thêm buổi tập.");
         }
-        List<String> warnings = new java.util.ArrayList<>(checkRules(plan, horse, request, null));
+        List<TrainingRules.Warning> warnings = new java.util.ArrayList<>(checkRules(plan, horse, request, null));
         User groom = groomForDay(horse, request.sessionDate());
         requireHorseFreeInShift(horse, request, null);
         shifts.claim(request.sessionDate(), request.shift(), horse.getTrainer(), null);
         routineExamWarning(horse, request).ifPresent(warnings::add);
+        var split = com.rtms.entity.enums.WorkoutType.split(request.workoutType(), request.volume());
         TrainingSession session = sessions.save(TrainingSession.builder().plan(plan).sessionDate(request.sessionDate())
                 .shift(request.shift()).startTime(request.shift().start()).endTime(request.shift().end())
-                .distanceM(request.distanceM()).volume(blankToNull(request.volume()))
+                .distanceM(request.distanceM()).volume(split.volume()).workoutType(split.type())
                 .surface(request.surface()).intensity(request.intensity()).groom(groom).status(SessionStatus.PLANNED).build());
         if (groom != null) notifyGroom(groom, session, "Bạn được giao chuẩn bị ngựa cho buổi tập");
-        return presenter.one(session, user, warnings);
+        return presenter.one(session, user, warnings.stream().map(TrainingRules.Warning::message).toList(),
+                warnings.stream().map(TrainingRules.Warning::detail).toList());
     }
 
     /** Dời hoặc sửa một buổi còn ở trạng thái Đã lên lịch; áp dụng lại đúng các giới hạn như khi tạo. */
@@ -125,7 +128,7 @@ public class TrainingSessionService {
         if (plan.getStatus() != PlanStatus.ACTIVE) {
             throw ApiException.badRequest("Giáo án đã đóng, không thể sửa buổi tập.");
         }
-        List<String> warnings = new java.util.ArrayList<>(checkRules(plan, horse, request, session.getId()));
+        List<TrainingRules.Warning> warnings = new java.util.ArrayList<>(checkRules(plan, horse, request, session.getId()));
         User groom = groomForDay(horse, request.sessionDate());
         requireHorseFreeInShift(horse, request, session.getId());
         LocalDate oldDate = session.getSessionDate();
@@ -138,7 +141,9 @@ public class TrainingSessionService {
         session.setStartTime(request.shift().start());
         session.setEndTime(request.shift().end());
         session.setDistanceM(request.distanceM());
-        session.setVolume(blankToNull(request.volume()));
+        var split = com.rtms.entity.enums.WorkoutType.split(request.workoutType(), request.volume());
+        session.setVolume(split.volume());
+        session.setWorkoutType(split.type());
         session.setSurface(request.surface());
         session.setIntensity(request.intensity());
         session.setGroom(groom);
@@ -146,7 +151,8 @@ public class TrainingSessionService {
             shifts.releaseIfEmpty(oldDate, oldShift);
         }
         notifyGroomChange(oldGroom, groom, session);
-        return presenter.one(session, user, warnings);
+        return presenter.one(session, user, warnings.stream().map(TrainingRules.Warning::message).toList(),
+                warnings.stream().map(TrainingRules.Warning::detail).toList());
     }
 
     @Transactional
@@ -289,16 +295,24 @@ public class TrainingSessionService {
     /** Head Trainer phụ trách hoặc Groom được giao đánh dấu Đã tập; không đánh dấu trước ngày tập. */
     @Transactional
     public TrainingSessionResponse complete(Long id, AuthUser user) {
-        return complete(id, user, null);
+        return complete(id, user, (String) null);
     }
 
     /** Như trên, kèm ghi chú hoàn thành tùy chọn (null hoặc rỗng = không ghi chú); người xác nhận lấy từ tài khoản đăng nhập. */
     @Transactional
     public TrainingSessionResponse complete(Long id, AuthUser user, String completionNote) {
+        return complete(id, user, new com.rtms.dto.request.CompleteSessionRequest(completionNote));
+    }
+
+    /**
+     * Chỉ buổi đang thực hiện mới hoàn thành được. Có lượt mô phỏng (runId + savedDistanceM) mà cự ly đã lưu chưa tới cự ly buổi
+     * thì phải có ghi chú lý do. Hoàn thành xong thì đóng luôn lượt mô phỏng đang ghi của buổi.
+     */
+    @Transactional
+    public TrainingSessionResponse complete(Long id, AuthUser user, com.rtms.dto.request.CompleteSessionRequest request) {
+        String completionNote = request == null ? null : request.completionNote();
         TrainingSession session = findForExecution(id, user);
-        if (session.getStatus() != SessionStatus.IN_PROGRESS) {
-            requirePlanned(session, "Chỉ hoàn thành được buổi tập ở trạng thái Đã lên lịch hoặc Đang thực hiện.");
-        }
+        requireInProgress(session);
         checkVaccinationRest(session.getPlan().getHorse(), session.getSessionDate());
         if (isUnfit(session.getPlan().getHorse())) {
             throw ApiException.conflict("Ngựa đang chấn thương hoặc cách ly, không thể đánh dấu Đã tập. "
@@ -308,13 +322,43 @@ public class TrainingSessionService {
             throw ApiException.badRequest("Chưa đến ngày tập (" + TrainingAccess.date(session.getSessionDate())
                     + "), chưa thể đánh dấu Đã tập.");
         }
+        checkEarlyFinish(session, request, completionNote);
         session.setStatus(SessionStatus.DONE);
         session.setCompletedAt(LocalDateTime.now(clock));
         session.setPackageAtCompletion(session.getPlan().getHorse().effectivePackage());
         session.setCompletedBy(users.getReferenceById(user.id()));
         session.setCompletionNote(completionNote == null || completionNote.isBlank() ? null : completionNote.trim());
+        simulations.closeActiveRun(session.getId());
         notifyVetToRecordVitals(session);
         return presenter.one(session, user);
+    }
+
+    private static void requireInProgress(TrainingSession session) {
+        switch (session.getStatus()) {
+            case IN_PROGRESS -> { }
+            case PLANNED -> throw ApiException.conflict("SESSION_NOT_STARTED",
+                    "Buổi tập chưa được bắt đầu. Hãy bắt đầu buổi tập trước khi hoàn thành.");
+            case DONE -> throw ApiException.conflict("SESSION_ALREADY_COMPLETED", "Buổi tập đã được hoàn thành.");
+            default -> throw ApiException.conflict("SESSION_NOT_IN_PROGRESS",
+                    "Chỉ hoàn thành được buổi tập đang thực hiện.");
+        }
+    }
+
+    /** runId và savedDistanceM đi cùng nhau; lượt phải thuộc buổi; kết thúc sớm thì bắt buộc có ghi chú. */
+    private void checkEarlyFinish(TrainingSession session, com.rtms.dto.request.CompleteSessionRequest request, String note) {
+        if (request == null) return;
+        if (request.runId() == null) {
+            if (request.savedDistanceM() != null) throw ApiException.badRequest("Thiếu runId của lượt mô phỏng.");
+            return;
+        }
+        if (request.savedDistanceM() == null) throw ApiException.badRequest("Thiếu cự ly đã lưu của lượt mô phỏng.");
+        simulations.requireRunOfSession(request.runId(), session.getId());
+        boolean early = request.savedDistanceM() < session.getDistanceM();
+        if (early && (note == null || note.isBlank())) {
+            throw ApiException.badRequest("COMPLETION_NOTE_REQUIRED",
+                    "Lượt mô phỏng mới chạy " + request.savedDistanceM() + " m trên " + session.getDistanceM()
+                            + " m. Hãy ghi lý do kết thúc sớm.");
+        }
     }
 
     private TrainingSession findForExecution(Long id, AuthUser user) {
@@ -531,7 +575,7 @@ public class TrainingSessionService {
 
     // ---- hỗ trợ --------------------------------------------------------------------------------------
 
-    private List<String> checkRules(TrainingPlan plan, Horse horse, SaveTrainingSessionRequest r, Long excludeId) {
+    private List<TrainingRules.Warning> checkRules(TrainingPlan plan, Horse horse, SaveTrainingSessionRequest r, Long excludeId) {
         LocalDate weekStart = TrainingRules.weekStart(r.sessionDate());
         List<TrainingSession> horseSessions = sessions.findOfHorse(horse.getId(), weekStart.minusDays(7),
                 weekStart.plusDays(8), TrainingRules.COUNTED);
@@ -543,11 +587,27 @@ public class TrainingSessionService {
             TrainingRules.checkPackageWeekly(candidate, horseSessions, packageSettings.basicMaxSessionsPerWeek());
         }
         checkVaccinationRest(horse, r.sessionDate());
-        return TrainingRules.check(candidate, horse, lockService.isLocked(horse), horseSessions, planSessions, limits,
-                now());
+        return TrainingRules.checkDetailed(candidate, horse, lockService.isLocked(horse), horseSessions, planSessions,
+                limits, now());
     }
 
     /** Head Trainer phụ trách hoặc Club Manager xếp/sửa buổi; ngựa phải còn ở CLB và đã có Head Trainer phụ trách. */
+    /**
+     * Xem trước Groom sẽ được giao cho ngựa vào ngày date, đúng quy tắc lúc lưu lịch (trực thay trước, rồi Groom chính; chỉ
+     * tính người đang hoạt động). Không đổi dữ liệu, không giữ chỗ.
+     */
+    @Transactional(readOnly = true)
+    public com.rtms.dto.response.AssigneePreviewResponse previewAssignee(Long horseId, LocalDate date, AuthUser user) {
+        Horse horse = horses.findById(horseId).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        TrainingAccess.requireTrainerOrManager(horse, user);
+        boolean substitute = groomAssignments.coverageOn(horse.getId(), date).isPresent();
+        User groom = groomAssignments.groomOn(horse, date);
+        User primary = GroomAssignmentService.primaryOf(horse);
+        return new com.rtms.dto.response.AssigneePreviewResponse(
+                groom != null && groom.isActive() ? com.rtms.dto.response.AssigneePreviewResponse.Person.of(groom) : null,
+                substitute, com.rtms.dto.response.AssigneePreviewResponse.Person.of(primary));
+    }
+
     private void requireCanSchedule(Horse horse, AuthUser user) {
         TrainingAccess.requireTrainerOrManager(horse, user);
         if (horse.getLifeStatus() != LifeStatus.ACTIVE) {
@@ -609,14 +669,15 @@ public class TrainingSessionService {
     }
 
     /** Cảnh báo (không chặn) khi ca tập trùng ca khám định kỳ của khu chuồng của ngựa. */
-    private java.util.Optional<String> routineExamWarning(Horse horse, SaveTrainingSessionRequest r) {
+    private java.util.Optional<TrainingRules.Warning> routineExamWarning(Horse horse, SaveTrainingSessionRequest r) {
         if (horse.getStall() == null || horse.getStall().getArea() == null) return java.util.Optional.empty();
         Integer areaId = horse.getStall().getArea().getId();
         return routineExams.calendarBetween(r.sessionDate(), r.sessionDate()).stream()
                 .filter(round -> areaId.equals(round.areaId()) && round.shiftType() == r.shift())
-                .findFirst().map(round -> "Khu " + round.areaName() + " có lịch khám định kỳ ca "
-                        + TrainingShiftService.label(r.shift()) + " ngày " + TrainingAccess.date(r.sessionDate())
-                        + ", buổi tập trùng ca khám.");
+                .findFirst().map(round -> new TrainingRules.Warning("ROUTINE_EXAM_SAME_SHIFT", "Khu " + round.areaName()
+                        + " có lịch khám định kỳ ca " + TrainingShiftService.label(r.shift()) + " ngày "
+                        + TrainingAccess.date(r.sessionDate()) + ", buổi tập trùng ca khám.",
+                        TrainingRules.data("date", r.sessionDate().toString(), "shift", r.shift().name())));
     }
 
     /**

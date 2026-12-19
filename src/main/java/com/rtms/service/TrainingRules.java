@@ -43,6 +43,19 @@ final class TrainingRules {
     private TrainingRules() {
     }
 
+    /** Cảnh báo mềm: chuỗi cho người đọc, mã và dữ liệu cho FE. */
+    record Warning(String code, String message, java.util.Map<String, Object> data) {
+        com.rtms.dto.response.WarningDetail detail() {
+            return new com.rtms.dto.response.WarningDetail(code, data);
+        }
+    }
+
+    static java.util.Map<String, Object> data(Object... keyValues) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < keyValues.length; i += 2) m.put((String) keyValues[i], keyValues[i + 1]);
+        return m;
+    }
+
     /** Buổi tập đang được thêm/dời. excludeId: id buổi đang dời (để không tự tính chính nó). */
     record Candidate(TrainingPlan plan, LocalDate date, LocalTime time, int distanceM,
                      SessionIntensity intensity, Long excludeId) {
@@ -67,6 +80,12 @@ final class TrainingRules {
     /** Như {@link #check} nhưng biết cả giờ hiện tại để từ chối ca của hôm nay đã bắt đầu. */
     static List<String> check(Candidate c, Horse horse, boolean locked, List<TrainingSession> horseSessions,
                               List<TrainingSession> planSessions, Limits limits, LocalDateTime now) {
+        return checkDetailed(c, horse, locked, horseSessions, planSessions, limits, now).stream().map(Warning::message).toList();
+    }
+
+    /** Như {@link #check(Candidate, Horse, boolean, List, List, Limits, LocalDateTime)} nhưng trả cảnh báo kèm mã và dữ liệu. */
+    static List<Warning> checkDetailed(Candidate c, Horse horse, boolean locked, List<TrainingSession> horseSessions,
+                                       List<TrainingSession> planSessions, Limits limits, LocalDateTime now) {
         LocalDate today = now.toLocalDate();
         checkDate(c.plan(), c.date(), today);
         requireBookable(c.date(), c.time(), now);
@@ -80,7 +99,7 @@ final class TrainingRules {
         checkDaily(c, others);
         checkRest(c, others);
         checkWeekly(c, others, limits.maxWeeklyIncreasePct());
-        return warnings(c, planSessions);
+        return warningsDetailed(c, planSessions);
     }
 
     /** Gói cơ bản: tối đa max buổi (chưa huỷ) trong tuần của buổi mới. */
@@ -217,14 +236,19 @@ final class TrainingRules {
      * và số buổi trong tuần vượt số buổi/tuần của giáo án. Đọc bộ thông số riêng của giáo án (PlanTargets).
      */
     static List<String> warnings(Candidate c, List<TrainingSession> planSessions) {
-        List<String> warnings = new ArrayList<>();
+        return warningsDetailed(c, planSessions).stream().map(Warning::message).toList();
+    }
+
+    static List<Warning> warningsDetailed(Candidate c, List<TrainingSession> planSessions) {
+        List<Warning> warnings = new ArrayList<>();
         PlanTargets t = PlanTargets.of(c.plan());
         String label = t.name() == null ? "này" : t.name();
 
         if (t.minDistanceM() != null && c.distanceM() < t.minDistanceM()
                 || t.maxDistanceM() != null && c.distanceM() > t.maxDistanceM()) {
-            warnings.add("Cự ly " + c.distanceM() + " m nằm ngoài khoảng " + t.minDistanceM() + "-" + t.maxDistanceM()
-                    + " m của giáo án " + label + ".");
+            warnings.add(new Warning("DISTANCE_OUT_OF_RANGE", "Cự ly " + c.distanceM() + " m nằm ngoài khoảng "
+                    + t.minDistanceM() + "-" + t.maxDistanceM() + " m của giáo án " + label + ".",
+                    data("distanceM", c.distanceM(), "minDistanceM", t.minDistanceM(), "maxDistanceM", t.maxDistanceM())));
         }
 
         List<TrainingSession> counted = planSessions.stream()
@@ -244,8 +268,9 @@ final class TrainingRules {
             long inWeek = counted.stream().filter(s -> !s.getSessionDate().isBefore(start)
                     && s.getSessionDate().isBefore(start.plusDays(7))).count() + 1;
             if (inWeek > t.sessionsPerWeek()) {
-                warnings.add("Tuần này giáo án sẽ có " + inWeek + " buổi, vượt " + t.sessionsPerWeek()
-                        + " buổi mỗi tuần của giáo án " + label + ".");
+                warnings.add(new Warning("SESSIONS_PER_WEEK_EXCEEDED", "Tuần này giáo án sẽ có " + inWeek + " buổi, vượt "
+                        + t.sessionsPerWeek() + " buổi mỗi tuần của giáo án " + label + ".",
+                        data("sessionsInWeek", inWeek, "sessionsPerWeek", t.sessionsPerWeek())));
             }
         }
         return warnings;
@@ -266,12 +291,13 @@ final class TrainingRules {
                 .mapToLong(TrainingSession::getDistanceM).sum();
     }
 
-    private static void checkMix(List<String> warnings, List<SessionIntensity> mix, SessionIntensity level, Integer templatePct) {
+    private static void checkMix(List<Warning> warnings, List<SessionIntensity> mix, SessionIntensity level, Integer templatePct) {
         if (templatePct == null) return;
         long actual = Math.round(100.0 * mix.stream().filter(i -> i == level).count() / mix.size());
         if (Math.abs(actual - templatePct) > MIX_TOLERANCE_POINTS) {
-            warnings.add("Tỷ lệ buổi " + level.label() + " trong giáo án là " + actual + "%, giáo án quy định "
-                    + templatePct + "%.");
+            warnings.add(new Warning("INTENSITY_MIX_OFF", "Tỷ lệ buổi " + level.label() + " trong giáo án là " + actual
+                    + "%, giáo án quy định " + templatePct + "%.",
+                    data("intensity", level.name(), "actualPct", actual, "targetPct", templatePct)));
         }
     }
 }

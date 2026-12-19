@@ -65,6 +65,7 @@ class TrainingEndToEndTest extends TrainingTestBase {
         TrainingSessionResponse later = sessionService.create(plan.id(), body(MONDAY, ShiftType.MORNING, 200, SessionIntensity.HEAVY), auth(trainer));
 
         // 3. groom đánh dấu đã tập
+        sessionService.start(heavyId, auth(groom));
         assertThat(sessionService.complete(heavyId, auth(groom)).status()).isEqualTo(SessionStatus.DONE);
 
         // 4. bác sĩ nhập chỉ số vượt ngưỡng -> cảnh báo + thông báo

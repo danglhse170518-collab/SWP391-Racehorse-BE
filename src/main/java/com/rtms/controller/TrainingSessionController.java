@@ -49,6 +49,18 @@ public class TrainingSessionController {
         return sessionService.board(date, user);
     }
 
+    @Operation(summary = "Xem trước Groom sẽ được giao cho ngựa vào một ngày khi xếp buổi tập",
+            description = "Dùng đúng quy tắc lúc lưu lịch: Groom trực thay nếu có, nếu không là Groom chính. groom null khi chưa có "
+                    + "người chăm đang hoạt động. Chỉ xem trước, không giữ chỗ; kết quả lúc lưu là kết quả cuối.")
+    @GetMapping("/api/training-sessions/assignee-preview")
+    @PreAuthorize("hasAnyRole('HEAD_TRAINER','CLUB_MANAGER')")
+    public com.rtms.dto.response.AssigneePreviewResponse assigneePreview(
+            @RequestParam Long horseId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @AuthenticationPrincipal AuthUser user) {
+        return sessionService.previewAssignee(horseId, date, user);
+    }
+
     @Operation(summary = "Danh sách Groom đang hoạt động để chọn khi giao việc (id, họ tên)")
     @GetMapping("/api/training-sessions/grooms")
     @PreAuthorize("hasRole('HEAD_TRAINER')")
@@ -87,13 +99,15 @@ public class TrainingSessionController {
     }
 
     @Operation(summary = "Đánh dấu buổi tập đã tập xong (Head Trainer phụ trách hoặc Groom được giao; không trước ngày tập)",
-            description = "Body JSON tùy chọn {\"completionNote\": \"...\"} (tối đa 1000 ký tự, vượt thì 400); gọi không body vẫn được. "
+            description = "Chỉ nhận buổi đang thực hiện (IN_PROGRESS): Đã lên lịch -> 409 SESSION_NOT_STARTED, Đã tập -> 409 SESSION_ALREADY_COMPLETED, trạng thái khác -> 409 SESSION_NOT_IN_PROGRESS. "
+                    + "Body JSON tùy chọn {\"completionNote\": \"...\", \"runId\": \"uuid\", \"savedDistanceM\": 900} (ghi chú tối đa 1000 ký tự, vượt thì 400); gọi không body vẫn được. "
+                    + "Có runId thì phải có savedDistanceM (lượt phải thuộc buổi này, nếu không 404); savedDistanceM nhỏ hơn cự ly buổi thì bắt buộc completionNote, thiếu -> 400 COMPLETION_NOTE_REQUIRED. "
                     + "Người xác nhận lấy từ tài khoản đăng nhập. Ghi chú và người xác nhận không trả cho chủ ngựa.")
     @PostMapping("/api/training-sessions/{id}/complete")
     @PreAuthorize("hasAnyRole('HEAD_TRAINER','GROOM')")
     public TrainingSessionResponse complete(@PathVariable Long id, @AuthenticationPrincipal AuthUser user,
                                             @Valid @RequestBody(required = false) CompleteSessionRequest request) {
-        return sessionService.complete(id, user, request == null ? null : request.completionNote());
+        return sessionService.complete(id, user, request);
     }
 
     @Operation(summary = "Head Trainer đánh giá buổi tập trong 48 giờ: điểm 1-5, nhận xét, link video (JSON)")
