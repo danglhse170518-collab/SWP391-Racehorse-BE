@@ -95,6 +95,9 @@ public class DataInitializer implements ApplicationRunner {
         // Phần chính commit trước; ngựa và vật tư demo chạy sau trong transaction riêng để thấy dữ liệu đã lưu.
         new org.springframework.transaction.support.TransactionTemplate(transactionManager)
                 .executeWithoutResult(status -> seedCore());
+        optional("supplement category (enum)", this::allowSupplementInEnum);
+        optional("supplement category (check)", this::allowSupplementInCheck);
+        optional("supplement demo item", this::moveElectrolyteToSupplements);
         if (cleanRoster) return;
         optional("groom backfill", this::backfillHorseGrooms);
         if (props.seed().demoData()) {
@@ -172,6 +175,36 @@ public class DataInitializer implements ApplicationRunner {
         } catch (RuntimeException e) {
             log.warn("Could not relax horses.photo_url: {}", e.getMessage());
         }
+    }
+
+    /**
+     * Nhóm "Thực phẩm bổ sung" thêm sau: DB cũ có cột supplies.category kiểu ENUM (Hibernate tạo) chưa có SUPPLEMENT
+     * nên không lưu được. Hibernate (ddl-auto=update) thường tự mở rộng; bước này phòng khi nó không làm được.
+     */
+    private void allowSupplementInEnum() {
+        var types = jdbc.queryForList("SELECT column_type FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND table_name = 'supplies' AND column_name = 'category'", String.class);
+        String type = types.size() == 1 ? types.get(0) : "";
+        if (!type.toLowerCase().startsWith("enum(") || type.contains("'SUPPLEMENT'")) return;
+        jdbc.execute("ALTER TABLE supplies MODIFY COLUMN category "
+                + type.substring(0, type.lastIndexOf(')')) + ",'SUPPLEMENT') NOT NULL");
+    }
+
+    /** Như trên, cho DB tạo bằng V1 (VARCHAR kèm CHECK ck_supplies_1) mà chưa chạy V26. */
+    private void allowSupplementInCheck() {
+        var checks = jdbc.queryForList("SELECT check_clause FROM information_schema.check_constraints"
+                + " WHERE constraint_schema = DATABASE() AND constraint_name = 'ck_supplies_1'", String.class);
+        if (checks.size() != 1 || checks.get(0).contains("SUPPLEMENT")) return;
+        jdbc.execute("ALTER TABLE supplies DROP CHECK ck_supplies_1");
+        jdbc.execute("ALTER TABLE supplies ADD CONSTRAINT ck_supplies_1"
+                + " CHECK (category IN ('FEED','SUPPLEMENT','MEDICINE','TOOL'))");
+    }
+
+    /** Bột điện giải mẫu của DB cũ sang nhóm mới, chỉ khi chưa có món bổ sung nào (không ghi đè nhóm đã tự chỉnh). */
+    private void moveElectrolyteToSupplements() {
+        if (!supplyRepository.search(SupplyCategory.SUPPLEMENT, null, false).isEmpty()) return;
+        int n = jdbc.update("UPDATE supplies SET category = 'SUPPLEMENT' WHERE code = 'FEED-ELEC' AND category = 'FEED'");
+        if (n > 0) log.info("Moved FEED-ELEC to the SUPPLEMENT category");
     }
 
     /** Mỗi Groom tối đa 2 ngựa (Flow 04); chỉ đổi khi DB còn số cũ 8, không ghi đè số đã tự chỉnh. */
@@ -366,7 +399,7 @@ public class DataInitializer implements ApplicationRunner {
                 {"FEED-HAY", "Cỏ khô", SupplyCategory.FEED, "kg", 8000, 100, 500},
                 {"FEED-BRAN", "Cám ngựa đua", SupplyCategory.FEED, "kg", 20000, 40, 200},
                 {"FEED-CARROT", "Cà rốt", SupplyCategory.FEED, "kg", 12000, 20, 80},
-                {"FEED-ELEC", "Bột điện giải", SupplyCategory.FEED, "gói", 30000, 10, 50},
+                {"FEED-ELEC", "Bột điện giải", SupplyCategory.SUPPLEMENT, "gói", 30000, 10, 50},
                 {"MED-PHENYL", "Phenylbutazone 1g (giảm đau, kháng viêm)", SupplyCategory.MEDICINE, "gói", 45000, 10, 60},
                 {"MED-FLUNIXIN", "Flunixin 50mg/ml (giảm đau đau bụng)", SupplyCategory.MEDICINE, "lọ", 180000, 3, 15},
                 {"MED-IVERMEC", "Ivermectin (tẩy giun)", SupplyCategory.MEDICINE, "ống", 90000, 5, 30},

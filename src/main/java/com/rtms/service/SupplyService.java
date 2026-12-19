@@ -195,7 +195,7 @@ public class SupplyService {
         BigDecimal before = stock.getQuantity();
         BigDecimal after = before.add(delta);
         if (after.signum() < 0 && delta.signum() < 0
-                && (supply.getCategory() != SupplyCategory.FEED || type == SupplyTxType.LOSS)) {
+                && (!supply.getCategory().isEdible() || type == SupplyTxType.LOSS)) {
             throw ApiException.conflict("Không đủ " + supply.getName() + " trong kho. Còn "
                     + CareAccess.qty(before) + " " + supply.getUnit() + ".");
         }

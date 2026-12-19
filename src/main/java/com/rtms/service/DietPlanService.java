@@ -9,7 +9,6 @@ import com.rtms.entity.*;
 import com.rtms.entity.enums.DietPlanStatus;
 import com.rtms.entity.enums.LifeStatus;
 import com.rtms.entity.enums.RoleCode;
-import com.rtms.entity.enums.SupplyCategory;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.DietPlanRepository;
 import com.rtms.repository.UserRepository;
@@ -213,7 +212,10 @@ public class DietPlanService {
             if (!seen.add(i.meal() + ":" + i.supplyId())) {
                 throw ApiException.badRequest("Một món bị nhập hai lần trong cùng một bữa.");
             }
-            Supply supply = supplyService.getActiveSupply(i.supplyId(), SupplyCategory.FEED);
+            Supply supply = supplyService.getActiveSupply(i.supplyId(), null);
+            if (!supply.getCategory().isEdible()) {
+                throw ApiException.badRequest(supply.getName() + " không phải thức ăn hoặc thực phẩm bổ sung.");
+            }
             plan.getItems().add(DietItem.builder().dietPlan(plan).meal(i.meal()).supply(supply)
                     .quantity(i.quantity()).build());
         }

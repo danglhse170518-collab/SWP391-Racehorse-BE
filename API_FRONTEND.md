@@ -966,3 +966,10 @@ Chỉ CLUB_MANAGER được gọi `GET /api/settings/medical-care` và `PUT /api
 - Không cho tạo, sửa vào ngày nghỉ, bắt đầu hoặc xác nhận đã tập trong thời gian nghỉ. Các buổi đặt trước vẫn giữ trên lịch để HLV dời hoặc hủy. Khóa chấn thương độc lập.
 - Hai mốc nhắc tính bằng số ngày trước hạn. Mốc đầu lớn hơn mốc cuối, tối đa 3650. Mốc cuối tối thiểu 0 (đúng ngày). Các thông báo đã gửi giữ nguyên cờ đã nhắc.
 - Khi quản lý schema bằng SQL, áp dụng V24__vaccination_windows.sql trước khi chạy bản mới nếu hai cột chưa tồn tại.
+
+## Thực phẩm bổ sung và cảnh báo ăn ít (Flow 04)
+
+- Nhóm vật tư có thêm SUPPLEMENT (Thực phẩm bổ sung) bên cạnh FEED, MEDICINE, TOOL. Khẩu phần nhận món thuộc FEED hoặc SUPPLEMENT, món khác trả 400.
+- Cảnh báo ăn ít chỉ tính món FEED. Bác sĩ nhận link /horses/{horseId}, HLV phụ trách ngựa nhận link /training/care?horse={horseId}.
+- Ghi hao hụt quá tồn kho trả 409. Kiểm kê thuốc ngoài kho thuốc, hoặc món khác trong kho thuốc, trả 400 (số đếm 0 vẫn nhận).
+- Khi quản lý schema bằng SQL, áp dụng V26__supplement_category.sql trước khi chạy bản mới.
