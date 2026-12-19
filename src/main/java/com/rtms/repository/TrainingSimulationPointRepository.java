@@ -13,4 +13,6 @@ public interface TrainingSimulationPointRepository extends JpaRepository<Trainin
     List<TrainingSimulationPoint> findByRun_IdAndElapsedMsIn(Long runId, Collection<Long> elapsedMs);
 
     long countByRun_Id(Long runId);
+
+    java.util.Optional<TrainingSimulationPoint> findFirstByRun_IdOrderByElapsedMsDesc(Long runId);
 }

@@ -216,11 +216,25 @@ public class TrainingSimulationService {
         return last.plus(ABANDON_AFTER).isBefore(now);
     }
 
-    /** Lượt phải thuộc buổi này, nếu không 404 (như đọc theo runId). */
+    /** Cùng thứ tự với phát lại. Không có lượt mới được coi là buổi thủ công. */
     @Transactional(readOnly = true)
-    public void requireRunOfSession(UUID runId, Long sessionId) {
-        runs.findByRunId(runId).filter(r -> r.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy lượt mô phỏng này của buổi tập."));
+    public Integer savedDistanceForCompletion(Long sessionId, UUID runId) {
+        var all = runs.findBySession_IdOrderByIdDesc(sessionId);
+        if (runId != null && all.stream().noneMatch(r -> runId.equals(r.getRunId()))) {
+            throw ApiException.notFound("Không tìm thấy lượt mô phỏng này của buổi tập.");
+        }
+        if (all.isEmpty()) return null;
+        var current = all.stream().filter(r -> r.getStatus() == SimulationRunStatus.ACTIVE).findFirst()
+                .or(() -> all.stream().filter(r -> r.getLastSavedElapsedMs() != null).findFirst())
+                .orElse(all.getFirst());
+        if (runId != null && !runId.equals(current.getRunId())) {
+            throw ApiException.conflict("SIMULATION_RUN_CHANGED", "Lượt mô phỏng đã thay đổi. Hãy tải lại buổi tập.");
+        }
+        // FE lưu payload.distance theo mét. Không làm tròn lên khi còn thiếu một phần mét.
+        return points.findFirstByRun_IdOrderByElapsedMsDesc(current.getId())
+                .map(p -> read(p.getPayload())).map(p -> p.path("distance"))
+                .filter(d -> d.isNumber() && d.canConvertToInt() && d.asDouble() >= 0)
+                .map(JsonNode::intValue).orElse(0);
     }
 
     /** Số lượt mô phỏng đã có điểm của buổi tập. */

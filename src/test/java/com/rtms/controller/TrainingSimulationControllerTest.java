@@ -48,6 +48,21 @@ class TrainingSimulationControllerTest extends TrainingControllerTestBase {
     }
 
     @Test
+    void groomMustExplainAnIncompleteRunEvenWithoutBodyOrWithAnInflatedDistance() throws Exception {
+        String run = start(groom);
+        String complete = "/api/training-sessions/" + session.getId() + "/complete";
+        mvc.perform(withBody(put(base).with(as(groom)), Map.of("runId", run, "points",
+                        List.of(Map.of("elapsedMs", 1000, "payload", Map.of("distance", 5))))))
+                .andExpect(status().isOk());
+        mvc.perform(post(complete).with(as(groom))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMPLETION_NOTE_REQUIRED"));
+        mvc.perform(withBody(post(complete).with(as(groom)), Map.of("runId", run, "savedDistanceM", 1400)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMPLETION_NOTE_REQUIRED"));
+        mvc.perform(withBody(post(complete).with(as(groom)), Map.of("completionNote", "Dừng sớm")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+    }
+
+    @Test
     void retryingSameBatchDoesNotDuplicateAndKeepsOldPoints() throws Exception {
         String run = start(groom);
         send(groom, run, 0L, 1, 1000L, 2).andExpect(status().isOk()).andExpect(jsonPath("$.lastSavedElapsedMs").value(1000));

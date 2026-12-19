@@ -330,6 +330,8 @@ public class TrainingSessionService {
     public TrainingSessionResponse complete(Long id, AuthUser user, com.rtms.dto.request.CompleteSessionRequest request) {
         String completionNote = request == null ? null : request.completionNote();
         TrainingSession session = findForExecution(id, user);
+        // Khóa cùng hàng với start/saveBatch để mốc cuối không đổi trong khi xác nhận.
+        entityManager.refresh(session, LockModeType.PESSIMISTIC_WRITE);
         requireInProgress(session);
         checkVaccinationRest(session.getPlan().getHorse(), session.getSessionDate());
         if (isUnfit(session.getPlan().getHorse())) {
@@ -340,7 +342,7 @@ public class TrainingSessionService {
             throw ApiException.badRequest("Chưa đến ngày tập (" + TrainingAccess.date(session.getSessionDate())
                     + "), chưa thể đánh dấu Đã tập.");
         }
-        checkEarlyFinish(session, request, completionNote);
+        Integer saved = checkEarlyFinish(session, request, completionNote);
         session.setStatus(SessionStatus.DONE);
         session.setCompletedAt(LocalDateTime.now(clock));
         session.setPackageAtCompletion(session.getPlan().getHorse().effectivePackage());
@@ -348,14 +350,13 @@ public class TrainingSessionService {
         session.setCompletionNote(completionNote == null || completionNote.isBlank() ? null : completionNote.trim());
         simulations.closeActiveRun(session.getId());
         notifyVetToRecordVitals(session);
-        List<TrainingRules.Warning> done = completionWarnings(session, request);
+        List<TrainingRules.Warning> done = completionWarnings(session, saved);
         return presenter.one(session, user, done.stream().map(TrainingRules.Warning::message).toList(),
                 done.stream().map(TrainingRules.Warning::detail).toList());
     }
 
     /** Cảnh báo mềm sau khi hoàn thành: quá nhiều lượt mô phỏng, hoặc chạy vượt cự ly đã lên lịch. */
-    private List<TrainingRules.Warning> completionWarnings(TrainingSession session,
-                                                          com.rtms.dto.request.CompleteSessionRequest request) {
+    private List<TrainingRules.Warning> completionWarnings(TrainingSession session, Integer saved) {
         List<TrainingRules.Warning> out = new java.util.ArrayList<>();
         int runs = simulations.countRuns(session.getId());
         if (runs > TrainingRules.MAX_RUNS_PER_SESSION) {
@@ -363,7 +364,6 @@ public class TrainingSessionService {
                     + TrainingRules.MAX_RUNS_PER_SESSION + " lượt khuyến nghị.",
                     TrainingRules.data("runs", runs, "maxRuns", TrainingRules.MAX_RUNS_PER_SESSION)));
         }
-        Integer saved = request == null ? null : request.savedDistanceM();
         if (saved != null && session.getDistanceM() != null && saved > session.getDistanceM()) {
             out.add(new TrainingRules.Warning("DISTANCE_OVER_PLAN", "Cự ly đã chạy (" + saved
                     + " m) vượt cự ly lên lịch (" + session.getDistanceM() + " m).",
@@ -384,20 +384,18 @@ public class TrainingSessionService {
     }
 
     /** runId và savedDistanceM đi cùng nhau; lượt phải thuộc buổi; kết thúc sớm thì bắt buộc có ghi chú. */
-    private void checkEarlyFinish(TrainingSession session, com.rtms.dto.request.CompleteSessionRequest request, String note) {
-        if (request == null) return;
-        if (request.runId() == null) {
-            if (request.savedDistanceM() != null) throw ApiException.badRequest("Thiếu runId của lượt mô phỏng.");
-            return;
+    private Integer checkEarlyFinish(TrainingSession session, com.rtms.dto.request.CompleteSessionRequest request, String note) {
+        if (request != null && (request.runId() == null) != (request.savedDistanceM() == null)) {
+            throw ApiException.badRequest("Cần gửi cùng lúc runId và savedDistanceM.");
         }
-        if (request.savedDistanceM() == null) throw ApiException.badRequest("Thiếu cự ly đã lưu của lượt mô phỏng.");
-        simulations.requireRunOfSession(request.runId(), session.getId());
-        boolean early = request.savedDistanceM() < session.getDistanceM();
+        Integer saved = simulations.savedDistanceForCompletion(session.getId(), request == null ? null : request.runId());
+        boolean early = saved != null && saved < session.getDistanceM();
         if (early && (note == null || note.isBlank())) {
             throw ApiException.badRequest("COMPLETION_NOTE_REQUIRED",
-                    "Lượt mô phỏng mới chạy " + request.savedDistanceM() + " m trên " + session.getDistanceM()
+                    "Lượt mô phỏng mới chạy " + saved + " m trên " + session.getDistanceM()
                             + " m. Hãy ghi lý do kết thúc sớm.");
         }
+        return saved;
     }
 
     private TrainingSession findForExecution(Long id, AuthUser user) {
