@@ -28,6 +28,8 @@ import java.util.*;
 public class DietPlanService {
 
     private static final String LINK = "/diet-plans/";
+    /** Trang đề xuất khẩu phần của HLV trưởng. */
+    static final String LINK_PROPOSE = "/training/diet-plans";
     private static final List<DietPlanStatus> OPEN = List.of(DietPlanStatus.PROPOSED, DietPlanStatus.RETURNED);
 
     private final DietPlanRepository dietPlanRepository;

@@ -64,6 +64,7 @@ public class CareTaskService {
                 .collect(Collectors.toSet());
         int created = 0;
         List<String> horsesWithoutGroom = new ArrayList<>();
+        List<Horse> horsesWithoutDiet = new ArrayList<>();
         Map<Long, DietPlan> activePlans = dietPlanService.activeByHorse();
         for (Horse horse : horseService.activeInStalls()) {
             User groom = GroomAssignmentService.currentGroom(horse, date);
@@ -71,12 +72,8 @@ public class CareTaskService {
 
             Optional<DietPlan> plan = Optional.ofNullable(activePlans.get(horse.getId()));
             if (plan.isPresent()) created += createMealTasks(plan.get(), horse, groom, date, null, existing);
-            if (!existing.contains(key(horse.getId(), CareTaskType.CLEANING, null, null))) {
-                CareTask t = newTask(horse, groom, CareTaskType.CLEANING, date);
-                t.setDueTime(settings.cleaningTime());
-                careTaskRepository.save(t);
-                created++;
-            }
+            else horsesWithoutDiet.add(horse);
+            created += createCleaningTask(horse, groom, date, existing);
         }
         Map<Long, Horse> inStalls = horseService.activeInStalls().stream()
                 .collect(Collectors.toMap(Horse::getId, h -> h, (a, b) -> a));
@@ -89,8 +86,48 @@ public class CareTaskService {
                     "Việc chăm sóc ngày " + CareAccess.date(date) + " của các ngựa sau chưa có người nhận: "
                             + String.join(", ", horsesWithoutGroom) + ". Vui lòng giao việc.", LINK_MANAGER);
         }
+        warnMissingDiets(horsesWithoutDiet);
         log.info("Generated {} care tasks for {}", created, date);
         return created;
+    }
+
+    private int createCleaningTask(Horse horse, User groom, LocalDate date, Set<String> existing) {
+        if (existing.contains(key(horse.getId(), CareTaskType.CLEANING, null, null))) return 0;
+        CareTask t = newTask(horse, groom, CareTaskType.CLEANING, date);
+        t.setDueTime(settings.cleaningTime());
+        careTaskRepository.save(t);
+        return 1;
+    }
+
+    /** Ngựa trong chuồng chưa có khẩu phần thì không có việc cho ăn: báo quản lý và nhắc HLV phụ trách. */
+    private void warnMissingDiets(List<Horse> missing) {
+        if (missing.isEmpty()) return;
+        notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Có ngựa chưa có khẩu phần",
+                "Các ngựa sau chưa có khẩu phần đang áp dụng nên chưa có việc cho ăn: " + names(missing)
+                        + ". HLV trưởng cần đề xuất và bác sĩ cần duyệt khẩu phần.", LINK_MANAGER);
+        missing.stream().filter(h -> h.getTrainer() != null).collect(Collectors.groupingBy(h -> h.getTrainer().getId()))
+                .values().forEach(horses -> notificationService.notify(horses.getFirst().getTrainer(),
+                        "Ngựa của bạn chưa có khẩu phần", "Cần đề xuất khẩu phần hoặc theo dõi việc duyệt cho: "
+                                + names(horses) + ".", DietPlanService.LINK_PROPOSE));
+    }
+
+    private static String names(List<Horse> horses) {
+        return horses.stream().map(Horse::getName).collect(Collectors.joining(", "));
+    }
+
+    @EventListener
+    @Transactional
+    public void onCareStartsToday(CareStartsToday event) {
+        addTodayCleaning(event.horse(), LocalDate.now(), java.time.LocalTime.now());
+    }
+
+    /** Ngựa vào chuồng trước giờ dọn thì hôm nay có việc dọn chuồng. Trả về số việc mới. */
+    int addTodayCleaning(Horse horse, LocalDate today, java.time.LocalTime now) {
+        if (horse.getStall() == null || horse.getLifeStatus() != LifeStatus.ACTIVE
+                || settings.cleaningTime().isBefore(now)) return 0;
+        Set<String> existing = careTaskRepository.findByTaskDate(today).stream().map(CareTaskService::key)
+                .collect(Collectors.toSet());
+        return createCleaningTask(horse, GroomAssignmentService.currentGroom(horse, today), today, existing);
     }
 
     @Transactional(readOnly = true)

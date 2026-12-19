@@ -73,6 +73,7 @@ public class AdmissionService {
     private final FileStorageService fileStorage;
     private final CloudinaryService cloudinary;
     private final NotificationService notificationService;
+    private final org.springframework.context.ApplicationEventPublisher events;
     private final AuditLogService auditLogService;
     private final ResponsibleStaffService responsibleStaff;
     private final VetShiftService vetShifts;
@@ -415,6 +416,12 @@ public class AdmissionService {
         notifyOwner(a, "Ngựa đã được nhận vào câu lạc bộ",
                 "Ngựa " + horse.getName() + " (" + horse.getCode() + ") đã được nhận vào ô chuồng " + stall.getCode() + ".");
         GroomAssignmentService.onAdmission(horse);
+        events.publishEvent(new CareStartsToday(horse));
+        if (horse.getTrainer() != null) {
+            notificationService.notify(horse.getTrainer(), "Cần lập khẩu phần cho ngựa mới",
+                    "Ngựa " + horse.getName() + " vừa nhập chuồng " + stall.getCode()
+                            + " và chưa có khẩu phần. Hãy đề xuất để bác sĩ duyệt.", DietPlanService.LINK_PROPOSE);
+        }
         PackageDueService.startOnAdmission(horse, packageSettings, notificationService);
         if (stall.getGroom() != null) {
             notificationService.notify(stall.getGroom(), "Ngựa mới trong chuồng của bạn",

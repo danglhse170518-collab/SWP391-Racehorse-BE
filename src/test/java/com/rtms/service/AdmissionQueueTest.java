@@ -203,6 +203,8 @@ class AdmissionQueueTest {
         User trainer = user("trainer@queue.test", RoleCode.HEAD_TRAINER);
         var accepted = service.admit(auth(manager), a.getId(), null, trainer.getId(), vet.getId());
         assertThat(accepted.status()).isEqualTo(AdmissionStatus.ADMITTED);
+        assertThat(notifications.findByUser_IdOrderByIdDesc(trainer.getId(), org.springframework.data.domain.PageRequest.of(0, 20)))
+                .anyMatch(n -> n.getTitle().equals("Cần lập khẩu phần cho ngựa mới"));
         assertThat(accepted.exam().id()).isEqualTo(exam.getId());
         assertThat(a.getHorse().getStall()).isEqualTo(reserved);
         assertThat(reserved.getStatus()).isEqualTo(StallStatus.OCCUPIED);

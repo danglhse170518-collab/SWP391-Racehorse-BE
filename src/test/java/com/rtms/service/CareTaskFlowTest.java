@@ -153,6 +153,32 @@ class CareTaskFlowTest {
     }
 
     @Test
+    void newHorseGetsTodaysCleaningOnlyBeforeCleaningTimeAndOnlyOnce() {
+        LocalDate day = LocalDate.now().plusDays(3);
+        assertThat(careTaskService.addTodayCleaning(horse, day, java.time.LocalTime.of(9, 0))).isZero();
+        assertThat(careTaskService.addTodayCleaning(horse, day, java.time.LocalTime.of(7, 0))).isEqualTo(1);
+        assertThat(careTaskService.addTodayCleaning(horse, day, java.time.LocalTime.of(7, 0))).isZero();
+        assertThat(careTasks.findByTaskDate(day)).filteredOn(t -> t.getHorse().getId().equals(horse.getId()))
+                .singleElement().satisfies(t -> {
+                    assertThat(t.getTaskType()).isEqualTo(CareTaskType.CLEANING);
+                    assertThat(t.getGroom()).isEqualTo(groom);
+                });
+    }
+
+    @Test
+    void missingDietWarnsManagerAndTheHorsesTrainerUntilOneIsActive() {
+        horse.setTrainer(trainer);
+        horses.saveAndFlush(horse);
+        careTaskService.generateFor(LocalDate.now());
+        assertThat(titlesOf(manager)).contains("Có ngựa chưa có khẩu phần");
+        assertThat(titlesOf(trainer)).contains("Ngựa của bạn chưa có khẩu phần");
+
+        activePlan("2");
+        careTaskService.generateFor(LocalDate.now().plusDays(1));
+        assertThat(titlesOf(trainer)).filteredOn("Ngựa của bạn chưa có khẩu phần"::equals).hasSize(1);
+    }
+
+    @Test
     void generatesFeedingAndCleaningOnceForTheGroomOfTheStall() {
         activePlan("2");
         // Duyệt trước 06:00 thì bữa sáng đã có việc ngay, nên đếm tổng số việc thay vì số việc mới.
