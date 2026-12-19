@@ -548,7 +548,8 @@ public class AdmissionService {
             throw ApiException.conflict("Chỉ đưa hồ sơ đã đối chiếu giấy tờ và khám đủ điều kiện vào chờ nhân sự.");
         }
         a.setStatus(AdmissionStatus.WAITING_STALL);
-        a.setQueuedAt(LocalDateTime.now());
+        // Cùng độ chính xác với cột trong DB, để so thứ tự không lệch khi hai hồ sơ vào hàng gần như cùng lúc.
+        a.setQueuedAt(LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
         a.setQueueReason(reason);
         a.setQueueCheckSentAt(null);
         a.setQueueConfirmedAt(null);

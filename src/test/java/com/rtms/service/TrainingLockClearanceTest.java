@@ -70,7 +70,10 @@ class TrainingLockClearanceTest extends TrainingTestBase {
     void problemFoundAfterTheClearanceFormKeepsTheLock() throws Exception {
         var id = horse.getId();
         emergency.place(id, vet.getId(), "Nghi chấn thương");
+        // Phiếu lập trước lần khám: đồng hồ máy có thể trả cùng một thời điểm cho hai bước liền nhau.
+        setClock(Clock.offset(Clock.systemDefaultZone(), java.time.Duration.ofSeconds(-1)));
         injuryChecks.submit(id, vet.getId(), clearChecklist());
+        useRealTime();
         treatment.record(id, auth(vet), exam("""
                 {"diagnosis":"Vẫn đau","recovered":false}
                 """));
