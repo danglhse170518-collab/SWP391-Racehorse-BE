@@ -43,6 +43,8 @@ class TreatmentMonitoringTest extends TrainingTestBase {
         org.springframework.test.util.ReflectionTestUtils.setField(repo, "startDate", TODAY.minusDays(4));
         org.springframework.test.util.ReflectionTestUtils.setField(repo, "endDate", TODAY.minusDays(1));
         assertThat(monitoring.current(horse.getId()).status()).isEqualTo("REVIEW_REQUIRED");
+        assertThatThrownBy(() -> injuryChecks.submit(horse.getId(), vet.getId(), clearChecklist()))
+                .isInstanceOf(ApiException.class);
         monitoring.remind();
         monitoring.remind();
         assertThat(titlesOf(vet)).containsOnlyOnce("Hết thời gian theo dõi, cần đánh giá");
@@ -69,6 +71,54 @@ class TreatmentMonitoringTest extends TrainingTestBase {
                 """, TreatmentExamRequest.class);
         assertThatThrownBy(() -> treatment.record(horse.getId(), auth(vet), request))
                 .isInstanceOf(ApiException.class).hasMessageContaining("Chưa đến");
+    }
+
+    @Test void currentCheckMustBeDueEvenWithoutDateAndShift() throws Exception {
+        assess("""
+                "monitoring":{"mode":"DAILY","startDate":"%s","endDate":"%s","shiftType":"AFTERNOON"}
+                """.formatted(TODAY, FRIDAY));
+        assertThat(monitoring.current(horse.getId()).nextCheckDate()).isEqualTo(TODAY);
+        assertThatThrownBy(() -> injuryChecks.submitCurrent(horse.getId(), vet.getId(), clearChecklist(), null, null, null))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test void appointmentHasNoOrdinaryChecklist() throws Exception {
+        assess("""
+                "followUpDate":"%s","monitoring":{"mode":"APPOINTMENT","shiftType":"MORNING"}
+                """.formatted(THURSDAY));
+        assertThatThrownBy(() -> injuryChecks.submit(horse.getId(), vet.getId(), clearChecklist()))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> injuryChecks.clearance(horse.getId(), vet.getId(), clearChecklist(), null))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test void currentCheckCannotBeDuplicatedAndIntervalSkipsSunday() throws Exception {
+        assess("""
+                "monitoring":{"mode":"INTERVAL","startDate":"%s","endDate":"%s","intervalDays":2,"shiftType":"MORNING"}
+                """.formatted(TODAY, TODAY.plusDays(8)));
+        var id = horse.getId();
+        var check = injuryChecks.submit(id, vet.getId(), clearChecklist());
+        assertThat(monitoring.current(id).nextCheckDate()).isEqualTo(FRIDAY);
+        assertThat(injuryChecks.week(id, TODAY).days()).extracting(InjuryCheckService.Daily::date).containsExactly(TODAY, FRIDAY);
+        assertThat(injuryChecks.week(id, TODAY).history()).extracting(InjuryCheckService.Entry::id).containsExactly(check.id());
+        assertThatThrownBy(() -> injuryChecks.submit(id, vet.getId(), clearChecklist())).isInstanceOf(ApiException.class);
+    }
+
+    @Test void queueOnlyShowsAssignedHorses() {
+        horse.setTreatmentFollowUp(true);
+        assertThat(treatment.queue(vet.getId(), 0, 20).items()).anyMatch(h -> h.id().equals(horse.getId()));
+        assertThat(treatment.queue(trainer.getId(), 0, 20).items()).noneMatch(h -> h.id().equals(horse.getId()));
+    }
+
+    @Test void intervalGapCannotBeFilledAndNextDateSkipsSunday() throws Exception {
+        assess("""
+                "monitoring":{"mode":"INTERVAL","startDate":"%s","endDate":"%s","intervalDays":5,"shiftType":"MORNING"}
+                """.formatted(TODAY, TODAY.plusDays(10)));
+        var plan = monitoring.plan(monitoring.latest(horse.getId()));
+        org.springframework.test.util.ReflectionTestUtils.setField(plan, "startDate", TODAY.minusDays(1));
+        assertThat(monitoring.current(horse.getId()).nextCheckDate()).isEqualTo(TODAY.plusDays(9));
+        assertThatThrownBy(() -> injuryChecks.submitCurrent(horse.getId(), vet.getId(), clearChecklist(), null,
+                TODAY, ShiftType.MORNING)).isInstanceOf(ApiException.class);
     }
 
     @Test void cannotSilentlyStopOngoingTreatment() {

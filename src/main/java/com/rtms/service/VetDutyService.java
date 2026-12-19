@@ -1,7 +1,10 @@
 package com.rtms.service;
 
-import com.rtms.entity.*;
-import com.rtms.entity.enums.*;
+import com.rtms.entity.Incident;
+import com.rtms.entity.User;
+import com.rtms.entity.VetShift;
+import com.rtms.entity.enums.RoleCode;
+import com.rtms.entity.enums.ShiftType;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.VetShiftRepository;
 import lombok.RequiredArgsConstructor;
@@ -13,9 +16,10 @@ import java.util.Comparator;
 @RequiredArgsConstructor
 public class VetDutyService {
     private final VetShiftRepository shifts;
+    private final Clock clock;
 
     LocalDateTime now() {
-        return LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        return LocalDateTime.now(clock);
     }
 
     static ShiftType slot(LocalTime time) {
@@ -35,11 +39,20 @@ public class VetDutyService {
                         .thenComparing(User::getId)).orElse(null);
     }
 
+    private User eligibleResponder(Incident incident, Long actor) {
+        User responder = onCall(now(), incident.getHorse().getVet());
+        return responder != null && responder.getId().equals(actor) ? responder : null;
+    }
+
+    boolean canRespond(Incident incident, Long actor) {
+        return eligibleResponder(incident, actor) != null;
+    }
+
     void requireResponder(Incident incident, Long actor) {
-        var responder = onCall(now(), incident.getHorse().getVet());
-        if (responder != null && !responder.getId().equals(actor)) {
+        var responder = eligibleResponder(incident, actor);
+        if (responder == null) {
             throw ApiException.forbidden("Chỉ bác sĩ trực được tiếp nhận cảnh báo trong ca.");
         }
-        if (responder != null) incident.setDutyVet(responder);
+        incident.setDutyVet(responder);
     }
 }

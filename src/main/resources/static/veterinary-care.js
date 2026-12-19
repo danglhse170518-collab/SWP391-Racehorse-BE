@@ -522,7 +522,7 @@ const veterinary = (() => {
         buttons.append(button('Đã thực hiện', async () => {
           const result = await api('/preventive-care/' + item.id + '/complete', 'POST');
           await calendar();
-          notice(result.nextScheduleId ? 'Đã ghi nhận và tạo lịch kế tiếp.' : 'Đã ghi nhận hoàn tất.');
+          notice(result.nextScheduleId ? 'Đã ghi nhận. Đã có lịch kế tiếp.' : 'Đã ghi nhận hoàn tất.');
         }, ''), button('Sửa lịch', () => scheduleForm(item)), button('Hủy lịch', async () => {
           if (!confirm('Hủy lịch ' + careNames[item.type] + ' của ' + item.horseName + '?')) return;
           await api('/preventive-care/' + item.id + '/cancel', 'POST');
@@ -536,13 +536,31 @@ const veterinary = (() => {
 
   async function scheduleForm(item) {
     const form = element('form');
-    let horse, type;
+    let horse, type, scheduled, existing;
+    const warning = element('div');
+    function checkSchedule() {
+      existing = ['VACCINATION', 'DEWORMING'].includes(type.value)
+        && scheduled.find(row => row.horseId === Number(horse.value) && row.type === type.value);
+      warning.replaceChildren();
+      form.lastElementChild.hidden = !!existing;
+      if (existing) {
+        const row = existing;
+        warning.append(element('p', row.horseName + ' đã có lịch ' + careNames[row.type].toLowerCase()
+          + ' ngày ' + date(row.dueDate) + (row.overdue ? ' (quá hạn).' : '.')),
+          button('Sửa lịch hiện có', () => scheduleForm(row)));
+      }
+    }
     if (!item) {
-      const horses = await api('/treatment/health-map');
+      const [horses, pending] = await Promise.all([
+        api('/treatment/health-map'), api('/preventive-care?status=SCHEDULED')
+      ]);
+      scheduled = pending;
       horse = field(form, 'Ngựa', 'select', { required: true });
       horse.add(new Option('Chọn ngựa', ''));
       horses.forEach(h => horse.add(new Option(h.stall + ' · ' + h.name, h.horseId)));
       type = field(form, 'Chăm sóc', 'select', {}, careNames);
+      horse.onchange = type.onchange = checkSchedule;
+      form.append(warning);
     } else form.append(element('h3', item.horseName + ' · ' + careNames[item.type]));
     const due = field(form, 'Ngày hẹn', 'date', { required: true, min: today(), value: item?.dueDate || '' });
     const repeat = field(form, item?.standardInterval ? 'Lặp sau (ngày) · để trống để giữ chu kỳ mặc định'
@@ -551,7 +569,18 @@ const veterinary = (() => {
     save(form, 'Lưu lịch', async () => {
       const schedule = { dueDate: due.value, repeatEveryDays: repeat.value ? repeat.valueAsNumber : null, note: note.value.trim() };
       if (item) await api('/preventive-care/' + item.id, 'PUT', schedule);
-      else await api('/preventive-care', 'POST', { horseId: Number(horse.value), type: type.value, schedule });
+      else {
+        if (existing) return;
+        try {
+          await api('/preventive-care', 'POST', { horseId: Number(horse.value), type: type.value, schedule });
+        } catch (error) {
+          if (error.status === 409) {
+            scheduled = await api('/preventive-care?status=SCHEDULED');
+            checkSchedule();
+          }
+          throw error;
+        }
+      }
       await calendar();
     });
     const detail = byId('detail');

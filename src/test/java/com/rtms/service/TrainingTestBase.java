@@ -46,6 +46,12 @@ public abstract class TrainingTestBase {
         }
     }
 
+    @Autowired protected com.rtms.repository.VetShiftRepository dutyRoster;
+
+    protected void assignMorningDuty(User doctor) {
+        dutyRoster.save(new com.rtms.entity.VetShift(doctor, TODAY, com.rtms.entity.enums.ShiftType.MORNING));
+    }
+
     @Autowired protected UserRepository users;
     @Autowired protected RoleRepository roles;
     @Autowired protected HorseRepository horses;

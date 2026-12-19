@@ -15,6 +15,7 @@ import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
@@ -60,8 +61,13 @@ public class PreventiveCareService {
         }
     }
 
+    private java.util.Optional<PreventiveCare> pending(Horse horse, Type type) {
+        if (type != Type.VACCINATION && type != Type.DEWORMING) return java.util.Optional.empty();
+        return care.findFirstByHorse_IdAndTypeAndStatusOrderByDueDateAscIdAsc(horse.getId(), type, Status.SCHEDULED);
+    }
+
     private void schedule(Horse horse, Type type, LocalDate lastDate) {
-        if (lastDate == null) return;
+        if (lastDate == null || pending(horse, type).isPresent()) return;
         care.save(PreventiveCare.builder().horse(horse).type(type).status(Status.SCHEDULED)
                 .dueDate(automaticDate(type, settings.nextPreventiveDate(type, lastDate))).standardInterval(true).build());
     }
@@ -72,9 +78,15 @@ public class PreventiveCareService {
     }
 
     public View create(CreateRequest request) {
-        Horse horse = horses.findById(request.horseId()).filter(h -> !h.isDeleted())
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
+        // Serialize concurrent attempts to create the first pending appointment for a horse.
+        Horse horse = lockHorse(request.horseId());
         requireActive(horse);
+        pending(horse, request.type()).ifPresent(existing -> {
+            String label = request.type() == Type.VACCINATION ? "tiêm phòng" : "tẩy giun";
+            throw ApiException.conflict("PREVENTIVE_CARE_ALREADY_SCHEDULED",
+                    horse.getName() + " đã có lịch " + label + " ngày " + CareAccess.date(existing.getDueDate())
+                            + ". Vui lòng sửa hoặc hủy lịch hiện có.", view(existing, null));
+        });
         var item = PreventiveCare.builder().horse(horse).type(request.type()).status(Status.SCHEDULED).build();
         apply(item, request.schedule());
         return view(care.save(item), null);
@@ -91,9 +103,13 @@ public class PreventiveCareService {
         return view(item, null);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public View complete(Long id, Long vetId) {
+        Long horseId = care.findHorseId(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy lịch chăm sóc dự phòng."));
+        // Keep the same lock order as manual scheduling before finding or creating the next visit.
+        requireActive(lockHorse(horseId));
         PreventiveCare item = open(id);
-        requireActive(item.getHorse());
         var completedAt = LocalDateTime.now(ZoneId.of(TIME_ZONE));
         if (item.getDueDate().isAfter(completedAt.toLocalDate())) {
             throw ApiException.conflict("Chưa đến ngày thực hiện lịch chăm sóc.");
@@ -111,6 +127,9 @@ public class PreventiveCareService {
         Long nextId = null;
         boolean standard = Boolean.TRUE.equals(item.getStandardInterval());
         if (standard || item.getRepeatEveryDays() != null) {
+            // Older data may already include another pending appointment.
+            var existing = pending(item.getHorse(), item.getType());
+            if (existing.isPresent()) return view(item, existing.get().getId());
             var next = PreventiveCare.builder().horse(item.getHorse()).type(item.getType()).status(Status.SCHEDULED)
                     .standardInterval(standard)
                     .dueDate(automaticDate(item.getType(), standard ? settings.nextPreventiveDate(item.getType(), completedAt.toLocalDate())
@@ -164,6 +183,10 @@ public class PreventiveCareService {
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy lịch chăm sóc dự phòng."));
         if (item.getStatus() != Status.SCHEDULED) throw ApiException.conflict("Lịch đã hoàn tất hoặc đã hủy.");
         return item;
+    }
+
+    private Horse lockHorse(Long horseId) {
+        return horses.findForUpdate(horseId).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
     }
 
     private void requireActive(Horse horse) {

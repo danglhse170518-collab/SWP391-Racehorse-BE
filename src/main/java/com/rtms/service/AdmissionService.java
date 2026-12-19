@@ -699,6 +699,7 @@ public class AdmissionService {
         }
         medicalRecordRepository.save(record);
         a.setExamRecord(record);
+        notificationService.notifyOwnerOfIllness(record, null, "/owner/dossiers/" + a.getId());
         horse.setHealthStatus(req.healthStatus()); // BR-09: tình trạng đầu tiên do lần khám nhập chuồng đặt.
         if (req.weightKg() != null) horse.setWeightKg(req.weightKg());
 

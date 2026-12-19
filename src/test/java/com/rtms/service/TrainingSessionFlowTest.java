@@ -453,7 +453,7 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         treatment.record(horse.getId(), auth(vet), json.readValue("""
                 {"diagnosis":"Đã bình phục","recovered":true}
                 """, com.rtms.dto.request.TreatmentExamRequest.class));
-        injuryChecks.submit(horse.getId(), vet.getId(), clearChecklist());
+        injuryChecks.clearance(horse.getId(), vet.getId(), clearChecklist(), null);
         assertThat(emergencyLocks.lift(horse.getId(), vet.getId(), "Đã khám lại").trainingLocked()).isFalse();
         assertThat(sessionService.get(demanding.id(), auth(trainer)).status()).isEqualTo(SessionStatus.CANCELED);
         assertThat(add(monday.plusDays(2), 1000, SessionIntensity.MEDIUM).status()).isEqualTo(SessionStatus.PLANNED);

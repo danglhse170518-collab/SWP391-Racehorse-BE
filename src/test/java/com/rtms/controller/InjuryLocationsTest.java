@@ -82,6 +82,7 @@ class InjuryLocationsTest extends TrainingTestBase {
                         .content(json.writeValueAsString(Map.of("horseId", horse.getId(), "description", "Đi không đều"))))
                 .andExpect(status().isCreated()).andReturn().getResponse();
         String incident = "/api/incidents/" + json.readTree(report.getContentAsByteArray()).get("id").asLong();
+        assignMorningDuty(vet);
         mvc.perform(post(incident + "/acknowledge").with(as(vet))).andExpect(status().isOk());
         mvc.perform(post(incident + "/exam").with(as(vet)).contentType("application/json")
                         .content("""

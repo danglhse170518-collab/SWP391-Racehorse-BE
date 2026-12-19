@@ -29,6 +29,7 @@ import java.util.List;
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class EmergencyTrainingLockService {
     private final HorseRepository horses;
+    private final java.time.Clock clock;
     private final InjuryCheckService injuryChecks;
     private final RaceEntryService raceEntries;
     private final UserRepository users;
@@ -51,7 +52,7 @@ public class EmergencyTrainingLockService {
             throw ApiException.conflict("Ngựa đang bị khóa huấn luyện.");
         }
         var vet = users.getReferenceById(vetId);
-        var now = LocalDateTime.now();
+        var now = LocalDateTime.now(clock);
         String detail = reason.trim();
         var record = records.save(MedicalRecord.builder().horse(horse).vet(vet).examType(ExamType.INCIDENT)
                 .examDate(now).diagnosis(detail).healthStatusAfter(horse.getHealthStatus()).fitForTraining(false).build());
@@ -64,7 +65,7 @@ public class EmergencyTrainingLockService {
         Long horseId = horse.getId();
         var vet = record.getVet();
         horse.setTreatmentFollowUp(true);
-        var lock = locks.save(TrainingLock.builder().horse(horse).record(record).placedBy(vet).placedAt(LocalDateTime.now())
+        var lock = locks.save(TrainingLock.builder().horse(horse).record(record).placedBy(vet).placedAt(LocalDateTime.now(clock))
                 .reason(detail).build());
         horse.setTrainingLocked(true);
         raceEntries.cancelForMedicalRestriction(horse);
@@ -82,6 +83,7 @@ public class EmergencyTrainingLockService {
 
     public Result lift(Long horseId, Long vetId, String reason) {
         Horse horse = horse(horseId);
+        CareAccess.requirePrimaryVet(horse, vetId);
         var open = locks.findByHorse_IdAndLiftedAtIsNull(horseId);
         if (open.isEmpty() && !horse.isTrainingLocked()) throw ApiException.conflict("Ngựa chưa bị khóa huấn luyện.");
         var check = injuryChecks.requireClearance(horseId);
@@ -94,7 +96,7 @@ public class EmergencyTrainingLockService {
                 .filter(exam -> open.stream().allMatch(lock -> !exam.getExamDate().isBefore(lock.getPlacedAt())
                         && exam.getId() > lock.getRecord().getId()))
                 .orElseGet(() -> recordRecovery(horse, vet, check));
-        var now = LocalDateTime.now();
+        var now = LocalDateTime.now(clock);
         sessions.cancelDemandingSessions(horseId, "Ngựa bị khóa huấn luyện.");
         open.forEach(lock -> {
             lock.setLiftedAt(now);
@@ -102,6 +104,7 @@ public class EmergencyTrainingLockService {
             lock.setLiftReason(reason.strip());
             lock.setRecoveryRecord(recovery);
         });
+        records.clearAppointmentOnRecovery(recovery);
         horse.setTrainingLocked(false);
         String title = "Đã gỡ khóa huấn luyện cho " + horse.getName();
         String content = "Bác sĩ đã xác nhận hồi phục. Giáo án tiếp theo bắt đầu bằng giai đoạn Hồi phục.";
@@ -124,9 +127,11 @@ public class EmergencyTrainingLockService {
 
     /** Phiếu gỡ khóa xác nhận luôn hồi phục: tự lưu bệnh án tái khám và kết thúc đợt điều trị, bác sĩ không phải lập phiếu thứ hai. */
     private MedicalRecord recordRecovery(Horse horse, User vet, InjuryCheck check) {
+        var examAt = LocalDateTime.now(clock);
+        HorseTreatmentService.requireFollowUpAvailable(records, horse.getId(), examAt.toLocalDate());
         String diagnosis = "Đã hồi phục. " + check.getNote();
         var exam = records.save(MedicalRecord.builder().horse(horse).vet(vet).examType(ExamType.FOLLOW_UP)
-                .examDate(LocalDateTime.now()).diagnosis(diagnosis.substring(0, Math.min(1000, diagnosis.length())))
+                .examDate(examAt).diagnosis(diagnosis.substring(0, Math.min(1000, diagnosis.length())))
                 .healthStatusAfter(HealthStatus.ELIGIBLE).recovered(true).build());
         horse.setHealthStatus(HealthStatus.ELIGIBLE);
         horse.setTreatmentFollowUp(false);

@@ -18,7 +18,7 @@ class VetDutyTest {
         vet.setId(2L);
         when(shifts.findByShiftDateAndShiftTypeAndVet_ActiveTrue(day, ShiftType.MORNING))
                 .thenReturn(List.of(new VetShift(vet, day, ShiftType.MORNING)));
-        var duty = new VetDutyService(shifts) {
+        var duty = new VetDutyService(shifts, java.time.Clock.systemUTC()) {
             @Override LocalDateTime now() { return day.atTime(8, 0); }
         };
         assertThat(duty.onCall(duty.now(), null)).isSameAs(vet);

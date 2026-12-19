@@ -32,6 +32,7 @@ public class RoutineExamService {
     private final RoutineExamScheduleService schedule;
     private final VetShiftService calendar;
     private final CostEntryService costs;
+    private final NotificationService notifications;
 
     @Transactional
     public RoutineExamResponse record(Long id, AuthUser me, RoutineExamRequest request) {
@@ -55,6 +56,7 @@ public class RoutineExamService {
         exams.save(exam);
         costs.record(horse, CostCategory.MEDICAL, exam.getExamFee(), "EXAM", exam.getId(),
                 "Khám định kỳ", exam.getExamDate().toLocalDate());
+        notifications.notifyOwnerOfIllness(exam, horse.getHealthStatus(), "/horses/" + id);
         horse.setHealthStatus(request.healthStatus());
         horse.setTreatmentFollowUp(request.healthStatus() != HealthStatus.ELIGIBLE);
         horse.setWeightKg(request.weightKg());

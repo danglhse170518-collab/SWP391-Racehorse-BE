@@ -1,6 +1,7 @@
 package com.rtms.service;
 
 import com.rtms.dto.response.IncidentResponse;
+import com.rtms.exception.ApiException;
 import com.rtms.dto.request.TreatmentExamRequest;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.entity.enums.IncidentStatus;
@@ -37,6 +38,7 @@ class IncidentTest extends TrainingTestBase {
     private static final AtomicInteger SEQ = new AtomicInteger();
 
     @Autowired IncidentService service;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean VetDutyService duty;
     @MockitoBean CloudinaryService cloudinary;
 
     @Autowired HorseTreatmentService treatment;
@@ -47,7 +49,15 @@ class IncidentTest extends TrainingTestBase {
     void dutyDoctorHandsBackTreatmentToPrimary() throws Exception {
         var other = user("duty@flow3.test", RoleCode.VETERINARIAN);
         var id = report(IncidentType.LAMENESS, "Đi khập khiễng", 1).id();
-        service.acknowledge(auth(other), id);
+        assertThat(service.get(auth(vet), id).canAcknowledge()).isFalse();
+        assertThatThrownBy(() -> service.acknowledge(auth(other), id))
+                .satisfies(error -> assertThat(statusOf(error)).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThatThrownBy(() -> service.close(auth(vet), id, "Không trực"))
+                .satisfies(error -> assertThat(statusOf(error)).isEqualTo(HttpStatus.FORBIDDEN));
+        assignMorningDuty(other);
+        assertThat(service.get(auth(vet), id).canAcknowledge()).isFalse();
+        assertThat(service.get(auth(other), id).canAcknowledge()).isTrue();
+        assertThat(service.acknowledge(auth(other), id).canAcknowledge()).isFalse();
         var due = java.time.LocalDate.now().plusWeeks(1).with(java.time.DayOfWeek.MONDAY);
         var request = json.readValue("""
                 {"symptoms":"Đi khập khiễng","diagnosis":"Đau chân","healthStatus":"MONITORING",
@@ -74,10 +84,16 @@ class IncidentTest extends TrainingTestBase {
                 """, TreatmentExamRequest.class));
         assertThat(timetable.week(due, null, auth(vet)).dailyChecks())
                 .anyMatch(c -> c.horseId().equals(horse.getId()));
-        var followUp = treatment.record(horse.getId(), auth(vet), json.readValue("""
+        var recovery = json.readValue("""
                 {"diagnosis":"Đã hồi phục","recovered":true}
-                """, TreatmentExamRequest.class));
-        assertThat(followUp.vetId()).isEqualTo(vet.getId());
+                """, TreatmentExamRequest.class);
+        assertThatThrownBy(() -> treatment.record(horse.getId(), auth(other), recovery))
+                .hasMessageContaining("phụ trách");
+        assertThatThrownBy(() -> treatment.record(horse.getId(), auth(vet), recovery))
+                .hasMessageContaining("hôm nay");
+        var next = report(IncidentType.LAMENESS, "Đau trở lại", 1).id();
+        service.acknowledge(auth(other), next);
+        assertThat(treatment.examineIncident(next, auth(other), request).exam().vetId()).isEqualTo(other.getId());
     }
 
     @BeforeEach
@@ -95,21 +111,25 @@ class IncidentTest extends TrainingTestBase {
     }
 
     @Test
-    void urgentIncidentGoesToResponsibleVetAtOnce() {
+    void urgentIncidentGoesToDutyVetOnly() {
+        var responder = user("responder@flow3.test", RoleCode.VETERINARIAN);
+        org.mockito.Mockito.doReturn(responder).when(duty).onCall(any(), any());
         IncidentResponse r = report(IncidentType.COLIC_SIGNS, "Ngựa nằm lăn, đổ mồ hôi", 2);
 
         assertThat(r.urgent()).isTrue();
         assertThat(r.status()).isEqualTo("OPEN");
         assertThat(r.photos()).hasSize(2).allMatch(u -> u.startsWith("https://res.cloudinary.com/"));
-        assertThat(titlesOf(vet)).contains("Sự cố KHẨN: Dấu hiệu đau bụng - " + horse.getName());
+        assertThat(titlesOf(vet)).isEmpty();
+        assertThat(titlesOf(responder)).contains("Sự cố KHẨN: Dấu hiệu đau bụng - " + horse.getName());
         assertThat(report(IncidentType.HOOF_SCRATCH, null, 1).urgent()).isFalse();
     }
 
     @Test
-    void horseWithoutResponsibleVetNotifiesEveryVet() {
+    void horseWithoutDutyVetNotifiesManagerOnly() {
         horse.setVet(null);
         report(IncidentType.FEVER, "39,5 độ", 1);
-        assertThat(titlesOf(vet)).contains("Sự cố KHẨN: Sốt - " + horse.getName());
+        assertThat(titlesOf(vet)).isEmpty();
+        assertThat(titlesOf(manager)).contains("Chưa có bác sĩ trực " + horse.getName());
     }
 
     @Test
@@ -147,6 +167,7 @@ class IncidentTest extends TrainingTestBase {
     void vetAcknowledgesThenClosesAndGroomIsTold() {
         IncidentResponse r = report(IncidentType.LAMENESS, "Đi khập khiễng chân sau", 1);
 
+        assignMorningDuty(vet);
         assertThat(service.acknowledge(auth(vet), r.id()).status()).isEqualTo("IN_PROGRESS");
         assertThat(titlesOf(groom)).contains("Bác sĩ đã nhận xử lý sự cố");
         assertThatThrownBy(() -> service.acknowledge(auth(vet), r.id()))

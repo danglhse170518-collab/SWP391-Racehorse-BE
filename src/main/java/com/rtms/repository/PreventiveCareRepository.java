@@ -17,11 +17,17 @@ public interface PreventiveCareRepository extends JpaRepository<PreventiveCare, 
             """)
     List<PreventiveCare> monitoring(LocalDate start, java.time.LocalDateTime until);
 
+    Optional<PreventiveCare> findFirstByHorse_IdAndTypeAndStatusOrderByDueDateAscIdAsc(
+            Long horseId, PreventiveCare.Type type, PreventiveCare.Status status);
+
     boolean existsByHorse_IdAndRestUntilGreaterThanEqualAndCompletedAtBefore(
             Long horseId, LocalDate day, java.time.LocalDateTime until);
 
     List<PreventiveCare> findByHorse_Vet_IdAndDueDateBetweenOrderByDueDateAscIdAsc(
             Long vetId, LocalDate from, LocalDate to);
+
+    @Query("select c.horse.id from PreventiveCare c where c.id = :id")
+    Optional<Long> findHorseId(Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from PreventiveCare c where c.id = :id")

@@ -25,7 +25,6 @@ public class InjuryCheckService {
     private final TreatmentMonitoringService monitoring;
     private final InjuryCheckPlanRepository plans;
     private final MedicalRecordRepository medical;
-    private final VetDutyService duty;
     private final Clock clock;
     private final AuditLogService audit;
 
@@ -97,8 +96,8 @@ public class InjuryCheckService {
     public record ShiftCheck(Template template, Long checkId, String status) {}
     public record Daily(Long horseId, String horseName, LocalDate date, String status, Long checkId,
                         Decision decision, ShiftType shift, List<ShiftCheck> shifts) {}
-    /** currentTemplate: mẫu bắt buộc của ca hiện tại, có cả khi hôm nay không có lịch theo dõi (đã hẹn tái khám hoặc đã hồi phục). */
-    public record Week(LocalDate monday, List<Daily> days, List<Entry> history, Template currentTemplate) {}
+    public record Clearance(LocalDate date, ShiftType shift, Template template) {}
+    public record Week(LocalDate monday, List<Daily> days, List<Entry> history, Template currentTemplate, Clearance clearance) {}
 
     private static Long lockIdOf(InjuryCheck c) {
         return c.getTrainingLock() == null ? null : c.getTrainingLock().getId();
@@ -143,6 +142,7 @@ public class InjuryCheckService {
                     .map(r -> r.getExamDate().toLocalDate()).orElse(today);
             var versions = versions(h, active, monday.plusDays(6));
             for (var day : monday.datesUntil(monday.plusWeeks(1)).toList()) {
+                if (day.getDayOfWeek() == DayOfWeek.SUNDAY) continue;
                 if (schedule == null ? day.isBefore(since) : !schedule.scheduled(day)) continue;
                 var latest = history.stream().filter(c -> Objects.equals(lockId, lockIdOf(c))
                         && c.checkDate().equals(day)
@@ -156,8 +156,7 @@ public class InjuryCheckService {
                     var plan = selected(versions, day, shift);
                     if (plan == null || plan.getLabels().isEmpty()) continue;
                     var done = history.stream().filter(c -> c.checkDate().equals(day) && c.checkShift() == shift
-                            && Objects.equals(lockId, lockIdOf(c))
-                            && c.getPlan() != null && plan.getId().equals(c.getPlan().getId())).findFirst().orElse(null);
+                            && Objects.equals(lockId, lockIdOf(c))).findFirst().orElse(null);
                     String state = slotStatus(day, shift, now, done != null);
                     byShift.add(new ShiftCheck(Template.from(plan), done == null ? null : done.getId(), state));
                 }
@@ -170,28 +169,49 @@ public class InjuryCheckService {
                         latest == null ? null : latest.getId(), latest == null ? null : latest.getDecision(), scheduledShift, byShift));
             }
         }
+        Clearance clearance = null;
+        if (monday.equals(today.with(DayOfWeek.MONDAY)) && canAssessClearance(h, active, lastExam, now)) {
+            var shift = ShiftType.of(now.toLocalTime());
+            var template = selected(versions(h, active, today), today, shift);
+            clearance = new Clearance(today, shift, template == null ? null : Template.from(template));
+        }
         var required = tracking(h, active)
                 ? selected(versions(h, active, today), today, ShiftType.of(now.toLocalTime())) : null;
         return new Week(monday, days, history.stream().map(Entry::from).toList(),
-                required == null || required.getLabels().isEmpty() ? null : Template.from(required));
+                required == null || required.getLabels().isEmpty() ? null : Template.from(required), clearance);
+    }
+
+    private boolean canAssessClearance(Horse horse, TrainingLock active, MedicalRecord exam, LocalDateTime now) {
+        return active != null && tracking(horse, active) && exam != null
+                && (exam.getFollowUpDate() != null || (exam.getExamType() == ExamType.FOLLOW_UP
+                && Boolean.TRUE.equals(exam.getRecovered()) && !HorseTreatmentService.needsFollowUp(horse)
+                && exam.getId() > active.getRecord().getId() && !exam.getExamDate().isBefore(active.getPlacedAt())))
+                && between(horse.getId(), now.toLocalDate(), now.toLocalDate().plusDays(1)).stream()
+                    .noneMatch(c -> c.getSupplementDate() == null && active.getId().equals(lockIdOf(c))
+                            && ShiftType.of(c.getCheckedAt().toLocalTime()) == ShiftType.of(now.toLocalTime()))
+                && now.getDayOfWeek() != DayOfWeek.SUNDAY
+                && "DUE".equals(slotStatus(now.toLocalDate(), ShiftType.of(now.toLocalTime()), now, false));
     }
 
     private static String slotStatus(LocalDate day, ShiftType shift, LocalDateTime now, boolean done) {
         if (done) return "DONE";
         int order = day.compareTo(now.toLocalDate());
-        if (order == 0 && shift != null) order = shift.start().compareTo(ShiftType.of(now.toLocalTime()).start());
+        if (order == 0) {
+            LocalTime time = now.toLocalTime();
+            LocalTime start = shift == null ? ShiftType.MORNING.start() : shift.start();
+            LocalTime end = shift == null ? ShiftType.AFTERNOON.end() : shift.end();
+            if (time.isBefore(start)) return "UPCOMING";
+            if (!time.isBefore(end)) return "MISSED";
+            if (shift == null && !time.isBefore(ShiftType.MORNING.end())
+                    && time.isBefore(ShiftType.AFTERNOON.start())) return "UPCOMING";
+        }
         return order < 0 ? "MISSED" : order > 0 ? "UPCOMING" : "DUE";
     }
 
-    private User authorizedVet(Horse h, Long vetId, LocalDateTime now) {
+    private User authorizedVet(Horse h, Long vetId) {
         var vet = users.findById(vetId).filter(v -> v.isActive() && v.getRole().getCode() == RoleCode.VETERINARIAN)
                 .orElseThrow(() -> ApiException.forbidden("Cần bác sĩ đang hoạt động."));
-        if (h.getVet() != null && !vetId.equals(h.getVet().getId())) {
-            var responder = duty.onCall(now, h.getVet());
-            if (responder == null || !responder.getId().equals(vetId)) {
-                throw ApiException.forbidden("Chỉ bác sĩ phụ trách hoặc bác sĩ trực thay được ghi nhận.");
-            }
-        }
+        CareAccess.requirePrimaryVet(h, vetId);
         return vet;
     }
 
@@ -218,7 +238,7 @@ public class InjuryCheckService {
         var active = current(id);
         if (!tracking(horse, active)) throw ApiException.conflict("Ngựa không trong đợt theo dõi.");
         var now = LocalDateTime.now(clock);
-        var vet = authorizedVet(horse, vetId, now);
+        var vet = authorizedVet(horse, vetId);
         var record = episode(horse, active);
         if (record == null) throw ApiException.conflict("Cần lập bệnh án trước khi tạo mẫu.");
         if (request.effectiveFrom().isBefore(now.toLocalDate()) ||
@@ -247,39 +267,47 @@ public class InjuryCheckService {
 
     @Transactional
     public Entry submit(Long id, Long vetId, Form form, Long planId) {
-        return recordCheck(id, vetId, form, planId, null, null, false);
+        return recordCheck(id, vetId, form, planId, null, null, Purpose.CURRENT);
     }
 
     @Transactional
     public Entry submitCurrent(Long id, Long vetId, Form form, Long planId, LocalDate date, ShiftType shift) {
-        return recordCheck(id, vetId, form, planId, date, shift, false);
+        return recordCheck(id, vetId, form, planId, date, shift, Purpose.CURRENT);
     }
 
     @Transactional
     public Entry supplement(Long id, Long vetId, Form form, Long planId, LocalDate date, ShiftType shift) {
-        return recordCheck(id, vetId, form, planId, date, shift, true);
+        return recordCheck(id, vetId, form, planId, date, shift, Purpose.SUPPLEMENT);
     }
 
-    private void requireMissedSlot(Horse horse, LocalDate date, ShiftType shift, LocalDateTime now) {
-        if (date == null || shift == null || !"MISSED".equals(slotStatus(date, shift, now, false))) {
-            throw ApiException.badRequest("Chỉ ghi bổ sung cho ca đã qua.");
+    private enum Purpose { CURRENT, SUPPLEMENT, CLEARANCE }
+
+    @Transactional
+    public Entry clearance(Long id, Long vetId, Form form, Long planId) {
+        return recordCheck(id, vetId, form, planId, null, null, Purpose.CLEARANCE);
+    }
+
+    private void requireSlot(Horse horse, LocalDate date, ShiftType shift, LocalDateTime now, String expected) {
+        if (date == null || shift == null || !expected.equals(slotStatus(date, shift, now, false))) {
+            throw ApiException.conflict("Không đúng thời gian ghi phiếu. Hãy tải lại lịch.");
         }
         var day = week(horse, date).days().stream().filter(d -> d.date().equals(date)).findFirst()
                 .orElseThrow(() -> ApiException.conflict("Ngày này không thuộc lịch theo dõi hiện tại."));
-        boolean missed = day.shifts().isEmpty()
-                ? "MISSED".equals(day.status()) && (day.shift() == null || day.shift() == shift)
-                : day.shifts().stream().anyMatch(s -> s.template().shift() == shift && "MISSED".equals(s.status()));
-        if (!missed) throw ApiException.conflict("Ca này không có lịch bị bỏ sót hoặc đã có phiếu.");
+        boolean valid = day.shifts().isEmpty()
+                ? expected.equals(day.status()) && (day.shift() == null || day.shift() == shift)
+                : day.shifts().stream().anyMatch(s -> s.template().shift() == shift && expected.equals(s.status()));
+        if (!valid) throw ApiException.conflict("Ca này không có lịch phù hợp hoặc đã có phiếu.");
     }
 
-    private Entry recordCheck(Long id, Long vetId, Form form, Long planId, LocalDate date, ShiftType shift, boolean late) {
+    private Entry recordCheck(Long id, Long vetId, Form form, Long planId, LocalDate date, ShiftType shift, Purpose purpose) {
+        boolean late = purpose == Purpose.SUPPLEMENT;
         var h = horses.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         var active = current(id);
         if (!tracking(h, active)) throw ApiException.conflict("Ngựa không trong đợt theo dõi.");
         var now = LocalDateTime.now(clock);
-        var vet = authorizedVet(h, vetId, now);
+        var vet = authorizedVet(h, vetId);
         if (late) {
-            requireMissedSlot(h, date, shift, now);
+            requireSlot(h, date, shift, now, "MISSED");
         } else {
             if ((date != null && !date.equals(now.toLocalDate())) ||
                     (shift != null && shift != ShiftType.of(now.toLocalTime()))) {
@@ -287,6 +315,11 @@ public class InjuryCheckService {
             }
             date = now.toLocalDate();
             shift = ShiftType.of(now.toLocalTime());
+            if (purpose == Purpose.CURRENT) {
+                requireSlot(h, date, shift, now, "DUE");
+            } else if (form == null || form.decision() != Decision.READY_FOR_CLEARANCE || !canAssessClearance(h, active, monitoring.latest(id), now)) {
+                throw ApiException.conflict("Không đủ điều kiện ghi phiếu đánh giá mở khóa trong ca này.");
+            }
         }
         var template = selected(versions(h, active, date), date, shift);
         if (planId != null && (template == null || !template.getId().equals(planId))) {

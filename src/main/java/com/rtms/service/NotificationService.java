@@ -3,6 +3,8 @@ package com.rtms.service;
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.response.NotificationResponse;
 import com.rtms.entity.Notification;
+import com.rtms.entity.MedicalRecord;
+import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.User;
 import com.rtms.entity.enums.RoleCode;
 import com.rtms.exception.ApiException;
@@ -56,6 +58,22 @@ public class NotificationService {
         if (title == null) return false;
         return EMAIL_TITLE_PREFIXES.stream().anyMatch(title::startsWith)
                 || EMAIL_TITLE_PARTS.stream().anyMatch(title::contains);
+    }
+
+    /** Called in the exam transaction, after the vet has recorded a finding. */
+    void notifyOwnerOfIllness(MedicalRecord exam, HealthStatus previous, String link) {
+        var horse = exam.getHorse();
+        var status = exam.getHealthStatusAfter();
+        if (horse.getOwner() == null || status == null || status == HealthStatus.ELIGIBLE || status == previous) return;
+        String finding = switch (status) {
+            case INJURED -> "bị chấn thương";
+            case QUARANTINE -> "cần cách ly";
+            default -> "cần được theo dõi sức khỏe";
+        };
+        String message = "Bác sĩ xác nhận ngựa " + horse.getName() + " " + finding + ".";
+        if (horse.isTrainingLocked()) message += " Ngựa đang tạm dừng huấn luyện.";
+        if (exam.getFollowUpDate() != null) message += " Hẹn tái khám ngày " + CareAccess.date(exam.getFollowUpDate()) + ".";
+        notify(horse.getOwner(), "Cập nhật sức khỏe ngựa", message, link);
     }
 
     @Transactional

@@ -58,6 +58,14 @@ public class HorseTreatmentController {
         return checks.submitCurrent(id, me.id(), form, planId, checkDate, shift);
     }
 
+    @PostMapping("/api/horses/{id}/injury-checks/clearance")
+    @ResponseStatus(HttpStatus.CREATED)
+    public com.rtms.service.InjuryCheckService.Entry clearance(@PathVariable Long id,
+            @AuthenticationPrincipal AuthUser me, @RequestParam(required = false) Long planId,
+            @Valid @RequestBody com.rtms.service.InjuryCheckService.Form form) {
+        return checks.clearance(id, me.id(), form, planId);
+    }
+
     @PostMapping("/api/horses/{id}/injury-checks/supplements")
     @ResponseStatus(HttpStatus.CREATED)
     public com.rtms.service.InjuryCheckService.Entry supplement(@PathVariable Long id,
@@ -99,9 +107,9 @@ public class HorseTreatmentController {
     }
 
     @GetMapping("/api/treatment/queue")
-    public PageResponse<HorseTreatmentService.TreatmentHorse> queue(@RequestParam(defaultValue = "0") int page,
+    public PageResponse<HorseTreatmentService.TreatmentHorse> queue(@AuthenticationPrincipal AuthUser me, @RequestParam(defaultValue = "0") int page,
                                                                     @RequestParam(defaultValue = "20") int size) {
-        return treatment.queue(page, size);
+        return treatment.queue(me.id(), page, size);
     }
 
     @GetMapping("/api/horses/{id}/treatment-exams")

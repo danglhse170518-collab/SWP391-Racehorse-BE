@@ -45,7 +45,7 @@ class GroomConditionReportTest extends TrainingTestBase {
     }
 
     @Test
-    void onlyAssignedGroomCanReportAndOnlyRecipientSeesTheAlert() throws Exception {
+    void noDutyVetRoutesReportToManagerOnly() throws Exception {
         var otherVet = user("other@vet.test", RoleCode.VETERINARIAN);
         mvc.perform(post(REPORT).with(as(owner)).contentType("application/json").content(report("A")))
                 .andExpect(status().isForbidden());
@@ -55,13 +55,10 @@ class GroomConditionReportTest extends TrainingTestBase {
                 .andExpect(status().isBadRequest());
         mvc.perform(post(REPORT).with(as(groom)).contentType("application/json").content(report("a".repeat(1001))))
                 .andExpect(status().isBadRequest());
-        long id = submit();
-        mvc.perform(get(INBOX).with(as(vet))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalItems").value(1))
-                .andExpect(jsonPath("$.items[0].link").value("/vet/incidents/" + id))
-                .andExpect(jsonPath("$.items[0].read").value(false));
-        // Chưa có ca trực nào: báo cho mọi bác sĩ đang hoạt động (VetDutyService.onCall trả null).
-        mvc.perform(get(INBOX).with(as(otherVet))).andExpect(jsonPath("$.totalItems").value(1));
+        submit();
+        mvc.perform(get(INBOX).with(as(vet))).andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(get(INBOX).with(as(otherVet))).andExpect(jsonPath("$.totalItems").value(0));
+        assertThat(titlesOf(manager)).contains("Chưa có bác sĩ trực " + horse.getName());
         mvc.perform(get(INBOX).with(as(owner))).andExpect(status().isForbidden());
         assertThat(horse.getHealthStatus()).isEqualTo(HealthStatus.ELIGIBLE);
         assertThat(horse.isTrainingLocked()).isFalse();
@@ -78,7 +75,7 @@ class GroomConditionReportTest extends TrainingTestBase {
     }
 
     @Test
-    void urgentLongReportFallsBackToActiveVetsWithFullDescriptionInIncident() throws Exception {
+    void urgentLongReportDoesNotBroadcastWithoutDutyVet() throws Exception {
         var another = user("second@vet.test", RoleCode.VETERINARIAN);
         horse.setVet(null);
         String description = "🐎".repeat(500);
@@ -88,8 +85,8 @@ class GroomConditionReportTest extends TrainingTestBase {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.urgent").value(true))
                 .andExpect(jsonPath("$.description").value(description));
         notifications.flush();
-        assertThat(titlesOf(vet)).singleElement().asString().contains("KHẨN");
-        assertThat(titlesOf(another)).hasSize(1);
+        assertThat(titlesOf(vet)).isEmpty();
+        assertThat(titlesOf(another)).isEmpty();
     }
 
     @Test
@@ -104,6 +101,7 @@ class GroomConditionReportTest extends TrainingTestBase {
                 """;
         mvc.perform(post(path + "/exam").with(as(vet)).contentType("application/json").content(exam.formatted("Lý do")))
                 .andExpect(status().isConflict());
+        assignMorningDuty(vet);
         mvc.perform(post(path + "/acknowledge").with(as(vet))).andExpect(status().isOk());
         mvc.perform(get(INBOX).with(as(vet))).andExpect(jsonPath("$.totalItems").value(0));
         mvc.perform(post(path + "/exam").with(as(vet)).contentType("application/json").content(exam.formatted("   ")))
@@ -132,6 +130,7 @@ class GroomConditionReportTest extends TrainingTestBase {
         var plan = plan(horse, TrainingPhase.BASE, day, day.plusDays(7));
         var training = session(plan, day, null, 1200, SessionIntensity.MEDIUM, SessionStatus.PLANNED);
         String path = "/api/incidents/" + submit();
+        assignMorningDuty(vet);
         mvc.perform(post(path + "/acknowledge").with(as(vet))).andExpect(status().isOk());
         mvc.perform(post(path + "/exam").with(as(vet)).contentType("application/json").content("""
                 {"symptoms":"Khác thường","diagnosis":"Theo dõi thêm","healthStatus":"MONITORING",
