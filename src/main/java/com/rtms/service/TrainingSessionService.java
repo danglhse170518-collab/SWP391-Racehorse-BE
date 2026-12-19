@@ -283,6 +283,7 @@ public class TrainingSessionService {
         if (!session.getSessionDate().equals(today())) {
             throw ApiException.badRequest("Chỉ bắt đầu buổi tập vào ngày đã lên lịch.");
         }
+        checkStartWindow(session, user);
         Horse horse = session.getPlan().getHorse();
         checkVaccinationRest(horse, session.getSessionDate());
         TrainingRules.checkCondition(horse, session.getIntensity(), lockService.isLocked(horse),
@@ -290,6 +291,23 @@ public class TrainingSessionService {
         session.setStatus(SessionStatus.IN_PROGRESS);
         expireCancelRequests(List.of(session.getId()));
         return presenter.one(session, user);
+    }
+
+    /**
+     * Chỉ bắt đầu được từ (giờ vào ca - số phút cho phép sớm) đến hết ca. Head Trainer và Club Manager được bỏ qua.
+     * Buổi cũ chưa có ca thì suy ra ca từ giờ bắt đầu.
+     */
+    private void checkStartWindow(TrainingSession session, AuthUser user) {
+        if (user.role() == RoleCode.HEAD_TRAINER || user.role() == RoleCode.CLUB_MANAGER) return;
+        com.rtms.entity.enums.ShiftType shift = session.getShift() != null ? session.getShift()
+                : session.getStartTime() != null ? com.rtms.entity.enums.ShiftType.of(session.getStartTime()) : null;
+        if (shift == null) return;
+        java.time.LocalTime now = LocalDateTime.now(clock).toLocalTime();
+        java.time.LocalTime opens = shift.start().minusMinutes(settings.startEarlyMinutes());
+        if (now.isBefore(opens) || now.isAfter(shift.end())) {
+            throw ApiException.conflict("SESSION_OUTSIDE_SHIFT", "Chỉ bắt đầu buổi tập trong khoảng "
+                    + opens + " - " + shift.end() + " của ca " + shift.name() + ".");
+        }
     }
 
     /** Head Trainer phụ trách hoặc Groom được giao đánh dấu Đã tập; không đánh dấu trước ngày tập. */
@@ -330,7 +348,28 @@ public class TrainingSessionService {
         session.setCompletionNote(completionNote == null || completionNote.isBlank() ? null : completionNote.trim());
         simulations.closeActiveRun(session.getId());
         notifyVetToRecordVitals(session);
-        return presenter.one(session, user);
+        List<TrainingRules.Warning> done = completionWarnings(session, request);
+        return presenter.one(session, user, done.stream().map(TrainingRules.Warning::message).toList(),
+                done.stream().map(TrainingRules.Warning::detail).toList());
+    }
+
+    /** Cảnh báo mềm sau khi hoàn thành: quá nhiều lượt mô phỏng, hoặc chạy vượt cự ly đã lên lịch. */
+    private List<TrainingRules.Warning> completionWarnings(TrainingSession session,
+                                                          com.rtms.dto.request.CompleteSessionRequest request) {
+        List<TrainingRules.Warning> out = new java.util.ArrayList<>();
+        int runs = simulations.countRuns(session.getId());
+        if (runs > TrainingRules.MAX_RUNS_PER_SESSION) {
+            out.add(new TrainingRules.Warning("RUNS_PER_SESSION_HIGH", "Buổi tập có " + runs + " lượt chạy, nhiều hơn mức "
+                    + TrainingRules.MAX_RUNS_PER_SESSION + " lượt khuyến nghị.",
+                    TrainingRules.data("runs", runs, "maxRuns", TrainingRules.MAX_RUNS_PER_SESSION)));
+        }
+        Integer saved = request == null ? null : request.savedDistanceM();
+        if (saved != null && session.getDistanceM() != null && saved > session.getDistanceM()) {
+            out.add(new TrainingRules.Warning("DISTANCE_OVER_PLAN", "Cự ly đã chạy (" + saved
+                    + " m) vượt cự ly lên lịch (" + session.getDistanceM() + " m).",
+                    TrainingRules.data("savedDistanceM", saved, "distanceM", session.getDistanceM())));
+        }
+        return out;
     }
 
     private static void requireInProgress(TrainingSession session) {

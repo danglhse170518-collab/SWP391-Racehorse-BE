@@ -244,4 +244,46 @@ class Flow02PostDemoTest extends TrainingTestBase {
         assertThat(WorkoutType.split(null, null)).isEqualTo(new WorkoutType.Split(null, null));
         assertThat(WorkoutType.split(null, "  ")).isEqualTo(new WorkoutType.Split(null, null));
     }
+
+    // ---- giờ ca, cảnh báo hoàn thành, công bố -------------------------------------------------------------
+
+    @Test
+    void groomCannotStartAnAfternoonSessionAtTenButTheHeadTrainerCan() {
+        TrainingSession s = session(plan, TODAY, LocalTime.of(13, 0), 1600, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        s.setShift(ShiftType.AFTERNOON);
+        s.setGroom(groom);
+        sessions.save(s);
+        assertThatThrownBy(() -> sessionService.start(s.getId(), auth(groom))).satisfies(e -> {
+            assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(api(e).getCode()).isEqualTo("SESSION_OUTSIDE_SHIFT");
+        });
+        assertThat(sessionService.start(s.getId(), auth(trainer)).status()).isEqualTo(SessionStatus.IN_PROGRESS);
+    }
+
+    @Test
+    void groomCanStartInsideTheShiftWindow() {
+        TrainingSession s = stored(SessionStatus.PLANNED);
+        assertThat(sessionService.start(s.getId(), auth(groom)).status()).isEqualTo(SessionStatus.IN_PROGRESS);
+    }
+
+    @Test
+    void rulesPublishTheStartWindowAndRunLimit() {
+        var rules = catalog.current();
+        assertThat(rules.startEarlyMinutes()).isEqualTo(30);
+        assertThat(rules.maxRunsPerSession()).isEqualTo(3);
+    }
+
+    @Test
+    void completingWithMoreRunsAndMoreDistanceThanPlannedOnlyWarns() {
+        TrainingSession s = stored(SessionStatus.IN_PROGRESS);
+        UUID run = simulations.start(s.getId(), auth(trainer)).runId();
+        for (int i = 0; i < 4; i++) {
+            runs.save(com.rtms.entity.TrainingSimulationRun.builder().session(s).runId(UUID.randomUUID()).writer(trainer)
+                    .status(SimulationRunStatus.CLOSED).startedAt(java.time.LocalDateTime.now()).lastSavedElapsedMs(1000L).build());
+        }
+        var done = sessionService.complete(s.getId(), auth(trainer), new CompleteSessionRequest(null, run, 2000));
+        assertThat(done.status()).isEqualTo(SessionStatus.DONE);
+        assertThat(done.warningDetails()).extracting(w -> w.code())
+                .contains("RUNS_PER_SESSION_HIGH", "DISTANCE_OVER_PLAN");
+    }
 }

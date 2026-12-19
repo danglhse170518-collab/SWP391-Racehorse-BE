@@ -54,6 +54,7 @@ public class TrainingPlanService {
     private final HorseService horseService;
     private final TrainingLockService lockService;
     private final HorseWeightService weightService;
+    private final TrainingSettings settings;
     private final TrainingPlanTemplateRepository templates;
     private final TrainingPlanRepository plans;
     private final TrainingSessionRepository sessions;
@@ -189,7 +190,14 @@ public class TrainingPlanService {
     }
 
     private void checkPlanAge(Horse horse, TrainingPlan plan, LocalDate start) {
-        if (plan.getMinAgeYears() == null || horse.getBirthDate() == null) return;
+        if (horse.getBirthDate() == null) return;
+        int heavyAge = settings.minAgeHeavyYears();
+        if (plan.getHeavyPct() != null && plan.getHeavyPct() > 0
+                && Period.between(horse.getBirthDate(), start).getYears() < heavyAge) {
+            throw ApiException.badRequest("HEAVY_PLAN_UNDER_AGE", "Ngựa dưới " + heavyAge
+                    + " tuổi không áp dụng được giáo án có buổi Nặng. Hãy chọn mẫu không có buổi Nặng.");
+        }
+        if (plan.getMinAgeYears() == null) return;
         if (Period.between(horse.getBirthDate(), start).getYears() < plan.getMinAgeYears()) {
             String source = plan.getTemplate() != null ? plan.getTemplate().getName() : plan.getName();
             throw ApiException.badRequest("Ngựa chưa đủ " + plan.getMinAgeYears() + " tuổi cho giáo án mẫu "

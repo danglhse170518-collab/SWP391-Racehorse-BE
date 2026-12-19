@@ -5,7 +5,8 @@ import java.util.List;
 
 /** Các giá trị luật huấn luyện đang áp dụng, đọc từ chính nơi các luật kiểm tra để FE không phải sao chép hằng số. */
 public record TrainingRulesResponse(Range distanceM, List<Shift> shifts, int minAgeHeavyYears, int minHoursBetweenHeavy,
-                                    MixWarning intensityMixWarning, List<String> workoutTypes) {
+                                    MixWarning intensityMixWarning, List<String> workoutTypes, int startEarlyMinutes,
+                                    int maxRunsPerSession) {
 
     public record Range(int min, int max) { }
 

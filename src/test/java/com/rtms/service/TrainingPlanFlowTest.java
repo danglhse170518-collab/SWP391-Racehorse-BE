@@ -283,6 +283,28 @@ class TrainingPlanFlowTest extends TrainingTestBase {
     }
 
     @Test
+    void afterALiftedLockABasicHorseNeedsTheBasicRecoveryTemplate() {
+        horse.setServicePackage(ServicePackage.BASIC);
+        liftedLockWithNoPlanSince();
+        assertRejected(() -> planService.create(requestWith(basicTemplate("Nền tảng")), auth(trainer)), HttpStatus.BAD_REQUEST, "Hồi phục");
+        assertRejected(() -> planService.create(request(TrainingPhase.RECOVERY), auth(trainer)), HttpStatus.BAD_REQUEST,
+                "không áp dụng cho ngựa Gói cơ bản");
+        var recovery = planService.create(requestWith(basicTemplate("Hồi phục")), auth(trainer));
+        assertThat(recovery.templateName()).isEqualTo("Hồi phục - Cơ bản");
+        assertThat(recovery.status()).isEqualTo(PlanStatus.ACTIVE);
+    }
+
+    @Test
+    void closingTheRecoveryPlanEarlyDoesNotReimposeTheRecoveryRule() {
+        liftedLockWithNoPlanSince();
+        var recovery = planService.create(request(TrainingPhase.RECOVERY), auth(trainer));
+        planService.close(recovery.id(), auth(trainer));
+        var next = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(),
+                today.plusDays(29), today.plusDays(57), null);
+        assertThat(planService.create(next, auth(trainer)).templateName()).isEqualTo("Nền tảng - Nâng cao");
+    }
+
+    @Test
     void anOlderLockedHorseThatTrainedAfterTheLiftNeedsNoRecovery() {
         MedicalRecord record = record(horse);
         locks.save(TrainingLock.builder().horse(horse).record(record).placedBy(vet).placedAt(LocalDateTime.now().minusDays(20))

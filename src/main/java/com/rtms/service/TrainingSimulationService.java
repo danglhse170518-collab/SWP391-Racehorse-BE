@@ -223,6 +223,13 @@ public class TrainingSimulationService {
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy lượt mô phỏng này của buổi tập."));
     }
 
+    /** Số lượt mô phỏng đã có điểm của buổi tập. */
+    @Transactional(readOnly = true)
+    public int countRuns(Long sessionId) {
+        return (int) runs.findBySession_IdOrderByIdDesc(sessionId).stream()
+                .filter(r -> r.getLastSavedElapsedMs() != null).count();
+    }
+
     /** Hoàn thành buổi tập thì đóng lượt đang ghi, không chờ lần đọc sau. */
     @Transactional
     public void closeActiveRun(Long sessionId) {
