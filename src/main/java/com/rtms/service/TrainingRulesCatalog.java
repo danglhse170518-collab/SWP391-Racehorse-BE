@@ -21,6 +21,7 @@ public class TrainingRulesCatalog {
                 Arrays.stream(ShiftType.values()).map(s -> new TrainingRulesResponse.Shift(s.name(), s.start(), s.end())).toList(),
                 settings.minAgeHeavyYears(), TrainingRules.MIN_HOURS_BETWEEN_HEAVY,
                 new TrainingRulesResponse.MixWarning(TrainingRules.MIN_SESSIONS_FOR_MIX_WARNING, TrainingRules.MIX_TOLERANCE_POINTS),
-                Arrays.stream(WorkoutType.values()).map(Enum::name).toList());
+                Arrays.stream(WorkoutType.values()).map(Enum::name).toList(),
+                settings.startEarlyMinutes(), TrainingRules.MAX_RUNS_PER_SESSION);
     }
 }

@@ -141,7 +141,7 @@ class SessionCancelRequestTest extends TrainingTestBase {
 
         TrainingSession b = todayAfternoon();
         var rb = service.create(b.getId(), "Ngựa mệt", auth(groom));
-        sessionService.start(b.getId(), auth(groom));
+        sessionService.start(b.getId(), auth(trainer));
         assertThat(statusOf(rb.id())).isEqualTo(CancelRequestStatus.EXPIRED);
         assertCode(() -> service.approve(rb.id(), null, auth(trainer)), HttpStatus.CONFLICT, "CANCEL_REQUEST_CLOSED");
     }

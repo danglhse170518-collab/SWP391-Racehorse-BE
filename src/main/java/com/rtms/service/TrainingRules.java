@@ -39,6 +39,8 @@ final class TrainingRules {
     /** Chỉ so tỷ lệ Nhẹ/Vừa/Nặng với giáo án mẫu khi giáo án đã có từng này buổi, để khỏi cảnh báo vô nghĩa ở buổi đầu. */
     static final int MIN_SESSIONS_FOR_MIX_WARNING = 5;
     static final int MIX_TOLERANCE_POINTS = 10;
+    /** Số lượt mô phỏng tối đa mỗi buổi trước khi cảnh báo (chỉ cảnh báo, không chặn). */
+    static final int MAX_RUNS_PER_SESSION = 3;
 
     private TrainingRules() {
     }

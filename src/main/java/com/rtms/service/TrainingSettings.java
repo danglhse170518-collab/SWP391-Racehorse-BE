@@ -55,6 +55,11 @@ public class TrainingSettings {
         return Math.max(0, intValue("training.min_age_heavy_years", 2));
     }
 
+    /** Cho bắt đầu buổi tập sớm hơn giờ vào ca tối đa bao nhiêu phút. */
+    public int startEarlyMinutes() {
+        return Math.max(0, intValue("training.start_early_minutes", 30));
+    }
+
     /** Số ngựa tối đa trong một ca của một ngày (một Head Trainer giữ ca). */
     public int maxHorsesPerShift() {
         return Math.max(1, intValue("training.max_horses_per_shift", 3));

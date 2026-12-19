@@ -18,7 +18,7 @@ public record TrainingTemplateRequest(
         Boolean recovery,
         @NotBlank(message = "Vui lòng nhập tên giáo án mẫu.")
         @Size(max = 100, message = "Tên tối đa 100 ký tự.") String name,
-        @NotNull(message = "Vui lòng nhập tuổi tối thiểu.")
+        // Bỏ trống hoặc 0 = không giới hạn tuổi.
         @Min(value = 0, message = "Tuổi tối thiểu từ 0 đến 30.") @Max(value = 30, message = "Tuổi tối thiểu từ 0 đến 30.") Integer minAgeYears,
         @NotNull(message = "Vui lòng nhập số buổi mỗi tuần.")
         @Min(value = 1, message = "Số buổi mỗi tuần từ 1 đến 14.") @Max(value = 14, message = "Số buổi mỗi tuần từ 1 đến 14.") Integer sessionsPerWeek,

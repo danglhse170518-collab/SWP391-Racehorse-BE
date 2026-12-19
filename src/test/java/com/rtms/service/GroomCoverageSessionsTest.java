@@ -104,7 +104,7 @@ class GroomCoverageSessionsTest extends TrainingTestBase {
                 .startDate(TODAY).endDate(null).mode(CoverageMode.UNTIL_RETURN).reason("Nghỉ").approvedBy(manager)
                 .createdAt(java.time.LocalDateTime.now()).build());
 
-        var created = sessionService.create(plan.getId(), new SaveTrainingSessionRequest(THURSDAY, ShiftType.MORNING, 1200,
+        var created = sessionService.create(plan.getId(), new SaveTrainingSessionRequest(today.plusDays(1), ShiftType.MORNING, 1200,
                 null, Surface.TURF, SessionIntensity.LIGHT, null), auth(trainer));
 
         assertThat(created.groomId()).isEqualTo(otherGroom.getId());
