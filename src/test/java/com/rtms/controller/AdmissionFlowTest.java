@@ -49,6 +49,12 @@ class AdmissionFlowTest {
                 .thenReturn(new org.springframework.core.io.ByteArrayResource(new byte[]{1, 2, 3}));
     }
 
+    /** Lớp này không rollback: trả lại ca trực tạo cho hôm nay, kẻo test chạy sau (theo giờ thật) thấy một bác sĩ đang trực. */
+    @org.junit.jupiter.api.AfterEach
+    void removeTodaysShifts() {
+        shifts.deleteAll(shifts.findAll().stream().filter(s -> LocalDate.now().equals(s.getShiftDate())).toList());
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private String json(Object o) throws Exception {

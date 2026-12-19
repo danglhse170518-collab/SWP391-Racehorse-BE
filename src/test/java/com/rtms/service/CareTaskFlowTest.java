@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CareTaskFlowTest {
 
     @Autowired UserRepository users;
+    @Autowired com.rtms.repository.VetShiftRepository vetShifts;
     @Autowired RoleRepository roles;
     @Autowired StableAreaRepository areas;
     @Autowired StallRepository stalls;
@@ -56,6 +57,8 @@ class CareTaskFlowTest {
 
     @BeforeEach
     void setUp() {
+        // Giả định chưa có ai trực ca; xoá ca trực mà test khác (không rollback) có thể để lại cho hôm nay.
+        vetShifts.deleteAll();
         trainer = user("ht@flow4.test", RoleCode.HEAD_TRAINER);
         vet = user("vet@flow4.test", RoleCode.VETERINARIAN);
         groom = user("groom@flow4.test", RoleCode.GROOM);

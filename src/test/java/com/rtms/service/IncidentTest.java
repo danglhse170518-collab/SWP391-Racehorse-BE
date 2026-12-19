@@ -26,6 +26,14 @@ import static org.mockito.Mockito.when;
 /** BR-24: Groom báo sự cố kèm 1-5 ảnh, bác sĩ được báo ngay (khẩn với đau bụng, sốt), nhận xử lý rồi đóng. */
 class IncidentTest extends TrainingTestBase {
 
+    @Autowired com.rtms.repository.VetShiftRepository vetShifts;
+
+    /** Các test này giả định chưa có ai trực ca; xoá ca trực mà test khác (không rollback) có thể để lại cho hôm nay. */
+    @BeforeEach
+    void noVetOnDuty() {
+        vetShifts.deleteAll();
+    }
+
     private static final AtomicInteger SEQ = new AtomicInteger();
 
     @Autowired IncidentService service;
