@@ -205,6 +205,52 @@ class CareTaskFlowTest {
     }
 
     @Test
+    void newPlanReplacesOnlyTheMealsStillToCome() {
+        LocalDate day = LocalDate.now().plusDays(3);
+        var early = java.time.LocalTime.of(5, 0);
+        dietPlanService.approve(proposeThreeMeals("2").id(), null, auth(vet));
+        assertThat(careTaskService.addTodayMeals(horse.getId(), day, early)).isEqualTo(3);
+
+        // Khẩu phần mới: đổi lượng bữa sáng và trưa, bỏ bữa tối; áp dụng lúc 10:00.
+        DietPlanResponse next = dietPlanService.propose(new SaveDietPlanRequest(horse.getId(), List.of(
+                new DietItemRequest(Meal.MORNING, oats.getId(), new BigDecimal("5")),
+                new DietItemRequest(Meal.NOON, oats.getId(), new BigDecimal("3")))), auth(trainer));
+        dietPlanService.approve(next.id(), null, auth(vet));
+        assertThat(careTaskService.addTodayMeals(horse.getId(), day, java.time.LocalTime.of(10, 0))).isZero();
+        careTasks.flush();
+
+        assertThat(mealsWithTask(day)).containsExactly(Meal.MORNING, Meal.NOON);
+        assertThat(plannedKg(day, Meal.MORNING)).isEqualByComparingTo("2"); // đã qua giờ: giữ khẩu phần cũ
+        assertThat(plannedKg(day, Meal.NOON)).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void newPlanKeepsMealsAlreadyConfirmed() {
+        LocalDate day = LocalDate.now().plusDays(3);
+        var early = java.time.LocalTime.of(5, 0);
+        dietPlanService.approve(proposeThreeMeals("2").id(), null, auth(vet));
+        careTaskService.addTodayMeals(horse.getId(), day, early);
+        careTasks.findByTaskDate(day).stream().filter(t -> t.getMeal() == Meal.NOON)
+                .forEach(t -> t.setStatus(CareTaskStatus.DONE));
+        careTasks.flush();
+
+        dietPlanService.approve(proposeThreeMeals("4").id(), null, auth(vet));
+        assertThat(careTaskService.addTodayMeals(horse.getId(), day, early)).isZero();
+        careTasks.flush();
+
+        assertThat(mealsWithTask(day)).containsExactly(Meal.MORNING, Meal.NOON, Meal.EVENING);
+        assertThat(plannedKg(day, Meal.NOON)).isEqualByComparingTo("2");
+        assertThat(plannedKg(day, Meal.EVENING)).isEqualByComparingTo("4");
+    }
+
+    private BigDecimal plannedKg(LocalDate date, Meal meal) {
+        CareTask task = careTasks.findByTaskDate(date).stream().filter(t -> t.getHorse().getId().equals(horse.getId()))
+                .filter(t -> t.getMeal() == meal).findFirst().orElseThrow();
+        assertThat(task.getItems()).hasSize(1);
+        return task.getItems().get(0).getPlannedQuantity();
+    }
+
+    @Test
     void approvingForALaterDayCreatesNoTaskToday() {
         dietPlanService.approve(proposeThreeMeals("2").id(),
                 new ApproveDietPlanRequest(LocalDate.now().plusDays(1), null), auth(vet));

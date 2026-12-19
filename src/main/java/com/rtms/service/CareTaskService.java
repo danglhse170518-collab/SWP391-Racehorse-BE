@@ -110,15 +110,37 @@ public class CareTaskService {
         addTodayMeals(event.horseId(), LocalDate.now(), java.time.LocalTime.now());
     }
 
-    /** Bữa đã qua giờ thì bỏ; bữa đã có việc trong ngày thì giữ nguyên việc cũ. Trả về số việc mới. */
+    /**
+     * Các bữa chưa tới giờ theo khẩu phần mới: bữa chưa có việc thì tạo, bữa đã sinh việc theo khẩu phần cũ thì đổi món,
+     * bữa khẩu phần mới không còn thì bỏ. Bữa đã qua giờ hoặc đã xác nhận giữ nguyên. Trả về số việc mới.
+     */
     int addTodayMeals(Long horseId, LocalDate today, java.time.LocalTime now) {
         DietPlan plan = dietPlanService.findActive(horseId).orElse(null);
         if (plan == null) return 0;
         Horse horse = plan.getHorse();
         if (horse.getStall() == null || horse.getLifeStatus() != LifeStatus.ACTIVE) return 0;
+        replaceRemainingMeals(plan, today, now);
         Set<String> existing = careTaskRepository.findByTaskDate(today).stream().map(CareTaskService::key)
                 .collect(Collectors.toSet());
         return createMealTasks(plan, horse, GroomAssignmentService.currentGroom(horse, today), today, now, existing);
+    }
+
+    private void replaceRemainingMeals(DietPlan plan, LocalDate today, java.time.LocalTime now) {
+        for (CareTask t : careTaskRepository.findPendingMealsForUpdate(plan.getHorse().getId(), today)) {
+            if (t.getDueTime() == null || t.getDueTime().isBefore(now)) continue;
+            List<DietItem> meal = plan.getItems().stream().filter(i -> i.getMeal() == t.getMeal()).toList();
+            if (meal.isEmpty()) {
+                careTaskRepository.delete(t);
+                continue;
+            }
+            t.getItems().clear();
+            addMealItems(t, meal);
+        }
+    }
+
+    private static void addMealItems(CareTask t, List<DietItem> meal) {
+        meal.forEach(i -> t.getItems().add(CareTaskItem.builder().careTask(t)
+                .supply(i.getSupply()).plannedQuantity(i.getQuantity()).build()));
     }
 
     /** Một việc cho ăn cho mỗi bữa của khẩu phần; notBefore: bỏ các bữa đã qua giờ (khẩu phần duyệt giữa ngày). */
@@ -134,8 +156,7 @@ public class CareTaskService {
             CareTask t = newTask(horse, groom, CareTaskType.FEEDING, date);
             t.setMeal(e.getKey());
             t.setDueTime(due);
-            e.getValue().forEach(i -> t.getItems().add(CareTaskItem.builder().careTask(t)
-                    .supply(i.getSupply()).plannedQuantity(i.getQuantity()).build()));
+            addMealItems(t, e.getValue());
             careTaskRepository.save(t);
             created++;
         }

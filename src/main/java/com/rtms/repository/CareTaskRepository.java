@@ -24,6 +24,14 @@ public interface CareTaskRepository extends JpaRepository<CareTask, Long> {
     @Query("select t from CareTask t where t.id = :id")
     Optional<CareTask> findForUpdate(@Param("id") Long id);
 
+    /** Việc cho ăn chưa làm trong ngày của ngựa; khoá dòng để không đụng lúc Groom đang xác nhận. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select t from CareTask t where t.horse.id = :horseId and t.taskDate = :date
+              and t.taskType = com.rtms.entity.enums.CareTaskType.FEEDING
+              and t.status = com.rtms.entity.enums.CareTaskStatus.PENDING""")
+    List<CareTask> findPendingMealsForUpdate(@Param("horseId") Long horseId, @Param("date") LocalDate date);
+
     List<CareTask> findByTaskDate(LocalDate date);
 
     List<CareTask> findByHorse_IdAndPrescriptionIdOrderByTaskDateAscDueTimeAsc(Long horseId, Long prescriptionId);
