@@ -46,7 +46,8 @@ class AdmissionQueueTest {
         otherOwner = user("owner2@queue.test", RoleCode.HORSE_OWNER);
         manager = user("cm@queue.test", RoleCode.CLUB_MANAGER);
         vet = user("vet@queue.test", RoleCode.VETERINARIAN);
-        for (LocalDate date : java.util.List.of(LocalDate.now(), futureWorkday(2), futureWorkday(5))) {
+        for (LocalDate date : java.util.Set.copyOf(
+                java.util.List.of(LocalDate.now(), futureWorkday(0), futureWorkday(2), futureWorkday(5)))) {
             shifts.save(new VetShift(vet, date, ShiftType.MORNING));
         }
         // Hàng chờ của test bắt đầu rỗng.
@@ -55,8 +56,7 @@ class AdmissionQueueTest {
     }
 
     private LocalDate futureWorkday(int days) {
-        LocalDate date = LocalDate.now().plusDays(days);
-        return date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY ? date.plusDays(1) : date;
+        return com.rtms.support.Workdays.onOrAfter(LocalDate.now().plusDays(days));
     }
 
     private User user(String email, RoleCode role) {
@@ -95,7 +95,7 @@ class AdmissionQueueTest {
     void schedulingReservesAStallAndRejectionReleasesIt() {
         HorseAdmission a = dossier("HQ010", AdmissionStatus.SUBMITTED);
         Stall stall = freeStall("Q-010");
-        service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, stall.getId(), ShiftType.MORNING, null);
+        service.scheduleArrival(auth(manager), a.getId(), futureWorkday(0), null, stall.getId(), ShiftType.MORNING, null);
         assertThat(a.getReservedStall()).isEqualTo(stall);
         assertThat(stall.getStatus()).isEqualTo(StallStatus.RESERVED);
         assertThat(titlesOf(owner)).contains("Đã giữ chỗ ô chuồng");
@@ -109,7 +109,7 @@ class AdmissionQueueTest {
     void noFreeStallMeansTheDossierMustWait() {
         stallRepo.findAvailableForAdmission().forEach(s -> s.setStatus(StallStatus.MAINTENANCE));
         HorseAdmission a = dossier("HQ011", AdmissionStatus.SUBMITTED);
-        var result = service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, null, ShiftType.MORNING, null);
+        var result = service.scheduleArrival(auth(manager), a.getId(), futureWorkday(0), null, null, ShiftType.MORNING, null);
         assertThat(result.status()).isEqualTo(AdmissionStatus.WAITING_STALL);
         assertThat(result.queue().reason()).isEqualTo("NO_STALL");
         assertThat(result.arrivalDate()).isNull();
@@ -120,7 +120,8 @@ class AdmissionQueueTest {
     void notFitDecisionRejectsDossierAndReleasesStall() {
         HorseAdmission a = dossier("HQ012", AdmissionStatus.SUBMITTED);
         Stall stall = freeStall("Q-012");
-        service.scheduleArrival(auth(manager), a.getId(), LocalDate.now(), null, stall.getId(), ShiftType.MORNING, null);
+        service.scheduleArrival(auth(manager), a.getId(), futureWorkday(0), null, stall.getId(), ShiftType.MORNING, null);
+        a.setArrivalDate(LocalDate.now()); // ngựa đã đến, kể cả khi test chạy vào Chủ nhật
         User examiner = a.getAssignedVet();
         a.setPapersChecked(true);
         a.setExamRecord(records.save(MedicalRecord.builder().horse(a.getHorse()).vet(examiner).examDate(LocalDateTime.now())

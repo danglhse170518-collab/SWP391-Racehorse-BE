@@ -148,11 +148,15 @@ class HorseRegistrationWorkflowTest {
         var today = java.time.LocalDate.now();
         var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
         var morning = com.rtms.entity.enums.ShiftType.MORNING;
-        if (!shifts.existsByVet_IdAndShiftDateAndShiftType(vet.getId(), today, morning)) {
-            shifts.save(new com.rtms.entity.VetShift(vet, today, morning));
+        var workday = com.rtms.support.Workdays.onOrAfter(today);
+        for (var day : java.util.Set.copyOf(List.of(today, workday))) {
+            if (!shifts.existsByVet_IdAndShiftDateAndShiftType(vet.getId(), day, morning)) {
+                shifts.save(new com.rtms.entity.VetShift(vet, day, morning));
+            }
         }
-        service.referToVet(id, new ScheduleArrivalRequest(today, null, null, morning), manager());
+        service.referToVet(id, new ScheduleArrivalRequest(workday, null, null, morning), manager());
         var admission = admissions.findFirstByHorse_IdOrderByIdDesc(id).orElseThrow();
+        admission.setArrivalDate(today); // ngựa đã đến, kể cả khi test chạy vào Chủ nhật
         admissionService.checkPapers(manager(), admission.getId(), new PapersCheckRequest(null, true));
         admissionService.recordExam(principal(users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow()),
                 admission.getId(), new AdmissionExamRequest(null, "Exam", HealthStatus.ELIGIBLE, true, null, null, cleared,

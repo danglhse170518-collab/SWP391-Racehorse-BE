@@ -217,10 +217,16 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(post("/api/staff-accounts/" + otherVet.getId() + "/deactivate").header("Authorization", managerHeader))
                 .andExpect(status().isOk());
         assertThat(managerAlerts(manager.getId(), admissionId)).isEqualTo(3);
+        var workday = com.rtms.support.Workdays.onOrAfter(today);
+        if (!shifts.existsByVet_IdAndShiftDateAndShiftType(vet.getId(), workday, ShiftType.MORNING)) {
+            shifts.save(new VetShift(vet, workday, ShiftType.MORNING));
+        }
         mvc.perform(post("/api/admissions/" + admissionId + "/reschedule").header("Authorization", managerHeader)
                         .contentType("application/json")
-                        .content("{\"arrivalDate\":\"" + today + "\",\"shiftType\":\"MORNING\"}"))
+                        .content("{\"arrivalDate\":\"" + workday + "\",\"shiftType\":\"MORNING\"}"))
                 .andExpect(status().isOk());
+        admissions.findById(admissionId).orElseThrow().setArrivalDate(today); // ngựa đã đến, kể cả khi chạy vào Chủ nhật
+        admissions.flush();
         mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
                         .contentType("application/json").content(exam)).andExpect(status().isConflict());
         mvc.perform(post("/api/admissions/" + admissionId + "/papers-check").header("Authorization", managerHeader)

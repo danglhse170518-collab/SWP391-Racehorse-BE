@@ -36,6 +36,7 @@ class AdmissionFlowTest {
     @Autowired ObjectMapper json;
     @Autowired com.rtms.repository.UserRepository users;
     @Autowired com.rtms.repository.VetShiftRepository shifts;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @MockitoBean EmailService emailService;
     @MockitoBean CloudinaryService cloudinary;
 
@@ -49,10 +50,15 @@ class AdmissionFlowTest {
                 .thenReturn(new org.springframework.core.io.ByteArrayResource(new byte[]{1, 2, 3}));
     }
 
+    /** Ca tạo thêm cho ngày làm việc kế tiếp khi test chạy vào Chủ nhật. */
+    private Long workdayShiftId;
+
     /** Lớp này không rollback: trả lại ca trực tạo cho hôm nay, kẻo test chạy sau (theo giờ thật) thấy một bác sĩ đang trực. */
     @org.junit.jupiter.api.AfterEach
     void removeTodaysShifts() {
         shifts.deleteAll(shifts.findAll().stream().filter(s -> LocalDate.now().equals(s.getShiftDate())).toList());
+        if (workdayShiftId != null) shifts.deleteById(workdayShiftId);
+        workdayShiftId = null;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -232,8 +238,13 @@ class AdmissionFlowTest {
         var onDuty = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
         shifts.saveAndFlush(new com.rtms.entity.VetShift(onDuty, LocalDate.now(),
                 com.rtms.entity.enums.ShiftType.MORNING));
-        // Hẹn ngày đến hôm nay
-        var schedule = Map.of("arrivalDate", LocalDate.now().toString(), "shiftType", "MORNING", "vetId", onDuty.getId());
+        // Hẹn ngày đến hôm nay (Chủ nhật thì hẹn thứ Hai)
+        LocalDate workday = com.rtms.support.Workdays.onOrAfter(LocalDate.now());
+        if (!shifts.existsByVet_IdAndShiftDateAndShiftType(onDuty.getId(), workday, com.rtms.entity.enums.ShiftType.MORNING)) {
+            workdayShiftId = shifts.saveAndFlush(new com.rtms.entity.VetShift(onDuty, workday,
+                    com.rtms.entity.enums.ShiftType.MORNING)).getId();
+        }
+        var schedule = Map.of("arrivalDate", workday.toString(), "shiftType", "MORNING", "vetId", onDuty.getId());
         call(post("/api/admissions/" + id + "/schedule"), manager, schedule)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SCHEDULED"))
@@ -241,6 +252,8 @@ class AdmissionFlowTest {
         call(post("/api/admissions/" + id + "/reschedule"), manager, schedule)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assignedVetId").value(onDuty.getId()));
+        // Ngựa đã đến hôm nay, kể cả khi lịch hẹn là thứ Hai.
+        jdbc.update("update horse_admissions set arrival_date = ? where id = ?", LocalDate.now(), id);
 
         var vetDocuments = body(call(get(horseDocuments), vet, null).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].source").value("ADMISSION"))
@@ -327,11 +340,17 @@ class AdmissionFlowTest {
                 .andExpect(jsonPath("$[0].dueDate").value("2024-12-13"))
                 .andExpect(jsonPath("$[1].dueDate").value("2025-02-28"))
                 .andExpect(jsonPath("$[1].overdue").value(true)));
-        call(post("/api/preventive-care/" + schedules.get(1).get("id").asLong() + "/complete"), vet, null)
-                .andExpect(status().isOk()).andExpect(jsonPath("$.nextScheduleId").isNumber());
-        call(get(calendar), vet, null).andExpect(status().isOk())
-                .andExpect(jsonPath("$[2].dueDate").value(LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
-                        .plusMonths(6).toString()));
+        LocalDate vaccinated = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var complete = call(post("/api/preventive-care/" + schedules.get(1).get("id").asLong() + "/complete"), vet, null);
+        if (vaccinated.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
+            complete.andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Chủ nhật chỉ trực cấp cứu, không tiêm phòng."));
+        } else {
+            complete.andExpect(status().isOk()).andExpect(jsonPath("$.nextScheduleId").isNumber());
+            call(get(calendar), vet, null).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[2].dueDate").value(
+                            com.rtms.support.Workdays.onOrAfter(vaccinated.plusMonths(6)).toString()));
+        }
         call(get("/api/horses/" + horseId), owner, null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.trainingLocked").value(false))
                 .andExpect(jsonPath("$.stallCode").value(stallCode))
@@ -364,8 +383,9 @@ class AdmissionFlowTest {
         uploadPng(owner, unchipped);
         String path = "/api/admissions/" + unchipped;
         call(post(path + "/submit"), owner, null).andExpect(status().isOk());
-        call(post(path + "/schedule"), manager, Map.of("arrivalDate", LocalDate.now().toString(), "shiftType", "MORNING"))
+        call(post(path + "/schedule"), manager, Map.of("arrivalDate", workday.toString(), "shiftType", "MORNING"))
                 .andExpect(status().isOk());
+        jdbc.update("update horse_admissions set arrival_date = ? where id = ?", LocalDate.now(), unchipped);
         call(post(path + "/papers-check"), manager, Map.of("papersMatch", true, "scannedMicrochipId", chip))
                 .andExpect(status().isBadRequest());
         call(post(path + "/papers-check"), manager, Map.of("papersMatch", true))
