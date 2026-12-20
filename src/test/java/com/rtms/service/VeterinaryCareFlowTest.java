@@ -67,7 +67,7 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
         assertThat(supplies.bookQuantity(first, store)).isEqualByComparingTo("10");
         assertThat(incidents.get(vetUser, incidentId).status()).isEqualTo("IN_PROGRESS");
         assertThat(medicalRecords.findFirstByHorse_IdOrderByExamDateDescIdDesc(id)).isEmpty();
-        assertThat(costs.monthly(id, YearMonth.now(), ownerUser).entries()).isEmpty();
+        assertThat(costs.monthly(id, YearMonth.now(), managerUser).entries()).isEmpty();
         assertThat(titlesOf(owner)).doesNotContain("Cập nhật sức khỏe ngựa");
 
         supplies.purchase(new DirectPurchaseRequest(second, store, BigDecimal.ONE, BigDecimal.ONE), managerUser);
@@ -82,7 +82,8 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
         assertThatThrownBy(() -> treatment.examineIncident(incidentId, vetUser, request)).isInstanceOf(ApiException.class);
         assertThat(supplies.bookQuantity(first, store)).isEqualByComparingTo("8");
         assertThat(supplies.bookQuantity(second, store)).isEqualByComparingTo("0");
-        assertThat(costs.monthly(id, YearMonth.now(), ownerUser).total()).isEqualByComparingTo("53000");
+        assertThat(costs.monthly(id, YearMonth.now(), managerUser).total()).isEqualByComparingTo("53000");
+        assertThat(costs.monthly(id, YearMonth.now(), ownerUser).total()).isEqualByComparingTo("0");
 
         assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Chưa có phiếu")).hasMessageContaining("checklist");
         var recovery = treatment.record(id, vetUser, json.readValue("""

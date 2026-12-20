@@ -5,6 +5,7 @@ import com.rtms.dto.response.HorseCostResponse;
 import com.rtms.entity.CostEntry;
 import com.rtms.entity.Horse;
 import com.rtms.entity.enums.CostCategory;
+import com.rtms.entity.enums.RoleCode;
 import com.rtms.repository.CostEntryRepository;
 import com.rtms.repository.HorseRepository;
 import com.rtms.exception.ApiException;
@@ -46,13 +47,15 @@ public class CostEntryService {
         return unbilled.size();
     }
 
+    /** Chi phí tháng: quản lý xem mọi khoản; chủ ngựa chỉ xem khoản phải trả, không gồm chi phí nội bộ đã nằm trong gói. */
     @Transactional(readOnly = true)
     public HorseCostResponse monthly(Long horseId, YearMonth month, AuthUser user) {
         Horse horse = horses.findById(horseId).filter(h -> !h.isDeleted())
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         CareAccess.checkCanViewHorse(horse, user);
         List<CostEntry> entries = costEntryRepository.findByHorse_IdAndCostDateBetweenOrderByCostDateAscIdAsc(
-                horseId, month.atDay(1), month.atEndOfMonth());
+                        horseId, month.atDay(1), month.atEndOfMonth()).stream()
+                .filter(c -> user.role() != RoleCode.HORSE_OWNER || c.getCategory().billedUnderPackage()).toList();
         Map<CostCategory, BigDecimal> byCategory = new EnumMap<>(CostCategory.class);
         BigDecimal total = BigDecimal.ZERO;
         for (CostEntry c : entries) {

@@ -304,9 +304,14 @@ class CareTaskFlowTest {
         assertThat(done.status()).isEqualTo(CareTaskStatus.DONE);
         assertThat(stock()).isEqualByComparingTo("8.5");
 
-        var costs = costEntryService.monthly(horse.getId(), YearMonth.now(), auth(owner));
+        var costs = costEntryService.monthly(horse.getId(), YearMonth.now(), auth(manager));
         assertThat(costs.total()).isEqualByComparingTo("30000");
         assertThat(costs.byCategory()).containsKey(CostCategory.FEED);
+        // Thức ăn đã nằm trong gói nên chủ ngựa không thấy như khoản phải trả.
+        var ownerCosts = costEntryService.monthly(horse.getId(), YearMonth.now(), auth(owner));
+        assertThat(ownerCosts.total()).isEqualByComparingTo("0");
+        assertThat(ownerCosts.entries()).isEmpty();
+        assertThat(ownerCosts.byCategory()).isEmpty();
 
         assertThatThrownBy(() -> careTaskService.confirm(taskId, new ConfirmCareTaskRequest(null, null, null, false),
                 auth(groom))).satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
@@ -397,7 +402,7 @@ class CareTaskFlowTest {
                         new ConfirmCareTaskRequest(onlyOil, "Bỏ ăn", null, false), auth(groom)));
         assertThat(titlesOf(vet)).contains("Ngựa Gió Bắc ăn ít");
         assertThat(supplyService.bookQuantity(oil.getId(), area.getId())).isEqualByComparingTo("-100");
-        assertThat(costEntryService.monthly(horse.getId(), YearMonth.now(), auth(owner)).total()).isEqualByComparingTo("10000");
+        assertThat(costEntryService.monthly(horse.getId(), YearMonth.now(), auth(manager)).total()).isEqualByComparingTo("10000");
     }
 
     @Test
