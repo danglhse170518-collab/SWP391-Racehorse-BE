@@ -76,6 +76,7 @@ public class DataInitializer implements ApplicationRunner {
     private final com.rtms.service.TrainingPlanService trainingPlanService;
     private final com.rtms.service.TrainingSessionService trainingSessionService;
     private final com.rtms.service.CareTaskService careTaskService;
+    private final com.rtms.repository.CareTaskRepository careTaskRepository;
     private final com.rtms.service.DietPlanService dietPlanService;
     private final com.rtms.repository.DietPlanRepository dietPlanRepository;
 
@@ -107,8 +108,37 @@ public class DataInitializer implements ApplicationRunner {
             optional("demo groom limit", this::rebalanceDemoGrooms);
             optional("demo free stalls", this::giveFreeDemoStallsToNewGrooms);
             optional("demo vet2 horses", this::giveDemoHorsesToVet2);
-            if (demoHorses) seedDemoWork();
+            if (demoHorses) {
+                seedDemoWork();
+                optional("demo fed meals", this::markOldDemoMealsFed);
+            }
         }
+    }
+
+    /**
+     * Ngựa demo không có ai bấm xác nhận nên các bữa cũ đều thành Bỏ lỡ; đổi thành đã cho ăn đủ để chủ ngựa xem được.
+     * Chỉ làm một lần cho mỗi database: bữa bỏ lỡ về sau vẫn hiện đúng. Không trừ kho, không ghi chi phí.
+     */
+    void markOldDemoMealsFed() {
+        String done = "demo.old_meals_fed";
+        Integer ran = jdbc.queryForObject("SELECT COUNT(*) FROM system_settings WHERE setting_key = ?", Integer.class, done);
+        if (ran != null && ran > 0) return;
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        int n = 0;
+        for (var status : List.of(com.rtms.entity.enums.CareTaskStatus.MISSED, com.rtms.entity.enums.CareTaskStatus.PENDING)) {
+            for (var task : careTaskRepository.findByStatusAndTaskDateLessThanEqual(status, yesterday)) {
+                String code = task.getHorse().getCode();
+                if (task.getTaskType() != com.rtms.entity.enums.CareTaskType.FEEDING || task.getDueTime() == null
+                        || code == null || !code.startsWith("DEMO-")) continue;
+                task.getItems().forEach(i -> i.setActualQuantity(i.getPlannedQuantity()));
+                task.setStatus(com.rtms.entity.enums.CareTaskStatus.DONE);
+                task.setDoneAt(task.getTaskDate().atTime(task.getDueTime()).plusMinutes(10));
+                n++;
+            }
+        }
+        jdbc.update("INSERT INTO system_settings (setting_key, setting_value, description) VALUES (?, ?, ?)",
+                done, LocalDate.now().toString(), "Old missed meals of demo horses were marked as fed once");
+        log.info("Marked {} old demo meals as fed", n);
     }
 
     private void seedCore() {

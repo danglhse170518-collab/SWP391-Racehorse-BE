@@ -29,6 +29,46 @@ class DemoSeedTest {
     @Autowired com.rtms.repository.DietPlanRepository diets;
     @Autowired com.rtms.repository.StallRepository stalls;
     @Autowired com.rtms.repository.UserRepository users;
+    @Autowired DataInitializer initializer;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    private com.rtms.entity.CareTask task(com.rtms.entity.Horse horse, com.rtms.entity.enums.CareTaskType type,
+                                          com.rtms.entity.enums.CareTaskStatus status, int daysAgo) {
+        var t = com.rtms.entity.CareTask.builder().horse(horse).taskType(type).status(status)
+                .taskDate(java.time.LocalDate.now().minusDays(daysAgo)).dueTime(java.time.LocalTime.of(6, 0)).build();
+        if (type == com.rtms.entity.enums.CareTaskType.FEEDING) {
+            t.setMeal(com.rtms.entity.enums.Meal.MORNING);
+            t.getItems().add(com.rtms.entity.CareTaskItem.builder().careTask(t).supply(stocks.findAll().getFirst().getSupply())
+                    .plannedQuantity(new java.math.BigDecimal("2.5")).build());
+        }
+        return careTasks.saveAndFlush(t);
+    }
+
+    @Test
+    void oldMissedMealsOfDemoHorsesAreMarkedFedOnlyOnce() {
+        var feeding = com.rtms.entity.enums.CareTaskType.FEEDING;
+        var missed = com.rtms.entity.enums.CareTaskStatus.MISSED;
+        var demo = horses.findAll().stream().filter(h -> "DEMO-02".equals(h.getCode())).findFirst().orElseThrow();
+        var other = horses.saveAndFlush(com.rtms.entity.Horse.builder().code("REAL-01").name("Ngựa thật").photoUrl("/h.jpg")
+                .sex(com.rtms.entity.enums.HorseSex.MALE).lifeStatus(LifeStatus.ACTIVE).build());
+        var old = task(demo, feeding, missed, 2);
+        var cleaning = task(demo, com.rtms.entity.enums.CareTaskType.CLEANING, missed, 2);
+        var real = task(other, feeding, missed, 2);
+        var today = task(demo, feeding, com.rtms.entity.enums.CareTaskStatus.PENDING, 0);
+
+        jdbc.update("DELETE FROM system_settings WHERE setting_key = 'demo.old_meals_fed'");
+        initializer.markOldDemoMealsFed();
+        assertThat(old.getStatus()).isEqualTo(com.rtms.entity.enums.CareTaskStatus.DONE);
+        assertThat(old.getDoneAt()).isEqualTo(old.getTaskDate().atTime(6, 10));
+        assertThat(old.getItems()).allSatisfy(i -> assertThat(i.getActualQuantity()).isEqualByComparingTo("2.5"));
+        assertThat(cleaning.getStatus()).isEqualTo(missed);
+        assertThat(real.getStatus()).isEqualTo(missed);
+        assertThat(today.getStatus()).isEqualTo(com.rtms.entity.enums.CareTaskStatus.PENDING);
+
+        var later = task(demo, feeding, missed, 1);
+        initializer.markOldDemoMealsFed();
+        assertThat(later.getStatus()).isEqualTo(missed);
+    }
 
     @Test
     void demoOwnerHasAdmittedHorsesAndSuppliesAreStockedInTheRightPlaces() {
