@@ -982,3 +982,10 @@ Khi bác sĩ lưu kết quả khám nhập chuồng hoặc khám sự cố với
 - Đọc chuông qua `GET /api/notifications/unread-count`, mở danh sách qua `GET /api/notifications?page=0&size=20`.
 - Hiển thị title, content, createdAt và read. Nội dung gồm tên ngựa, tình trạng, thông tin tạm dừng huấn luyện và ngày tái khám nếu có tại thời điểm lưu.
 - Khi mở, gọi `POST /api/notifications/{id}/read`. Trường link trỏ đến `/owner/dossiers/{admissionId}` cho lần khám nhập chuồng hoặc `/horses/{horseId}` cho ngựa trong CLB. Không cần gọi API tạo thông báo từ FE.
+
+## Thực phẩm bổ sung và cảnh báo ăn ít (Flow 04)
+
+- Nhóm vật tư có thêm SUPPLEMENT (Thực phẩm bổ sung) bên cạnh FEED, MEDICINE, TOOL. Khẩu phần nhận món thuộc FEED hoặc SUPPLEMENT, món khác trả 400.
+- Cảnh báo ăn ít chỉ tính món FEED. Bác sĩ nhận link /horses/{horseId}, HLV phụ trách ngựa nhận link /training/care?horse={horseId}.
+- Ghi hao hụt quá tồn kho trả 409. Kiểm kê thuốc ngoài kho thuốc, hoặc món khác trong kho thuốc, trả 400 (số đếm 0 vẫn nhận).
+- Khi quản lý schema bằng SQL, áp dụng V26__supplement_category.sql trước khi chạy bản mới.

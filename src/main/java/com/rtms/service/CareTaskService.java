@@ -444,21 +444,29 @@ public class CareTaskService {
         }
     }
 
-    /** Ngựa ăn dưới ngưỡng trong N bữa liên tiếp thì báo Vet (BR-45). */
+    /** Ngựa ăn dưới ngưỡng trong N bữa liên tiếp thì báo Vet khám (BR-45) và HLV phụ trách xem lại khẩu phần. */
     private void checkLowIntake(Horse horse) {
         int meals = settings.lowIntakeMeals();
         List<CareTask> latest = careTaskRepository.findLatestDone(horse.getId(), CareTaskType.FEEDING,
                 PageRequest.of(0, meals));
         if (latest.size() < meals || !latest.stream().allMatch(this::isLowIntake)) return;
-        notificationService.notifyRole(RoleCode.VETERINARIAN, "Ngựa " + horse.getName() + " ăn ít",
-                "Ngựa " + horse.getName() + " ăn dưới " + settings.lowIntakePct() + "% khẩu phần trong " + meals
-                        + " bữa liên tiếp. Vui lòng kiểm tra.", "/horses/" + horse.getId());
+        String title = "Ngựa " + horse.getName() + " ăn ít";
+        String content = "Ngựa " + horse.getName() + " ăn dưới " + settings.lowIntakePct() + "% khẩu phần trong " + meals
+                + " bữa liên tiếp. ";
+        notificationService.notifyRole(RoleCode.VETERINARIAN, title, content + "Vui lòng kiểm tra sức khỏe của ngựa.",
+                "/horses/" + horse.getId());
+        if (horse.getTrainer() != null) {
+            notificationService.notify(horse.getTrainer(), title, content
+                    + "Bác sĩ đã được báo. Vui lòng xem lại khẩu phần và lịch tập.", "/training/care?horse=" + horse.getId());
+        }
     }
 
+    /** Chỉ tính thức ăn chính: thực phẩm bổ sung khác đơn vị (gói, ml) nên không cộng chung. */
     private boolean isLowIntake(CareTask t) {
         BigDecimal planned = BigDecimal.ZERO;
         BigDecimal actual = BigDecimal.ZERO;
         for (CareTaskItem i : t.getItems()) {
+            if (i.getSupply().getCategory() != SupplyCategory.FEED) continue;
             planned = planned.add(i.getPlannedQuantity());
             actual = actual.add(i.getActualQuantity() == null ? BigDecimal.ZERO : i.getActualQuantity());
         }

@@ -154,6 +154,7 @@ class StaffAccountControllerTest {
         String fresh = token(trainer.getEmail(), temp);
         mvc.perform(get("/api/auth/me").header(HttpHeaders.AUTHORIZATION, fresh)).andExpect(status().isOk());
 
+        Thread.sleep(20); // token cấp trước lúc khoá: tránh hai bước rơi vào cùng một mili giây của đồng hồ máy
         mvc.perform(post("/api/staff-accounts/" + trainer.getId() + "/deactivate")
                         .header(HttpHeaders.AUTHORIZATION, auth))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));

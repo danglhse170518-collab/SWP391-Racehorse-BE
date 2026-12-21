@@ -50,6 +50,7 @@ class CareTaskFlowTest {
     @Autowired SupplyService supplyService;
     @Autowired SupplyRequestService supplyRequestService;
     @Autowired StockCountService stockCountService;
+    @Autowired StallService stallService;
     @Autowired CostEntryService costEntryService;
 
     User trainer, vet, groom, otherGroom, owner, manager;
@@ -319,23 +320,45 @@ class CareTaskFlowTest {
     }
 
     @Test
-    void lowStockAndNegativeStockAlertTheGroomAndManager() {
+    void lowStockAlertsTheGroomAndManager() {
         activePlan("6");
         careTaskService.generateFor(LocalDate.now());
         careTaskService.confirm(feedingTask().getId(), new ConfirmCareTaskRequest(null, null, null, false), auth(groom));
         assertThat(stock()).isEqualByComparingTo("4");
         assertThat(titlesOf(groom)).contains("Sắp hết Yến mạch");
         assertThat(titlesOf(manager)).contains("Sắp hết Yến mạch");
+    }
+
+    @Test
+    void feedingMayTakeStockBelowZeroButALossMayNot() {
+        assertThatThrownBy(() -> supplyService.recordLoss(new RecordLossRequest(oats.getId(), area.getId(),
+                new BigDecimal("11"), "Gõ nhầm"), auth(manager)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(stock()).isEqualByComparingTo("10");
 
         // Kho cho phép âm (ngựa vẫn phải ăn) nhưng báo Club Manager kiểm kê.
-        supplyService.recordLoss(new RecordLossRequest(oats.getId(), area.getId(), new BigDecimal("5"), "Ẩm mốc"),
-                auth(manager));
+        activePlan("11");
+        careTaskService.generateFor(LocalDate.now());
+        careTaskService.confirm(feedingTask().getId(), new ConfirmCareTaskRequest(null, null, null, false), auth(groom));
         assertThat(stock()).isEqualByComparingTo("-1");
         assertThat(titlesOf(manager)).contains("Kho bị lệch, cần kiểm kê");
     }
 
     @Test
-    void lowIntakeInTwoMealsInARowAlertsTheVet() {
+    void stocktakeRejectsFeedInTheMedicineStoreButLetsAWrongRecordBeCleared() {
+        Integer store = stallService.getMedicineStore().getId();
+        assertThatThrownBy(() -> stockCountService.create(new CreateStockCountRequest(store, null,
+                List.of(new StockCountItemRequest(oats.getId(), new BigDecimal("5"), "Nhầm kho"))), auth(manager)))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+        assertThat(stockCountService.create(new CreateStockCountRequest(store, null,
+                List.of(new StockCountItemRequest(oats.getId(), BigDecimal.ZERO, null))), auth(manager)).items()).hasSize(1);
+    }
+
+    @Test
+    void lowIntakeInTwoMealsInARowAlertsTheVetAndTheHorsesTrainer() {
+        User otherTrainer = user("ht2@flow4.test", RoleCode.HEAD_TRAINER);
+        horse.setTrainer(trainer);
+        horses.saveAndFlush(horse);
         DietPlanResponse plan = dietPlanService.propose(new SaveDietPlanRequest(horse.getId(), List.of(
                 new DietItemRequest(Meal.MORNING, oats.getId(), new BigDecimal("2")),
                 new DietItemRequest(Meal.NOON, oats.getId(), new BigDecimal("2")))), auth(trainer));
@@ -348,8 +371,33 @@ class CareTaskFlowTest {
 
         careTaskService.confirm(feedings.get(0).getId(), new ConfirmCareTaskRequest(little, "Bỏ ăn", null, false), auth(groom));
         assertThat(titlesOf(vet)).doesNotContain("Ngựa Gió Bắc ăn ít");
+        assertThat(titlesOf(trainer)).doesNotContain("Ngựa Gió Bắc ăn ít");
         careTaskService.confirm(feedings.get(1).getId(), new ConfirmCareTaskRequest(little, "Bỏ ăn", null, false), auth(groom));
         assertThat(titlesOf(vet)).contains("Ngựa Gió Bắc ăn ít");
+        assertThat(titlesOf(trainer)).contains("Ngựa Gió Bắc ăn ít");
+        assertThat(titlesOf(otherTrainer)).doesNotContain("Ngựa Gió Bắc ăn ít");
+    }
+
+    @Test
+    void supplementsGoIntoTheDietButDoNotHideLowIntake() {
+        Supply oil = supplies.save(Supply.builder().code("F4-OIL").name("Dầu hạt lanh").category(SupplyCategory.SUPPLEMENT)
+                .unit("ml").unitPrice(new BigDecimal("100")).build());
+        DietPlanResponse plan = dietPlanService.propose(new SaveDietPlanRequest(horse.getId(), List.of(
+                new DietItemRequest(Meal.MORNING, oats.getId(), new BigDecimal("2")),
+                new DietItemRequest(Meal.MORNING, oil.getId(), new BigDecimal("50")),
+                new DietItemRequest(Meal.NOON, oats.getId(), new BigDecimal("2")),
+                new DietItemRequest(Meal.NOON, oil.getId(), new BigDecimal("50")))), auth(trainer));
+        dietPlanService.approve(plan.id(), null, auth(vet));
+        careTaskService.generateFor(LocalDate.now());
+        // Bỏ hết yến mạch nhưng uống đủ dầu: vẫn là ăn ít. Kho dầu chưa có hàng thì âm như thức ăn.
+        var onlyOil = List.of(new ConfirmCareItemRequest(oats.getId(), BigDecimal.ZERO));
+        careTasks.findByTaskDate(LocalDate.now()).stream().filter(t -> t.getTaskType() == CareTaskType.FEEDING)
+                .sorted(java.util.Comparator.comparing(CareTask::getMeal)).toList()
+                .forEach(t -> careTaskService.confirm(t.getId(),
+                        new ConfirmCareTaskRequest(onlyOil, "Bỏ ăn", null, false), auth(groom)));
+        assertThat(titlesOf(vet)).contains("Ngựa Gió Bắc ăn ít");
+        assertThat(supplyService.bookQuantity(oil.getId(), area.getId())).isEqualByComparingTo("-100");
+        assertThat(costEntryService.monthly(horse.getId(), YearMonth.now(), auth(owner)).total()).isEqualByComparingTo("10000");
     }
 
     @Test

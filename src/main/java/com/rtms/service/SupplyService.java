@@ -174,7 +174,7 @@ public class SupplyService {
     void checkAreaFitsCategory(StableArea area, Supply supply) {
         boolean medicine = supply.getCategory() == SupplyCategory.MEDICINE;
         if (medicine && !area.isMedicineStore()) {
-            throw ApiException.badRequest("Thuốc chỉ được nhập vào kho thuốc.");
+            throw ApiException.badRequest("Thuốc chỉ được để ở kho thuốc.");
         }
         if (!medicine && area.isMedicineStore()) {
             throw ApiException.badRequest("Kho thuốc chỉ chứa thuốc.");
@@ -182,8 +182,9 @@ public class SupplyService {
     }
 
     /**
-     * Cộng (delta dương) hoặc trừ (delta âm) kho và ghi giao dịch. Chỉ cho phép tồn âm với thức ăn nhưng báo
-     * Club Manager kiểm kê (BR-27). Khi tồn vừa xuống dưới mức tối thiểu thì báo Groom của khu và Club Manager.
+     * Cộng (delta dương) hoặc trừ (delta âm) kho và ghi giao dịch. Chỉ cho phép tồn âm khi cho ngựa ăn, và báo
+     * Club Manager kiểm kê (BR-27); không ghi hao hụt quá số đang có.
+     * Khi tồn vừa xuống dưới mức tối thiểu thì báo Groom của khu và Club Manager.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public SupplyTransaction move(Supply supply, StableArea area, BigDecimal delta, SupplyTxType type, Horse horse,
@@ -193,7 +194,8 @@ public class SupplyService {
                         .supply(supply).area(area).quantity(BigDecimal.ZERO).build()));
         BigDecimal before = stock.getQuantity();
         BigDecimal after = before.add(delta);
-        if (after.signum() < 0 && delta.signum() < 0 && supply.getCategory() != SupplyCategory.FEED) {
+        if (after.signum() < 0 && delta.signum() < 0
+                && (!supply.getCategory().isEdible() || type == SupplyTxType.LOSS)) {
             throw ApiException.conflict("Không đủ " + supply.getName() + " trong kho. Còn "
                     + CareAccess.qty(before) + " " + supply.getUnit() + ".");
         }

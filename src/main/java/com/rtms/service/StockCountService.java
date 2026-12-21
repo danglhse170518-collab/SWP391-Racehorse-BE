@@ -58,6 +58,8 @@ public class StockCountService {
         StringBuilder audit = new StringBuilder("Kiểm kê " + area.getName() + ":");
         for (StockCountItemRequest line : req.items()) {
             Supply supply = supplyService.getSupply(line.supplyId());
+            // Đếm 0 vẫn được, để dọn số liệu đã ghi nhầm kho.
+            if (line.countedQuantity().signum() > 0) supplyService.checkAreaFitsCategory(area, supply);
             BigDecimal book = supplyService.bookQuantity(supply.getId(), area.getId());
             BigDecimal diff = line.countedQuantity().subtract(book);
             String reason = CareAccess.isBlank(line.reason()) ? null : line.reason().trim();
