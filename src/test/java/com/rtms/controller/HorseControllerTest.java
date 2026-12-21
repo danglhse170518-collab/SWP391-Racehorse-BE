@@ -187,7 +187,7 @@ class HorseControllerTest {
     void treatmentRemainsOpenUntilVetRecordsRecovery() throws Exception {
         long vetId = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow().getId();
         var vet = as(RoleCode.VETERINARIAN, vetId);
-        Horse horse = horses.saveAndFlush(Horse.builder().name("Treatment horse").sex(HorseSex.MALE)
+        Horse horse = horses.saveAndFlush(Horse.builder().vet(users.getReferenceById(vetId)).name("Treatment horse").sex(HorseSex.MALE)
                 .lifeStatus(LifeStatus.ACTIVE).build());
         String base = "/api/horses/" + horse.getId();
         String entry = "$.items[?(@.id == " + horse.getId() + ")]";
@@ -225,8 +225,9 @@ class HorseControllerTest {
         mvc.perform(post(path).with(vet).contentType("application/json").content(recovery))
                 .andExpect(status().isConflict());
         // Simulate the appointment becoming overdue before recording recovery.
-        medicalRecords.findFirstByHorse_IdOrderByExamDateDescIdDesc(horse.getId()).orElseThrow()
-                .setFollowUpDate(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).minusDays(1));
+        var previous = medicalRecords.findFirstByHorse_IdOrderByExamDateDescIdDesc(horse.getId()).orElseThrow();
+        previous.setExamDate(LocalDateTime.now().minusDays(4));
+        previous.setFollowUpDate(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).minusDays(1));
         mvc.perform(post(path).with(vet).contentType("application/json").content(recovery))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.healthStatus").value("ELIGIBLE"));
         mvc.perform(get("/api/treatment/queue").with(vet)).andExpect(status().isOk())
@@ -509,6 +510,33 @@ class HorseControllerTest {
         mvc.perform(post(placements).with(manager).contentType("application/json")
                         .content(json.writeValueAsString(java.util.Map.of("stallId", stallIds[0], "reason", "Thử chuyển"))))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void vetMustEditOrCancelAnExistingVaccinationOrDeworming() throws Exception {
+        var vet = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
+        var actor = as(RoleCode.VETERINARIAN, vet.getId());
+        var horse = horses.saveAndFlush(Horse.builder().name("Ngựa kiểm tra lịch").code("HR-DUP")
+                .sex(HorseSex.MALE).lifeStatus(LifeStatus.ACTIVE).vet(vet).build());
+        var due = java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        var json = new ObjectMapper();
+        String path = "/api/preventive-care";
+        for (String type : java.util.List.of("VACCINATION", "DEWORMING")) {
+            var body = json.writeValueAsString(java.util.Map.of("horseId", horse.getId(), "type", type,
+                    "schedule", java.util.Map.of("dueDate", due.toString())));
+            var created = mvc.perform(post(path).with(actor).contentType("application/json").content(body))
+                    .andExpect(status().isCreated()).andReturn();
+            var id = json.readTree(created.getResponse().getContentAsString()).path("id").asLong();
+            mvc.perform(post(path).with(actor).contentType("application/json")
+                    .content(body.replace(due.toString(), due.plusWeeks(2).toString()))).andExpect(status().isConflict());
+            mvc.perform(put(path + "/" + id).with(actor).contentType("application/json")
+                    .content(json.writeValueAsString(java.util.Map.of("dueDate", due.plusWeeks(1).toString()))))
+                    .andExpect(status().isOk());
+            careItems.findById(id).orElseThrow().setDueDate(due.minusWeeks(2));
+            mvc.perform(post(path).with(actor).contentType("application/json").content(body)).andExpect(status().isConflict());
+            mvc.perform(post(path + "/" + id + "/cancel").with(actor)).andExpect(status().isOk());
+            mvc.perform(post(path).with(actor).contentType("application/json").content(body)).andExpect(status().isCreated());
+        }
     }
 
     @Test

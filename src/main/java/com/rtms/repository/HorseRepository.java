@@ -47,11 +47,12 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
     @Query("""
             select h from Horse h
             where h.deleted = false and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE
+              and (:vetId is null or h.vet.id = :vetId)
               and (h.treatmentFollowUp = true or (h.treatmentFollowUp is null and h.healthStatus in :statuses)
                    or h.trainingLocked = true
                    or exists (select l.id from TrainingLock l where l.horse = h and l.liftedAt is null))
             """)
-    Page<Horse> findTreatmentQueue(Collection<HealthStatus> statuses, Pageable pageable);
+    Page<Horse> findTreatmentQueue(Long vetId, Collection<HealthStatus> statuses, Pageable pageable);
 
     boolean existsByMicrochipId(String microchipId);
     boolean existsByMicrochipIdAndIdNot(String microchipId, Long id);

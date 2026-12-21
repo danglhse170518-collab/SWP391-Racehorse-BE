@@ -26,7 +26,7 @@ public class TreatmentMonitoringService {
     @org.springframework.scheduling.annotation.Scheduled(cron = "0 0 * * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
     public void remind() {
-        for (var horse : horses.findTreatmentQueue(java.util.EnumSet.of(HealthStatus.MONITORING,
+        for (var horse : horses.findTreatmentQueue(null, java.util.EnumSet.of(HealthStatus.MONITORING,
                 HealthStatus.INJURED, HealthStatus.QUARANTINE), org.springframework.data.domain.Pageable.unpaged())) {
             var owner = horse.getVet();
             if (owner == null || !owner.isActive()) continue;
@@ -48,7 +48,7 @@ public class TreatmentMonitoringService {
 
     public record View(Long recordId, Mode mode, LocalDate startDate, LocalDate endDate,
                        Integer intervalDays, ShiftType shiftType, String stage, String note,
-                       LocalDate followUpDate, String status) {}
+                       LocalDate followUpDate, String status, boolean hasPlan, LocalDate nextCheckDate) {}
 
     MedicalRecord latest(Long id) {
         return records.findFirstByHorse_IdAndExamTypeInOrderByExamDateDescIdDesc(id,
@@ -86,7 +86,19 @@ public class TreatmentMonitoringService {
         return new View(exam == null ? null : exam.getId(), mode, p == null ? null : p.getStartDate(),
                 p == null ? null : p.getEndDate(), p == null ? null : p.getIntervalDays(),
                 p == null ? null : p.getShiftType(), p == null ? null : p.getStage(),
-                p == null ? null : p.getNote(), date, status);
+                p == null ? null : p.getNote(), date, status, p != null || date != null,
+                date == null && p != null && p.recurring() && !status.equals("CLOSED") ? nextDate(p, today) : null);
+    }
+
+    private LocalDate nextDate(TreatmentMonitoringPlan p, LocalDate today) {
+        var from = LocalTime.now(clock).isBefore(p.getShiftType().start()) ? today : today.plusDays(1);
+        var first = p.getStartDate();
+        if (from.isAfter(p.getEndDate())) return null;
+        long delta = Math.max(0L, java.time.temporal.ChronoUnit.DAYS.between(first, from));
+        long step = p.getIntervalDays();
+        var next = first.plusDays(((delta + step - 1) / step) * step);
+        if (next.getDayOfWeek() == DayOfWeek.SUNDAY) next = next.plusDays(step);
+        return next.isAfter(p.getEndDate()) ? null : next;
     }
 
     void requireAppointmentDue(Long id) {

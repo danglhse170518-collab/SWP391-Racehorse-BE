@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional
 class CareTaskFlowTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean VetDutyService duty;
     @Autowired UserRepository users;
     @Autowired com.rtms.repository.VetShiftRepository vetShifts;
     @Autowired RoleRepository roles;
@@ -352,18 +353,21 @@ class CareTaskFlowTest {
     }
 
     @Test
-    void abnormalSignsAlertTheVet() {
+    void abnormalSignsWithoutDutyVetAlertManager() {
         careTaskService.generateFor(LocalDate.now());
         CareTask cleaning = careTasks.findByTaskDate(LocalDate.now()).get(0);
         careTaskService.confirm(cleaning.getId(), new ConfirmCareTaskRequest(null, null, "Chân sau sưng", true), auth(groom));
-        assertThat(titlesOf(vet)).containsOnlyOnce("Ngựa Gió Bắc có dấu hiệu bất thường");
+        assertThat(titlesOf(vet)).isEmpty();
+        assertThat(titlesOf(manager)).contains("Chưa có bác sĩ trực " + cleaning.getHorse().getName());
         var reports = incidents.list(auth(vet), IncidentStatus.OPEN, cleaning.getHorse().getId(), null, 0, 10);
         assertThat(reports.items()).hasSize(1);
         var report = reports.items().getFirst();
         assertThat(report.description()).contains("Chân sau sưng");
         assertThat(report.reportedById()).isEqualTo(groom.getId());
-        assertThat(incidents.unread(auth(vet), 0, 10).items()).singleElement()
-                .satisfies(n -> assertThat(n.link()).isEqualTo("/vet/incidents/" + report.id()));
+        assertThat(incidents.unread(auth(vet), 0, 10).items()).isEmpty();
+        var morning = LocalDate.now().atTime(10, 0);
+        org.mockito.Mockito.doReturn(morning).when(duty).now();
+        vetShifts.save(new VetShift(vet, morning.toLocalDate(), ShiftType.MORNING));
         assertThat(incidents.acknowledge(auth(vet), report.id()).status()).isEqualTo("IN_PROGRESS");
     }
 

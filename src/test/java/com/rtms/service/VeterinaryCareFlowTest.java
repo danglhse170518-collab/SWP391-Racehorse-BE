@@ -47,6 +47,7 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
         var id = horse.getId();
         var incidentId = incidentRepository.save(Incident.builder().horse(horse).reportedBy(groom)
                 .incidentType(IncidentType.LAMENESS).reportedAt(LocalDateTime.now()).build()).getId();
+        assignMorningDuty(vet);
         incidents.acknowledge(vetUser, incidentId);
         int store = stallService.getMedicineStore().getId();
         int first = medicine("RX-A");
@@ -67,10 +68,13 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
         assertThat(incidents.get(vetUser, incidentId).status()).isEqualTo("IN_PROGRESS");
         assertThat(medicalRecords.findFirstByHorse_IdOrderByExamDateDescIdDesc(id)).isEmpty();
         assertThat(costs.monthly(id, YearMonth.now(), ownerUser).entries()).isEmpty();
+        assertThat(titlesOf(owner)).doesNotContain("Cập nhật sức khỏe ngựa");
 
         supplies.purchase(new DirectPurchaseRequest(second, store, BigDecimal.ONE, BigDecimal.ONE), managerUser);
         var result = treatment.examineIncident(incidentId, vetUser, request);
         assertThat(result.exam().incidentId()).isEqualTo(incidentId);
+        assertThat(titlesOf(owner)).containsOnlyOnce("Cập nhật sức khỏe ngựa");
+        assertThat(titlesOf(groom)).doesNotContain("Cập nhật sức khỏe ngựa");
         assertThat(result.exam().healthStatus()).isEqualTo(HealthStatus.INJURED);
         assertThat(result.lock().medicalRecordId()).isEqualTo(result.exam().id());
         assertThat(result.exam().medicines()).hasSize(2);
@@ -85,7 +89,9 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
                 {"diagnosis":"Đã hồi phục","recovered":true}
                 """, TreatmentExamRequest.class));
         assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Thiếu phiếu")).hasMessageContaining("checklist");
-        injuryChecks.submit(id, vet.getId(), clearChecklist());
+        assertThat(injuryChecks.week(id, TODAY).clearance()).isNotNull();
+        assertThatThrownBy(() -> injuryChecks.submit(id, vet.getId(), clearChecklist())).isInstanceOf(ApiException.class);
+        injuryChecks.clearance(id, vet.getId(), clearChecklist(), null);
         assertThat(emergency.lift(id, vet.getId(), "Đã khám").trainingLocked()).isFalse();
         assertThat(emergency.history(id, ownerUser).getFirst().recoveryRecordId()).isEqualTo(recovery.id());
         assertThat(titlesOf(owner)).anyMatch(t -> t.contains("gỡ khóa"));

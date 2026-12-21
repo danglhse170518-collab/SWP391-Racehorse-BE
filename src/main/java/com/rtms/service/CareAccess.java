@@ -37,6 +37,12 @@ final class CareAccess {
         }
     }
 
+    static void requirePrimaryVet(Horse horse, Long actor) {
+        if (horse.getVet() == null || !horse.getVet().getId().equals(actor)) {
+            throw ApiException.forbidden("Chỉ bác sĩ phụ trách ngựa được thực hiện thao tác này.");
+        }
+    }
+
     static String date(LocalDate d) {
         return d == null ? "" : d.format(DATE);
     }

@@ -37,6 +37,7 @@ public class HorseTreatmentService {
             Set.of(HealthStatus.MONITORING, HealthStatus.INJURED, HealthStatus.QUARANTINE);
 
     private final HorseRepository horses;
+    private final java.time.Clock clock;
     private final RaceEntryService raceEntries;
     private final MedicalRecordRepository exams;
     private final UserRepository users;
@@ -57,8 +58,8 @@ public class HorseTreatmentService {
     public record TreatmentHorse(Long id, String code, String name, HealthStatus healthStatus, boolean trainingLocked) {}
 
     @Transactional(readOnly = true)
-    public PageResponse<TreatmentHorse> queue(int page, int size) {
-        return PageResponse.of(horses.findTreatmentQueue(FOLLOW_UP_STATUSES, pageRequest(page, size)),
+    public PageResponse<TreatmentHorse> queue(Long vetId, int page, int size) {
+        return PageResponse.of(horses.findTreatmentQueue(vetId, FOLLOW_UP_STATUSES, pageRequest(page, size)),
                 horse -> new TreatmentHorse(horse.getId(), horse.getCode(), horse.getName(), horse.getHealthStatus(), horse.isTrainingLocked()));
     }
 
@@ -68,6 +69,14 @@ public class HorseTreatmentService {
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         return PageResponse.of(exams.findByHorse_IdAndExamTypeOrderByExamDateDescIdDesc(
                 id, ExamType.FOLLOW_UP, pageRequest(page, size)), HorseMedicalHistoryResponse::from);
+    }
+
+    // Both writers hold the horse row lock until the follow-up transaction commits.
+    static void requireFollowUpAvailable(MedicalRecordRepository records, Long horseId, java.time.LocalDate date) {
+        if (records.existsByHorse_IdAndExamTypeAndExamDateGreaterThanEqualAndExamDateLessThan(
+                horseId, ExamType.FOLLOW_UP, date.atStartOfDay(), date.plusDays(1).atStartOfDay())) {
+            throw ApiException.conflict("Ngựa đã có phiếu tái khám hôm nay.");
+        }
     }
 
     public record Examination(HorseMedicalHistoryResponse exam, EmergencyTrainingLockService.Result lock) {}
@@ -88,7 +97,7 @@ public class HorseTreatmentService {
             throw ApiException.badRequest("Vui lòng ghi triệu chứng khi khám sự cố.");
         }
         Horse horse = activeHorse(incident.getHorse().getId());
-        var result = saveExam(horse, me, request, incidentId);
+        var result = saveExam(horse, me, request, incidentId, LocalDateTime.now(clock));
         // Phản hồi cho Groom chỉ gồm tình trạng và lưu ý chăm sóc, không gửi đơn hoặc chẩn đoán.
         String feedback = "Đã khám và lập bệnh án số " + result.exam().id() + ". Tình trạng: "
                 + result.exam().healthStatus().label() + ".";
@@ -127,6 +136,7 @@ public class HorseTreatmentService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public HorseMedicalHistoryResponse record(Long id, AuthUser me, TreatmentExamRequest request) {
         Horse horse = activeHorse(id);
+        CareAccess.requirePrimaryVet(horse, me.id());
         if (!needsFollowUp(horse) && !locks.isLocked(horse)) {
             throw ApiException.conflict("Ngựa không có đợt theo dõi điều trị đang mở.");
         }
@@ -137,7 +147,9 @@ public class HorseTreatmentService {
             throw ApiException.conflict("Đã có phiếu xác nhận hồi phục. Vui lòng gỡ khóa huấn luyện.");
         }
         monitoring.requireAppointmentDue(id);
-        return saveExam(horse, me, request, null).exam();
+        var examAt = LocalDateTime.now(clock);
+        requireFollowUpAvailable(exams, id, examAt.toLocalDate());
+        return saveExam(horse, me, request, null, examAt).exam();
     }
 
     private Horse activeHorse(Long id) {
@@ -154,7 +166,8 @@ public class HorseTreatmentService {
         throw ApiException.badRequest("Vui lòng nhập lý do khóa huấn luyện.");
     }
 
-    private Examination saveExam(Horse horse, AuthUser me, TreatmentExamRequest request, Long incidentId) {
+    private Examination saveExam(Horse horse, AuthUser me, TreatmentExamRequest request, Long incidentId,
+                                 LocalDateTime examAt) {
         if (incidentId == null && request.careWarning() != null && !request.careWarning().isBlank()) {
             throw ApiException.badRequest("Chỉ gửi lưu ý cho người báo khi khám sự cố.");
         }
@@ -166,11 +179,12 @@ public class HorseTreatmentService {
         requireInjuryDetails(locations, request.severity());
         boolean placeLock = request.severity() == Severity.SEVERE || request.placeLock();
         String reason = placeLock ? lockReason(request) : null;
+        HealthStatus previous = horse.getHealthStatus();
         HealthStatus status = conclusion(horse, request, incidentId != null, placeLock);
         var vet = users.findById(me.id()).orElseThrow();
         ExamType type = incidentId == null ? ExamType.FOLLOW_UP : ExamType.INCIDENT;
         MedicalRecord exam = MedicalRecord.builder()
-                .examType(type).incidentId(incidentId).horse(horse).vet(vet).examDate(LocalDateTime.now())
+                .examType(type).incidentId(incidentId).horse(horse).vet(vet).examDate(examAt)
                 .diagnosis(request.diagnosis().strip()).prescription(request.prescription())
                 .treatmentPlan(request.treatmentPlan()).weightKg(request.weightKg()).examFee(request.examFee())
                 .symptoms(request.symptoms())
@@ -178,6 +192,7 @@ public class HorseTreatmentService {
                 .recovered(type == ExamType.FOLLOW_UP ? recovered : null).healthStatusAfter(status).build();
         exam.setInjuryLocations(locations);
         exams.save(exam);
+        if (recovered) exams.clearAppointmentOnRecovery(exam);
         horse.setTreatmentFollowUp(!recovered && (status != HealthStatus.ELIGIBLE || request.followUpDate() != null));
         horse.setHealthStatus(status);
         if (request.weightKg() != null) horse.setWeightKg(request.weightKg());
@@ -191,6 +206,8 @@ public class HorseTreatmentService {
             raceEntries.cancelForMedicalRestriction(horse);
         }
         monitoring.save(exam, request.monitoring());
+        // A new incident matters even if another condition already required monitoring.
+        notifications.notifyOwnerOfIllness(exam, incidentId == null ? previous : null, "/horses/" + horse.getId());
         audit.log(vet, recovered ? "HORSE_TREATMENT_RECOVERY" : "HORSE_TREATMENT_EXAM",
                 "medical_records", exam.getId(), horse.getCode());
         return new Examination(HorseMedicalHistoryResponse.from(exam), lock);
@@ -240,10 +257,11 @@ public class HorseTreatmentService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public HorseMedicalHistoryResponse edit(Long id, AuthUser user, TreatmentExamRequest.Edit request) {
         MedicalRecord exam = exams.lockById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy bệnh án."));
+        if (exam.getExamType() == ExamType.FOLLOW_UP) CareAccess.requirePrimaryVet(exam.getHorse(), user.id());
         if (!exam.getVet().getId().equals(user.id())) {
             throw ApiException.forbidden("Chỉ bác sĩ lập phiếu mới được sửa bệnh án.");
         }
-        if (!LocalDateTime.now().isBefore(exam.getExamDate().plusHours(24))) {
+        if (!LocalDateTime.now(clock).isBefore(exam.getExamDate().plusHours(24))) {
             throw ApiException.conflict("Đã hết 24 giờ chỉnh sửa. Vui lòng thêm ghi chú theo dõi.");
         }
         if (request.diagnosis() != null) {
@@ -283,6 +301,7 @@ public class HorseTreatmentService {
         }
         if (request.severity() != null && request.severity() != exam.getSeverity()) {
             updateSeverity(exam, request.severity());
+            notifications.notifyOwnerOfIllness(exam, null, "/horses/" + exam.getHorse().getId());
         }
         if (exam.getExamType() != ExamType.ROUTINE || exam.getSeverity() != null) {
             requireInjuryDetails(exam.getInjuryLocations(), exam.getSeverity());
@@ -320,9 +339,10 @@ public class HorseTreatmentService {
     @Transactional
     public HorseMedicalHistoryResponse addNote(Long id, AuthUser user, String text) {
         MedicalRecord exam = exams.lockById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy bệnh án."));
+        CareAccess.requirePrimaryVet(exam.getHorse(), user.id());
         var vet = users.getReferenceById(user.id());
         exam.getNotes().add(MedicalFollowup.builder().record(exam).vet(vet).note(text.strip())
-                .createdAt(LocalDateTime.now()).build());
+                .createdAt(LocalDateTime.now(clock)).build());
         exams.flush();
         audit.log(vet, "MEDICAL_NOTE_ADD", "medical_records", id, "Thêm ghi chú theo dõi");
         return HorseMedicalHistoryResponse.from(exam);

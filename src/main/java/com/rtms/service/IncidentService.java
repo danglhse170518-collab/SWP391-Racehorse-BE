@@ -126,8 +126,6 @@ public class IncidentService {
         }
         LocalDateTime reportedAt = duty.now();
         User assigned = duty.onCall(reportedAt, horse.getVet());
-        List<User> recipients = assigned == null
-                ? userRepository.findByRole_CodeAndActiveTrue(RoleCode.VETERINARIAN) : List.of(assigned);
         Incident incident = Incident.builder().horse(horse).reportedBy(groom).incidentType(type).description(text)
                 .urgent(type.urgent()).reportedAt(reportedAt).dutyVet(assigned).build();
         for (MultipartFile f : files) {
@@ -143,9 +141,8 @@ public class IncidentService {
         if (assigned == null) {
             notificationService.notifyRole(RoleCode.CLUB_MANAGER, "Chưa có bác sĩ trực " + horse.getName(),
                     content, "/manager/incidents/" + incident.getId());
-        }
-        for (User recipient : recipients) {
-            notificationService.notify(recipient, title, content, LINK_VET + incident.getId());
+        } else {
+            notificationService.notify(assigned, title, content, LINK_VET + incident.getId());
         }
         auditLogService.log(groom, "INCIDENT_REPORT", "incidents", incident.getId(),
                 type.label() + (incident.isUrgent() ? " (khẩn)" : "") + " - ngựa " + horse.getCode());
@@ -173,7 +170,10 @@ public class IncidentService {
 
     @Transactional(readOnly = true)
     public IncidentResponse get(AuthUser me, Long id) {
-        return IncidentResponse.from(readable(me, id));
+        Incident incident = readable(me, id);
+        boolean canAcknowledge = me.role() == RoleCode.VETERINARIAN && incident.getStatus() == IncidentStatus.OPEN
+                && duty.canRespond(incident, me.id());
+        return IncidentResponse.from(incident, canAcknowledge);
     }
 
     /** Bác sĩ nhận xử lý: báo lại cho Groom đã báo. */

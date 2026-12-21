@@ -14,6 +14,23 @@ class InjuryCheckTest extends TrainingTestBase {
     @Autowired Clock clock;
 
     @Test
+    void regularCheckRejectsClosedHoursAndSunday() {
+        emergency.place(horse.getId(), vet.getId(), "Chấn thương");
+        var service = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(injuryChecks);
+        try {
+            for (var time : java.util.List.of(TODAY.atTime(7, 59), TODAY.atTime(12, 0),
+                    TODAY.atTime(17, 0), SUNDAY.atTime(10, 0))) {
+                var at = Clock.fixed(time.atZone(clock.getZone()).toInstant(), clock.getZone());
+                org.springframework.test.util.ReflectionTestUtils.setField(service, "clock", at);
+                assertThatThrownBy(() -> injuryChecks.submitCurrent(horse.getId(), vet.getId(),
+                        clearChecklist(), null, null, null)).isInstanceOf(ApiException.class);
+            }
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "clock", clock);
+        }
+    }
+
+    @Test
     void plansVaryByShiftAndStagePreservingTheOriginalCheck() {
         var id = horse.getId();
         var doctor = vet.getId();
@@ -44,6 +61,7 @@ class InjuryCheckTest extends TrainingTestBase {
         var replacement = injuryChecks.plan(id, doctor, new InjuryCheckService.PlanRequest(
                 "Theo dõi thêm", morning, today, java.util.List.of("Mục mới")));
         assertThat(injuryChecks.week(id, today).history().getFirst().template().id()).isEqualTo(first.id());
+        assertThat(injuryChecks.week(id, today).days().getFirst().shifts().getFirst().status()).isEqualTo("DONE");
         assertThatThrownBy(() -> injuryChecks.submit(id, doctor, form, first.id())).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> injuryChecks.submit(id, doctor, form, replacement.id())).isInstanceOf(ApiException.class);
     }
@@ -55,9 +73,10 @@ class InjuryCheckTest extends TrainingTestBase {
         var id = horse.getId();
         var vetId = vet.getId();
         emergency.place(id, vetId, "Chấn thương");
+        locks.findByHorse_IdAndLiftedAtIsNull(id).getFirst().setPlacedAt(TODAY.minusDays(1).atTime(8, 0));
         var extra = new InjuryCheckService.Item("  Mục riêng  ", Finding.ABNORMAL, "Ghi chú lần đầu");
-        var first = injuryChecks.submit(id, vetId, new InjuryCheckService.Form(null, null, null, null, null,
-                Decision.CONTINUE_MONITORING, "Lần 1", java.util.List.of(extra)));
+        var first = injuryChecks.supplement(id, vetId, new InjuryCheckService.Form(null, null, null, null, null,
+                Decision.CONTINUE_MONITORING, "Lần 1", java.util.List.of(extra)), null, TODAY.minusDays(1), ShiftType.MORNING);
         injuryChecks.submit(id, vetId, new InjuryCheckService.Form(Finding.NORMAL, null, null, null, null,
                 Decision.REQUEST_REVIEW, "Lần 2"));
         em.flush();
@@ -173,6 +192,35 @@ class InjuryCheckTest extends TrainingTestBase {
     }
 
     @Test
+    void pendingVaccinationAndDewormingStayUniqueIndependently() {
+        var today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var monday = today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        var schedule = new PreventiveCareService.DatesRequest(monday, 90, null);
+        for (var type : java.util.List.of(PreventiveCare.Type.VACCINATION, PreventiveCare.Type.DEWORMING)) {
+            var request = new PreventiveCareService.CreateRequest(horse.getId(), type, schedule);
+            var original = preventive.create(request);
+            assertThatThrownBy(() -> preventive.create(request))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            error -> assertThat(error.getStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT));
+            assertThat(preventive.list(horse.getId(), PreventiveCare.Status.SCHEDULED))
+                    .filteredOn(item -> item.type() == type).extracting(PreventiveCareService.View::id)
+                    .containsExactly(original.id());
+        }
+    }
+
+    @Test
+    void completingAnOldDuplicateReusesTheExistingNextAppointment() {
+        var today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var legacy = careRepo.save(PreventiveCare.builder().horse(horse).type(PreventiveCare.Type.DEWORMING)
+                .status(PreventiveCare.Status.SCHEDULED).dueDate(today.minusDays(1)).repeatEveryDays(90).build());
+        var next = careRepo.save(PreventiveCare.builder().horse(horse).type(PreventiveCare.Type.DEWORMING)
+                .status(PreventiveCare.Status.SCHEDULED).dueDate(today.plusDays(2)).build());
+        assertThat(preventive.complete(legacy.getId(), vet.getId()).nextScheduleId()).isEqualTo(next.getId());
+        assertThat(preventive.list(horse.getId(), PreventiveCare.Status.SCHEDULED))
+                .extracting(PreventiveCareService.View::id).containsExactly(next.getId());
+    }
+
+    @Test
     void dailyReviewKeepsHistoryAndNeverUnlocksAutomatically() {
         var id = horse.getId();
         var today = LocalDate.now(clock);
@@ -185,7 +233,7 @@ class InjuryCheckTest extends TrainingTestBase {
         var ok = Finding.NORMAL;
         var first = new InjuryCheckService.Form(ok, ok, Finding.ABNORMAL, ok, Finding.NOT_ASSESSED,
                 Decision.CONTINUE_MONITORING, "Theo dõi thêm");
-        injuryChecks.submit(id, vet.getId(), first);
+        injuryChecks.supplement(id, vet.getId(), first, null, today.minusDays(1), ShiftType.MORNING);
         assertThatThrownBy(() -> injuryChecks.requireClearance(id)).isInstanceOf(ApiException.class);
         injuryChecks.submit(id, vet.getId(), clearChecklist());
         injuryChecks.requireClearance(id);

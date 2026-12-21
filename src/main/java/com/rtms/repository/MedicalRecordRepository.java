@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Long> {
+    boolean existsByHorse_IdAndExamTypeAndExamDateGreaterThanEqualAndExamDateLessThan(
+            Long horseId, ExamType type, java.time.LocalDateTime start, java.time.LocalDateTime end);
+
     @EntityGraph(attributePaths = "vet")
     Page<MedicalRecord> findByHorse_IdAndExamTypeOrderByExamDateDescIdDesc(
             Long horseId, ExamType type, Pageable pageable);
@@ -24,6 +27,24 @@ public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Lo
 
     @EntityGraph(attributePaths = "vet")
     Page<MedicalRecord> findByHorse_IdAndWeightKgIsNotNullOrderByExamDateDescIdDesc(Long horseId, Pageable pageable);
+
+    // Only the last outstanding appointment before this recovery belongs to the open episode.
+    // A later follow-up (with or without a new appointment) supersedes earlier visits.
+    @Query("""
+            select m from MedicalRecord m
+            where m.horse.id = :horseId and m.id < :recoveryId
+              and m.examType in (com.rtms.entity.enums.ExamType.INCIDENT, com.rtms.entity.enums.ExamType.FOLLOW_UP)
+              and m.followUpDate is not null
+              and not exists (select n.id from MedicalRecord n
+                  where n.horse = m.horse and n.id > m.id and n.id < :recoveryId
+                    and (n.examType = com.rtms.entity.enums.ExamType.FOLLOW_UP or n.followUpDate is not null))
+            """)
+    Optional<MedicalRecord> outstandingAppointment(Long horseId, Long recoveryId);
+
+    default void clearAppointmentOnRecovery(MedicalRecord recovery) {
+        outstandingAppointment(recovery.getHorse().getId(), recovery.getId())
+                .ifPresent(previous -> previous.setFollowUpDate(null));
+    }
 
     boolean existsByHorse_IdAndVet_IdAndExamType(Long horseId, Long vetId, ExamType examType);
 
