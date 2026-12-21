@@ -45,6 +45,8 @@ public class SecurityConfig {
                                 "/api/auth/verify-email", "/api/auth/resend-code",
                                 "/api/auth/forgot-password", "/api/auth/verify-reset-code",
                                 "/api/auth/reset-password", "/api/package-payments/payos/webhook").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/horse-workflow.html", "/veterinary-care.js").permitAll()
                         // Bảng giá hai gói hiện trên trang chủ cho cả khách chưa đăng nhập.
