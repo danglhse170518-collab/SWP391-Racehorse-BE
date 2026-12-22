@@ -1,10 +1,12 @@
 package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.CommitmentConfirmation;
 import com.rtms.dto.request.AdmissionExamRequest;
 import com.rtms.dto.request.DossierRequest;
 import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.response.AdmissionResponse;
+import com.rtms.dto.response.AdmissionCommitment;
 import com.rtms.dto.response.HorseDocumentResponse;
 import com.rtms.entity.AdmissionDocument;
 import com.rtms.entity.AdmissionRescheduleRequest;
@@ -70,6 +72,7 @@ public class AdmissionService {
     private final DossierHorseService horseService;
     private final StallService stallService;
     private final OwnerProfileService ownerProfileService;
+    private final AdmissionCommitmentService commitments;
     private final FileStorageService fileStorage;
     private final CloudinaryService cloudinary;
     private final NotificationService notificationService;
@@ -141,12 +144,12 @@ public class AdmissionService {
     }
 
     @Transactional
-    public AdmissionResponse submit(AuthUser me, Long id) {
-        return submitDossier(me, ownedEditable(me, id));
+    public AdmissionResponse submit(AuthUser me, Long id, CommitmentConfirmation confirmation) {
+        return submitDossier(me, ownedEditable(me, id), confirmation);
     }
 
     @Transactional
-    public AdmissionResponse submitForHorse(AuthUser me, Long horseId) {
+    public AdmissionResponse submitForHorse(AuthUser me, Long horseId, CommitmentConfirmation confirmation) {
         Horse horse = horseRepository.findForUpdate(horseId)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         if (me.role() != RoleCode.HORSE_OWNER || horse.getOwner() == null
@@ -164,10 +167,10 @@ public class AdmissionService {
         if (!admission.isEditableByOwner()) {
             throw ApiException.conflict("Hồ sơ nhập chuồng đã được gửi và đang chờ xử lý.");
         }
-        return submitDossier(me, admission);
+        return submitDossier(me, admission, confirmation);
     }
 
-    private AdmissionResponse submitDossier(AuthUser me, HorseAdmission a) {
+    private AdmissionResponse submitDossier(AuthUser me, HorseAdmission a, CommitmentConfirmation confirmation) {
         Horse horse = a.getHorse();
         if (horse.isExternal()) {
             throw ApiException.badRequest("Không thể nộp hồ sơ nhập chuồng cho ngựa bên ngoài.");
@@ -182,8 +185,17 @@ public class AdmissionService {
         if (a.getDocuments().isEmpty() && !horseDocumentRepository.existsByHorseId(horse.getId())) {
             throw ApiException.badRequest("Vui lòng tải lên ít nhất một ảnh giấy tờ của ngựa.");
         }
+        if (confirmation == null || !confirmation.confirmed()) {
+            throw ApiException.badRequest("Vui lòng đọc và xác nhận cam kết trước khi nộp hồ sơ ngựa.");
+        }
+        if (!commitments.current().version().equals(confirmation.version())) {
+            throw ApiException.conflict("Vui lòng tải lại và xác nhận phiên bản cam kết hiện tại.");
+        }
+        a.setCommitmentVersion(confirmation.version());
+        a.setCommitmentConfirmedBy(me.id());
         a.setStatus(AdmissionStatus.SUBMITTED);
         a.setSubmittedAt(LocalDateTime.now());
+        a.setCommitmentConfirmedAt(a.getSubmittedAt());
         a.setReturnReason(null);
         horse.setLifeStatus(LifeStatus.PENDING_ADMISSION);
         horse.setRegistrationStatus(HorseRegistrationStatus.SUBMITTED);
@@ -232,6 +244,11 @@ public class AdmissionService {
         return AdmissionResponse.detail(a, queuePosition(a), null,
                 previousRaceRepository.findByHorse_IdOrderByRaceDateDesc(a.getHorse().getId()),
                 me.role() != RoleCode.VETERINARIAN);
+    }
+
+    @Transactional(readOnly = true)
+    public AdmissionCommitment confirmedCommitment(AuthUser me, Long id) {
+        return commitments.version(readable(me, id).getCommitmentVersion());
     }
 
     public record DocumentFile(Resource resource, String contentType, String fileName) {}

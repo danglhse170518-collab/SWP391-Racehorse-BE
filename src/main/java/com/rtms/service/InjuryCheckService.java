@@ -183,6 +183,7 @@ public class InjuryCheckService {
 
     private boolean canAssessClearance(Horse horse, TrainingLock active, MedicalRecord exam, LocalDateTime now) {
         return active != null && tracking(horse, active) && exam != null
+                && monitoring.appointmentDue(exam, now)
                 && (exam.getFollowUpDate() != null || (exam.getExamType() == ExamType.FOLLOW_UP
                 && Boolean.TRUE.equals(exam.getRecovered()) && !HorseTreatmentService.needsFollowUp(horse)
                 && exam.getId() > active.getRecord().getId() && !exam.getExamDate().isBefore(active.getPlacedAt())))
@@ -347,6 +348,7 @@ public class InjuryCheckService {
     }
 
     InjuryCheck requireClearance(Long horseId) {
+        monitoring.requireAppointmentDue(horseId);
         var active = current(horseId);
         Long lockId = active == null ? null : active.getId();
         var today = LocalDate.now(clock);

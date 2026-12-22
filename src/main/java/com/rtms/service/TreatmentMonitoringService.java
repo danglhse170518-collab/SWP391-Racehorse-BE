@@ -51,8 +51,14 @@ public class TreatmentMonitoringService {
                        LocalDate followUpDate, String status, boolean hasPlan, LocalDate nextCheckDate) {}
 
     MedicalRecord latest(Long id) {
-        return records.findFirstByHorse_IdAndExamTypeInOrderByExamDateDescIdDesc(id,
+        var latest = records.findFirstByHorse_IdAndExamTypeInOrderByExamDateDescIdDesc(id,
                 List.of(ExamType.INCIDENT, ExamType.FOLLOW_UP)).orElse(null);
+        // Khóa khẩn cấp tạo bản ghi kỹ thuật, không thay thế chỉ định của lần khám trước.
+        if (latest != null && latest.getExamType() == ExamType.INCIDENT && latest.getIncidentId() == null
+                && Boolean.FALSE.equals(latest.getFitForTraining()) && latest.getFollowUpDate() == null) {
+            return records.outstandingAppointment(id, latest.getId()).orElse(latest);
+        }
+        return latest;
     }
 
     TreatmentMonitoringPlan plan(MedicalRecord exam) {
@@ -101,17 +107,27 @@ public class TreatmentMonitoringService {
         return next.isAfter(p.getEndDate()) ? null : next;
     }
 
+    void validateDate(LocalDate date) {
+        if (date != null && (date.isBefore(LocalDate.now(clock)) || date.getDayOfWeek() == DayOfWeek.SUNDAY)) {
+            throw ApiException.badRequest("Ngày hẹn phải từ hôm nay và không phải Chủ nhật.");
+        }
+    }
+
     void requireAppointmentDue(Long id) {
         var exam = latest(id);
         if (exam == null || exam.getFollowUpDate() == null) return;
-        var now = LocalDateTime.now(clock);
-        var date = exam.getFollowUpDate();
-        var schedule = plan(exam);
-        if (date.isAfter(now.toLocalDate()) || (date.equals(now.toLocalDate()) && schedule != null
-                && schedule.getShiftType() == ShiftType.AFTERNOON
-                && now.toLocalTime().isBefore(ShiftType.AFTERNOON.start()))) {
+        if (!appointmentDue(exam, LocalDateTime.now(clock))) {
             throw ApiException.conflict("Chưa đến ngày hoặc ca tái khám đã hẹn.");
         }
+    }
+
+    boolean appointmentDue(MedicalRecord exam, LocalDateTime now) {
+        var date = exam.getFollowUpDate();
+        if (date == null || date.isBefore(now.toLocalDate())) return true;
+        if (date.isAfter(now.toLocalDate())) return false;
+        var schedule = plan(exam);
+        return schedule == null || schedule.getShiftType() == null
+                || !now.toLocalTime().isBefore(schedule.getShiftType().start());
     }
 
     void save(MedicalRecord exam, Monitoring req) {
@@ -130,9 +146,6 @@ public class TreatmentMonitoringService {
             throw ApiException.conflict("Ngựa còn cần điều trị hoặc đang khóa tập. Vui lòng chọn kế hoạch theo dõi.");
         }
         var today = LocalDate.now(clock);
-        if (date != null && (date.isBefore(today) || date.getDayOfWeek() == DayOfWeek.SUNDAY)) {
-            throw ApiException.badRequest("Ngày hẹn phải từ hôm nay và không phải Chủ nhật.");
-        }
         boolean repeat = mode == Mode.DAILY || mode == Mode.INTERVAL;
         if (repeat) {
             if (req.startDate() == null || req.endDate() == null || req.shiftType() == null

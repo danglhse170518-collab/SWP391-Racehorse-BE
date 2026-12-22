@@ -210,8 +210,23 @@ class AdmissionFlowTest {
         String vet = login("vet@rtms.local", "Demo@123");
         String horseDocuments = "/api/horses/" + horseId + "/documents";
         call(get(horseDocuments), vet, null).andExpect(status().isForbidden());
-        call(post("/api/admissions/" + id + "/submit"), owner, null)
+        call(get("/api/admissions/commitment"), vet, null).andExpect(status().isForbidden());
+        call(get("/api/admissions/commitment"), owner, null)
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value("1.0"))
+                .andExpect(jsonPath("$.rows[0].owner").isNotEmpty())
+                .andExpect(jsonPath("$.rows[0].club").isNotEmpty())
+                .andExpect(jsonPath("$.buttonLabel").value("Đã đọc và xác nhận"));
+        call(post("/api/admissions/" + id + "/submit"), owner, null).andExpect(status().isBadRequest());
+        call(post("/api/admissions/" + id + "/submit"), owner, Map.of("confirmed", false, "version", "1.0"))
+                .andExpect(status().isBadRequest());
+        call(post("/api/admissions/" + id + "/submit"), owner, Map.of("confirmed", true, "version", "old"))
+                .andExpect(status().isConflict());
+        call(post("/api/admissions/" + id + "/submit"), owner, Map.of("confirmed", true, "version", "1.0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commitmentVersion").value("1.0"))
+                .andExpect(jsonPath("$.commitmentConfirmedBy").isNumber())
+                .andExpect(jsonPath("$.commitmentConfirmedAt").exists())
                 .andExpect(jsonPath("$.status").value("SUBMITTED"))
                 .andExpect(jsonPath("$.horse.sire.external").value(true));
         call(get(horseDocuments), vet, null).andExpect(status().isForbidden());
@@ -233,7 +248,8 @@ class AdmissionFlowTest {
                 .andExpect(jsonPath("$.status").value("RETURNED"));
         full.put("name", "Gió Bắc 2");
         call(put("/api/admissions/" + id), owner, full).andExpect(status().isOk());
-        call(post("/api/admissions/" + id + "/submit"), owner, null).andExpect(status().isOk());
+        call(post("/api/admissions/" + id + "/submit"), owner, null).andExpect(status().isBadRequest());
+        call(post("/api/admissions/" + id + "/submit"), owner, Map.of("confirmed", true, "version", "1.0")).andExpect(status().isOk());
 
         var onDuty = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
         shifts.saveAndFlush(new com.rtms.entity.VetShift(onDuty, LocalDate.now(),
@@ -382,7 +398,7 @@ class AdmissionFlowTest {
         uploadPhoto(owner, unchippedDossier.get("horse").get("id").asLong());
         uploadPng(owner, unchipped);
         String path = "/api/admissions/" + unchipped;
-        call(post(path + "/submit"), owner, null).andExpect(status().isOk());
+        call(post(path + "/submit"), owner, Map.of("confirmed", true, "version", "1.0")).andExpect(status().isOk());
         call(post(path + "/schedule"), manager, Map.of("arrivalDate", workday.toString(), "shiftType", "MORNING"))
                 .andExpect(status().isOk());
         jdbc.update("update horse_admissions set arrival_date = ? where id = ?", LocalDate.now(), unchipped);

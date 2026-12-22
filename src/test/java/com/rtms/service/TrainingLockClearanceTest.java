@@ -43,9 +43,9 @@ class TrainingLockClearanceTest extends TrainingTestBase {
         var id = horse.getId();
         emergency.place(id, vet.getId(), "Chấn thương");
         treatment.record(id, auth(vet), exam("""
-                {"diagnosis":"Chưa khỏi","recovered":false}
-                """));
-        injuryChecks.submit(id, vet.getId(), clearChecklist());
+                {"diagnosis":"Chưa khỏi","recovered":false,"followUpDate":"%s"}
+                """.formatted(TODAY)));
+        injuryChecks.clearance(id, vet.getId(), clearChecklist(), null);
         assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Đã khỏi")).hasMessageContaining("hôm nay");
         assertThat(horse.isTrainingLocked()).isTrue();
     }
@@ -54,10 +54,10 @@ class TrainingLockClearanceTest extends TrainingTestBase {
     void oneClearanceFormConfirmsRecoveryAndLiftsTheLock() throws Exception {
         var id = horse.getId();
         emergency.place(id, vet.getId(), "Nghi chấn thương");
-        // Còn hẹn tái khám ở ngày sau vẫn gỡ được bằng phiếu gỡ khóa.
+        // Không được dùng phiếu gỡ khóa riêng để bỏ qua lịch hẹn.
         var appointment = treatment.record(id, auth(vet), exam("""
                 {"diagnosis":"Đau chân","recovered":false,"severity":"MODERATE","injuryLocation":"Chân trước","followUpDate":"%s"}
-                """.formatted(LocalDate.now().plusDays(5))));
+                """.formatted(FRIDAY)));
         assertThat(horse.getHealthStatus()).isEqualTo(HealthStatus.INJURED);
         var original = medicalRecords.findById(appointment.id()).orElseThrow();
         assertThat(original.getFollowUpDate()).isNotNull();
@@ -66,6 +66,10 @@ class TrainingLockClearanceTest extends TrainingTestBase {
         lock.getRecord().setExamDate(lock.getPlacedAt());
         original.setExamDate(TODAY.minusDays(1).atTime(10, 0));
 
+        assertThatThrownBy(() -> injuryChecks.clearance(id, vet.getId(), clearChecklist(), null))
+                .isInstanceOf(com.rtms.exception.ApiException.class);
+        assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Quá sớm")).hasMessageContaining("Chưa đến");
+        original.setFollowUpDate(TODAY);
         injuryChecks.clearance(id, vet.getId(), clearChecklist(), null);
         assertThat(horse.isTrainingLocked()).isTrue();
         assertThat(emergency.lift(id, vet.getId(), "Đã khỏi").trainingLocked()).isFalse();
@@ -106,8 +110,8 @@ class TrainingLockClearanceTest extends TrainingTestBase {
         emergency.place(id, vet.getId(), "Nghi chấn thương");
         injuryChecks.submit(id, vet.getId(), clearChecklist());
         treatment.record(id, auth(vet), exam("""
-                {"diagnosis":"Vẫn đau","recovered":false}
-                """));
+                {"diagnosis":"Vẫn đau","recovered":false,"followUpDate":"%s"}
+                """.formatted(TODAY)));
         medicalRecords.findFirstByHorse_IdOrderByExamDateDescIdDesc(id).orElseThrow().setExamDate(TODAY.atTime(10, 1));
         assertThatThrownBy(() -> emergency.lift(id, vet.getId(), "Phiếu cũ")).hasMessageContaining("mới hơn");
         assertThat(horse.isTrainingLocked()).isTrue();

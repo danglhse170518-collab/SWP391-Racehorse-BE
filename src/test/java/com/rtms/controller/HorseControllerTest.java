@@ -158,8 +158,8 @@ class HorseControllerTest {
         String base = "/api/horses/" + horse.getId();
         var saved = mvc.perform(post(base + "/treatment-exams").with(actor).contentType("application/json")
                         .content("""
-                            {"diagnosis":"Đau chân","severity":"MILD","injuryLocation":"Chân trước","recovered":false}
-                            """))
+                            {"diagnosis":"Đau chân","severity":"MILD","injuryLocation":"Chân trước","recovered":false,"followUpDate":"%s"}
+                            """.formatted(com.rtms.support.Workdays.onOrAfter(java.time.LocalDate.now().plusDays(2)))))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.healthStatus").value("MONITORING")).andReturn();
         var recordId = new ObjectMapper().readTree(saved.getResponse().getContentAsString()).get("id").asLong();
         String path = "/api/medical-records/" + recordId;
@@ -212,14 +212,14 @@ class HorseControllerTest {
                 {"diagnosis":"Cần theo dõi","prescription":"Đơn do bác sĩ nhập","treatmentPlan":"Tái khám",
                 "recovered":false,"symptoms":"Đi khập khiễng","injuryLocation":"Chân trước",
                 "severity":"MODERATE","followUpDate":"%s"}
-                """.formatted(java.time.LocalDate.now().plusDays(3))))
+                """.formatted(com.rtms.support.Workdays.onOrAfter(java.time.LocalDate.now().plusDays(3)))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.prescription").value("Đơn do bác sĩ nhập"))
                 .andExpect(jsonPath("$.symptoms").value("Đi khập khiễng"));
         mvc.perform(get(base + "/medical-history").with(vet)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].injuryLocation").value("Chân trước"))
                 .andExpect(jsonPath("$.items[0].severity").value("MODERATE"))
-                .andExpect(jsonPath("$.items[0].followUpDate").value(java.time.LocalDate.now().plusDays(3).toString()));
+                .andExpect(jsonPath("$.items[0].followUpDate").value(com.rtms.support.Workdays.onOrAfter(java.time.LocalDate.now().plusDays(3)).toString()));
         mvc.perform(get("/api/treatment/queue").with(vet)).andExpect(status().isOk())
                 .andExpect(jsonPath(entry).isNotEmpty());
         mvc.perform(post(path).with(vet).contentType("application/json").content(recovery))

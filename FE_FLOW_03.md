@@ -1,5 +1,78 @@
 # Luồng 3 · Những phần frontend cần bổ sung
 
+## Phiếu sức khỏe hằng ngày và tái khám
+
+### Groom ghi một phiếu cho mỗi ngựa trong ngày
+
+Mọi ngựa đang ở CLB đều được kiểm tra, kể cả Chủ nhật. Phiếu thuộc về ngựa và ngày theo giờ Việt Nam. Groom trực thay nhận việc của Groom chính. Không ghi bù hoặc ghi trước. Khi đổi người chăm trong ngày, phiếu đã ghi vẫn được tính.
+
+1. Gọi `GET /api/groom/daily-health-checks`. Mỗi phần tử trả `horseId`, `horseName`, `horseCode`, `checkDate`, `recordId`, `followUpDate`, `labels` và `completed`. Nếu đã có `completed` thì hiển thị phiếu đã ghi. Nếu chưa, dựng biểu mẫu từ đúng các nhãn trong `labels`.
+2. Gọi `POST /api/horses/{id}/daily-health-checks` với ngày, mã bệnh án và các nhãn vừa nhận. Mẫu chung gồm năm mục. Ngựa được chỉ định theo dõi có thêm các mục của bác sĩ. Chỉ gửi `incidentType` khi có bất thường.
+3. Khi lưu thành công (201), tải lại lịch Groom. Không gọi thêm API báo sự cố cho cùng phiếu. Khi nhận 409, tải lại mẫu vì có thể vừa đổi chỉ định hoặc đã có người ghi.
+
+Ví dụ phiếu có một mục bổ sung do bác sĩ chỉ định
+
+```json
+{
+  "checkDate": "2026-12-22",
+  "recordId": 42,
+  "incidentType": "LAMENESS",
+  "items": [
+    {"label": "Ăn uống", "finding": "NORMAL"},
+    {"label": "Hành vi", "finding": "NORMAL"},
+    {"label": "Vùng tổn thương", "finding": "NORMAL"},
+    {"label": "Dấu hiệu đau", "finding": "NORMAL"},
+    {"label": "Vận động", "finding": "ABNORMAL", "note": "Đi không đều"},
+    {"label": "Sưng chân trước bên trái", "finding": "NORMAL"}
+  ]
+}
+```
+
+Mỗi nhãn xuất hiện đúng một lần. `NORMAL` là bình thường, `ABNORMAL` là bất thường, `NOT_ASSESSED` là chưa kiểm tra được và cần ghi lý do trong `note` (tối đa 500 ký tự). Chỉ cần một mục bất thường là hệ thống tạo **một sự cố duy nhất** cho cả phiếu, trả `incidentId` và báo bác sĩ trực. Khi không có bác sĩ trực, Manager nhận thông báo. Nếu bỏ loại sự cố, hệ thống dùng `OTHER`. Các loại `FEVER` và `COLIC_SIGNS` vẫn đi theo luồng khẩn. Phiếu Groom không thay đổi trạng thái sức khỏe hoặc khóa tập.
+
+### Bác sĩ khám và chỉ định theo dõi
+
+Khi khám sự cố, gửi `POST /api/incidents/{incidentId}/exam`. Nếu cần theo dõi hoặc khóa tập, phải hẹn ngày tái khám. Bác sĩ phụ trách và Groom đang chăm xem nhật ký qua `GET /api/horses/{id}/daily-health-checks?page=0&size=20`. Kết quả trả từ ngày mới nhất, gồm người ghi, thời điểm, mã bệnh án, các mục và mã sự cố nếu có.
+
+Khi tái khám, bác sĩ phụ trách gọi `POST /api/horses/{id}/treatment-exams` sau khi đến ngày và ca đã hẹn. Nếu cần theo dõi thêm, gửi ngày mới và danh sách mục tiếp theo, ví dụ
+
+```json
+{
+  "diagnosis": "Tiếp tục theo dõi chân trước",
+  "recovered": false,
+  "followUpDate": "2030-02-11",
+  "monitoring": {"mode": "APPOINTMENT", "shiftType": "MORNING"},
+  "groomChecklist": ["Sưng chân trước bên trái", "Phản ứng khi đi bộ"]
+}
+```
+
+`groomChecklist` dùng được khi khám sự cố và tái khám. Tối đa 30 nhãn riêng, mỗi nhãn tối đa 120 ký tự và không trùng nhãn chung. Mỗi lần khám thay thế danh sách cũ. Muốn giữ các mục cũ thì gửi lại chúng. Nếu quá hẹn, Groom vẫn theo dõi đến khi bác sĩ khám thực tế. Phiếu đã lưu trong ngày giữ nguyên kể cả khi đổi chỉ định. Ngày hôm sau áp dụng danh sách mới. Nhật ký cũ giữ nguyên nội dung.
+
+### Xác nhận hồi phục và mở khóa trong cùng lần khám
+
+Khi ngựa đang khóa, bác sĩ điền phiếu đánh giá của chính mình trong `clearance`. Nếu có mẫu chuyên môn của ca, gửi `clearance.planId` và đủ các mục bổ sung trong `clearance.check.items`. Gửi một lần qua `POST /api/horses/{id}/treatment-exams`, không gọi thêm API gỡ khóa.
+
+```json
+{
+  "diagnosis": "Đã hồi phục",
+  "recovered": true,
+  "clearance": {
+    "reason": "Đã kiểm tra và đủ điều kiện tập lại",
+    "check": {
+      "appetite": "NORMAL",
+      "behavior": "NORMAL",
+      "injurySite": "NORMAL",
+      "discomfort": "NORMAL",
+      "mobility": "NORMAL",
+      "decision": "READY_FOR_CLEARANCE",
+      "note": "Bác sĩ đã kiểm tra tại buổi tái khám"
+    }
+  }
+}
+```
+
+Tất cả mục đánh giá mở khóa phải bình thường. Nếu đánh giá không hợp lệ, cả lần lưu được hoàn tác. Sau khi mở khóa, ngựa trở lại `ELIGIBLE`, Groom tiếp tục kiểm tra theo mẫu chung, HLV xếp lại lịch. Nếu bác sĩ chỉ ghi hồi phục mà chưa gửi `clearance`, khóa vẫn giữ nguyên cho đến khi bác sĩ xác nhận. Ngựa không bị khóa chỉ cần kết luận hồi phục.
+
 Mục tiêu demo là đi từ **Groom báo tình trạng → bác sĩ nhận thông báo và khám → kê thuốc, dặn dò → khóa tập nếu cần → tái khám → gỡ khóa → HLV xếp lịch mới**. Đối chiếu các màn hình hiện có với danh sách dưới đây. Có thể dùng lại màn hình và biểu mẫu đã có trong ứng dụng FE.
 
 - [API Luồng 3 và mẫu JSON có đơn thuốc](API_FRONTEND.md#flow-03)
@@ -47,7 +120,8 @@ Groom nhận thông báo khi bác sĩ tiếp nhận. Lưu phiếu khám thành c
 | `symptoms`, `diagnosis`, `treatmentPlan` | Mỗi trường tối đa 1.000 ký tự. Luôn cần chẩn đoán. Khám sự cố cần thêm triệu chứng. |
 | `severity`, `injuryLocations` | Cho chọn nhiều vị trí từ `GET /api/treatment/injury-locations` và một mức độ chung cho phiếu. Gửi mảng tên, ví dụ `["Chân trước bên trái","Vai"]`. Bỏ chọn chấn thương thì bỏ mức độ và gửi `[]`. |
 | `healthStatus` | Khám sự cố không có chấn thương mới cho chọn `ELIGIBLE` hoặc `MONITORING`. Nếu có mức độ, hiển thị kết quả do máy chủ tính. |
-| `weightKg`, `examFee`, `followUpDate` | Tùy chọn. Cân nặng 50–1.500 kg, tối đa một chữ số thập phân. Phí khám là số nguyên không âm theo VND. Ngày hẹn từ hôm nay, gửi dạng `YYYY-MM-DD`. |
+| `weightKg`, `examFee` | Tùy chọn. Cân nặng 50–1.500 kg, tối đa một chữ số thập phân. Phí khám là số nguyên không âm theo VND. |
+| `followUpDate`, `groomChecklist` | Khi cần theo dõi, chọn ngày tái khám từ hôm nay, trừ Chủ nhật, dạng `YYYY-MM-DD`. Có thể bổ sung các mục cần Groom ghi nhận. |
 | `placeLock`, `lockReason` | Khi chủ động chọn khóa tập, bắt buộc nhập lý do từ 1 đến 500 ký tự. Mức `SEVERE` tự bật khóa, mặc định lý do là “Chấn thương nặng”. |
 | `careWarning` | Chỉ hiện khi khám báo cáo. Tối đa 250 ký tự. Gửi lưu ý cho Groom độc lập với lựa chọn khóa tập. Không đưa chẩn đoán và đơn thuốc vào thông báo. |
 | `recovered` | Chỉ hiện khi tái khám. Bắt buộc chọn đã hồi phục hoặc cần tiếp tục theo dõi. Khi chọn đã hồi phục, bỏ mức độ, vị trí, ngày hẹn và đặt `placeLock=false`. |
@@ -67,7 +141,7 @@ Trước khi lưu, hiển thị tác động để bác sĩ kiểm tra. Mức nh
 2. Tải `GET /api/horses/{horseId}/medical-history` và `GET /api/horses/{horseId}/training-lock`. Lịch sử khóa trả mảng. Khóa có `liftedAt` rỗng vẫn đang mở. Hiện người đặt, lý do, thời điểm, người gỡ, `liftReason` và `recoveryRecordId`.
 3. **Khóa khẩn cấp** chỉ hiện khi chưa khóa. Gửi `POST /api/horses/{horseId}/training-lock` kèm `{"reason":"…"}`. Nếu bác sĩ đã chọn đặt khóa trong phiếu khám thì không gọi lại API này.
 4. **Lưu tái khám** gọi `POST /api/horses/{horseId}/treatment-exams`. Trường hợp hồi phục có thể gửi `{"diagnosis":"Đã hồi phục","recovered":true}`. Tải lại bệnh án mới nhất và trạng thái khóa.
-5. **Gỡ khóa** là thao tác riêng. Xem `GET /api/horses/{horseId}/injury-checks?weekOf=YYYY-MM-DD` và ghi checklist qua POST cùng đường dẫn. Cần phiếu mới nhất hôm nay của đúng đợt khóa có kết luận `READY_FOR_CLEARANCE`. Phiếu này xác nhận luôn hồi phục: khi gỡ khóa, hệ thống tự lưu bệnh án `FOLLOW_UP` có `recovered=true` và chuyển ngựa sang `ELIGIBLE`, không cần lập phiếu tái khám riêng. Bị từ chối nếu sau phiếu có lần khám kết luận ngựa còn bệnh. Gửi `POST /api/horses/{horseId}/training-lock/lift` với lý do bắt buộc từ 1–500 ký tự. Nếu bị từ chối, hiển thị lý do và tải lại dữ liệu. Không dùng phiếu của đợt khóa trước.
+5. **Gỡ khóa riêng** chỉ dùng khi chưa gửi `clearance` trong lần tái khám. Không được thực hiện sớm hơn lịch hẹn. Xem `GET /api/horses/{horseId}/injury-checks?weekOf=YYYY-MM-DD` và ghi checklist qua POST cùng đường dẫn. Cần phiếu mới nhất hôm nay của đúng đợt khóa có kết luận `READY_FOR_CLEARANCE`. Phiếu này xác nhận luôn hồi phục: khi gỡ khóa, hệ thống tự lưu bệnh án `FOLLOW_UP` có `recovered=true` và chuyển ngựa sang `ELIGIBLE`, không cần lập phiếu tái khám riêng. Bị từ chối nếu sau phiếu có lần khám kết luận ngựa còn bệnh. Gửi `POST /api/horses/{horseId}/training-lock/lift` với lý do bắt buộc từ 1–500 ký tự. Nếu bị từ chối, hiển thị lý do và tải lại dữ liệu. Không dùng phiếu của đợt khóa trước.
 
 | Lệnh lưu | Đọc phản hồi ở đâu? |
 |---|---|

@@ -109,7 +109,6 @@ class InjuryCheckTest extends TrainingTestBase {
 
     @Autowired com.rtms.repository.TrainingLockRepository locks;
     @Autowired EmergencyTrainingLockService emergency;
-    @Autowired VetTimetableService timetable;
 
     @Test
     void supplementBelongsToMissedWeekAndCannotCountForToday() {
@@ -124,7 +123,7 @@ class InjuryCheckTest extends TrainingTestBase {
         assertThat(entry.checkedAt().toLocalDate()).isEqualTo(TODAY);
         assertThat(injuryChecks.week(id, TODAY).history()).isEmpty();
         assertThat(injuryChecks.week(id, date).history()).extracting(InjuryCheckService.Entry::id).containsExactly(entry.id());
-        assertThat(timetable.week(date, null, auth(vet)).dailyChecks())
+        assertThat(injuryChecks.week(id, date).days())
                 .anyMatch(c -> c.horseId().equals(id) && c.date().equals(date) && c.status().equals("DONE"));
         assertThatThrownBy(() -> injuryChecks.requireClearance(id)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> injuryChecks.supplement(id, vet.getId(), clearChecklist(), null, date, ShiftType.MORNING))
@@ -226,9 +225,9 @@ class InjuryCheckTest extends TrainingTestBase {
         var today = LocalDate.now(clock);
         emergency.place(id, vet.getId(), "Chấn thương");
         locks.findByHorse_IdAndLiftedAtIsNull(id).getFirst().setPlacedAt(today.minusDays(1).atTime(8, 0));
-        assertThat(timetable.week(today, null, auth(vet)).dailyChecks())
+        assertThat(injuryChecks.week(id, today).days())
                 .anyMatch(c -> c.horseId().equals(id) && c.date().equals(today.minusDays(1)) && c.status().equals("MISSED"));
-        assertThat(timetable.week(today, null, auth(vet)).dailyChecks())
+        assertThat(injuryChecks.week(id, today).days())
                 .anyMatch(c -> c.horseId().equals(id) && c.date().equals(today) && c.status().equals("DUE"));
         var ok = Finding.NORMAL;
         var first = new InjuryCheckService.Form(ok, ok, Finding.ABNORMAL, ok, Finding.NOT_ASSESSED,

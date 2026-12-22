@@ -50,7 +50,7 @@ Hai tab **Lịch trực thú y** và **Lịch cá nhân**. Tab cá nhân chọn 
 | ADMISSION | Mở hồ sơ được giao theo sourceId, dùng luồng khám và kết luận hiện có |
 | INCIDENT | Mở sự cố theo sourceId và trạng thái |
 | ROUND | Chỉ khám định kỳ thứ Hai hằng tuần. Mở lịch khám theo khu từ `GET /api/routine-exams/schedule` |
-| PRIMARY_CARE | Chỉ hiển thị ngựa cần theo dõi hoặc đang khóa tập. Mở hồ sơ theo horse.id |
+| PRIMARY_CARE | Chỉ hiển thị lịch chuyên môn theo chu kỳ INTERVAL. Mở hồ sơ theo horse.id |
 | VACCINATION, DEWORMING, FARRIER | Mở phiếu dự phòng theo sourceId |
 | FOLLOW_UP | Mở hồ sơ điều trị theo horse.id. sourceId là bệnh án tham chiếu |
 
@@ -61,7 +61,7 @@ Hiển thị `needsRescheduling` thành danh sách riêng có lý do cần kiể
 Đọc `groomName`, `days[].date`, `onLeave`, `horses` và `tasks`. Mỗi ngựa hiện tên, mã, chuồng và nhãn “Trực thay” khi covering=true. Nếu onLeave=true mà còn việc thật, giữ việc trên lịch và báo cần kiểm tra bàn giao.
 
 - Xếp theo `time`. Với chăm sóc đây là hạn thực hiện. Với TRAINING hiển thị time–end và mở buổi tập. Giờ trống đưa vào nhóm “Chưa có giờ”. Giữ việc buổi tối, không cắt lịch ở 17:00.
-- FEEDING, CLEANING, BATHING, ICE_SOAK, MEDICATION lần lượt là cho ăn, dọn chuồng, tắm, ngâm đá, cho thuốc. OBSERVATION là kiểm tra tình trạng dự kiến lúc 07:00 và 16:00.
+- FEEDING, CLEANING, BATHING, ICE_SOAK, MEDICATION lần lượt là cho ăn, dọn chuồng, tắm, ngâm đá, cho thuốc. OBSERVATION là việc ghi sức khỏe một lần mỗi ngày, kể cả Chủ nhật. 07:00 là giờ gợi ý. Xem [phiếu sức khỏe](FE_FLOW_03.md#phiếu-sức-khỏe-hằng-ngày-và-tái-khám).
 - PROJECTED hoặc thiếu sourceId chỉ cho xem. Việc tương lai phụ thuộc khẩu phần, đơn thuốc, lịch tập và phân công thay. Không gửi yêu cầu tạo việc khi mở lịch.
 - Với phiếu chăm sóc PENDING được giao hôm nay, mở form xác nhận qua `POST /api/care-tasks/{id}/confirm`. Gồm items, varianceReason, note, abnormal. Nếu đánh dấu bất thường, backend đã tạo cảnh báo, tránh gửi thêm báo cáo trùng. DONE và MISSED hiển thị trạng thái tương ứng.
 - Nút **Báo bất thường** độc lập luôn dễ tìm. Chọn ngựa từ `GET /api/incidents/reportable-horses`. Không có ảnh dùng `POST /api/incidents/condition-reports` với horseId, incidentType và description tối đa 1.000 ký tự. Có ảnh dùng `POST /api/incidents` dạng multipart gồm horseId, incidentType, description và photos, 1–5 ảnh JPG/PNG, tối đa 5 MB mỗi ảnh.
@@ -170,7 +170,7 @@ Khi đổi tuần hoặc nhân viên, bỏ kết quả truy vấn cũ. Phân bi�
 
 ### Ưu tiên lịch tái khám trên thời khóa biểu bác sĩ
 
-Nếu bệnh án điều trị mới nhất (INCIDENT hoặc FOLLOW_UP) có followUpDate, không hiển thị ngựa đó ở “Theo dõi điều trị hằng ngày”. Backend bỏ ngựa này khỏi patients, dailyChecks và các thẻ PRIMARY_CARE. Lịch FOLLOW_UP vẫn hiển thị theo ngày hẹn hoặc trong needsRescheduling nếu chưa có ca phù hợp. Nếu dailyChecks rỗng, ẩn cả tiêu đề và danh sách. Khi tái khám và tiếp tục điều trị nhưng không đặt ngày mới, theo dõi hằng ngày xuất hiện lại. Lịch sử, checklist trong hồ sơ điều trị và kiểm tra điều kiện mở khóa vẫn giữ nguyên.
+Nếu bệnh án điều trị mới nhất (INCIDENT hoặc FOLLOW_UP) có followUpDate, không hiển thị ngựa đó ở “Theo dõi điều trị hằng ngày”. Backend bỏ ngựa này khỏi patients, dailyChecks và các thẻ PRIMARY_CARE. Lịch FOLLOW_UP vẫn hiển thị theo ngày hẹn hoặc trong needsRescheduling nếu chưa có ca phù hợp. Nếu dailyChecks rỗng, ẩn cả tiêu đề và danh sách. Khi tái khám mà cần theo dõi thêm phải đặt ngày mới. Groom duy trì phiếu hằng ngày, kể cả khi quá hẹn. Lịch sử, checklist trong hồ sơ điều trị và kiểm tra điều kiện mở khóa vẫn giữ nguyên.
 
 ## Kế hoạch theo dõi theo từng bệnh án
 
@@ -192,12 +192,12 @@ Khi gọi `POST /api/incidents/{id}/exam` hoặc `POST /api/horses/{id}/treatmen
 
 | mode | Dữ liệu và cách hiển thị |
 |---|---|
-| DAILY | Chọn ngày bắt đầu, ngày kết thúc và ca MORNING hoặc AFTERNOON. Tính cả hai ngày. |
-| INTERVAL | Như DAILY, thêm intervalDays nguyên từ 2. Ví dụ trên có lịch ngày 11, 13 và 15. |
+| DAILY | Dữ liệu theo dõi cũ. Không tạo lịch DAILY mới cho bác sĩ. Dùng phiếu Groom mỗi ngày và hẹn tái khám bằng APPOINTMENT. |
+| INTERVAL | Lịch chuyên môn riêng cho ca chưa có hẹn tái khám. Gửi startDate, endDate, shiftType và intervalDays nguyên từ 2. Không thay thế phiếu Groom. |
 | APPOINTMENT | Gửi followUpDate ở cấp ngoài monitoring. Chỉ hiện FOLLOW_UP vào ngày hẹn, có thể chọn ca. |
 | NONE | Dành cho ngựa không cần theo dõi hoặc đã được xác nhận hồi phục. |
 
-Không bắt đầu hoặc hẹn vào Chủ nhật. Lịch lặp bỏ qua Chủ nhật và giữ nguyên chu kỳ. Phiếu khám mới thay thế lịch hiện hành. Các phiên bản cũ của ứng dụng bỏ qua trường monitoring vẫn dùng quy tắc cũ.
+Không bắt đầu hoặc hẹn vào Chủ nhật. Lịch lặp bỏ qua Chủ nhật và giữ nguyên chu kỳ. Phiếu khám mới thay thế lịch hiện hành. Với ca theo dõi của Groom, gửi followUpDate kể cả khi bỏ trường monitoring. Chủ nhật Groom vẫn ghi phiếu.
 
 Đọc `GET /api/horses/{id}/monitoring-plan` để lấy kế hoạch hiện hành và status. Dùng dailyChecks theo ngày và ca do máy chủ trả về. Không tự tạo thêm lịch theo danh sách ngựa. Kiểm tra needsRescheduling nếu không xếp được ca.
 

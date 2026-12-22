@@ -31,6 +31,15 @@ public class HorseAdmission extends BaseEntity {
     @Column(name = "submitted_at")
     private LocalDateTime submittedAt;
 
+    @Column(name = "commitment_version", length = 32)
+    private String commitmentVersion;
+
+    @Column(name = "commitment_confirmed_by")
+    private Long commitmentConfirmedBy;
+
+    @Column(name = "commitment_confirmed_at")
+    private LocalDateTime commitmentConfirmedAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewed_by")
     private User reviewedBy;

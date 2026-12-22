@@ -17,7 +17,7 @@ public record HorseMedicalHistoryResponse(
         String diagnosis, String prescription, String treatmentPlan,
         String symptoms, String injuryLocation, List<String> injuryLocations, Severity severity, LocalDate followUpDate,
         Long incidentId, Boolean recovered, BigDecimal examFee, Long vetId,
-        List<Medicine> medicines, List<Note> notes, AdmissionHealth admissionHealth) {
+        List<Medicine> medicines, List<Note> notes, AdmissionHealth admissionHealth, List<String> groomChecklist) {
 
 /** prescriptionId, giờ uống, đợt thuốc: để xem lịch cho thuốc (GET /api/horses/{id}/medication-doses). */
     public record Medicine(Integer supplyId, String name, String unit, BigDecimal quantity,
@@ -48,6 +48,7 @@ public record HorseMedicalHistoryResponse(
                 exam.getVet().getFullName(), exam.getWeightKg(), exam.getHealthStatusAfter(), exam.getFitForTraining(),
                 exam.getDiagnosis(), exam.getPrescription(), exam.getTreatmentPlan(), exam.getSymptoms(),
                 exam.getInjuryLocation(), exam.getInjuryLocations(), exam.getSeverity(), exam.getFollowUpDate(), exam.getIncidentId(),
-                exam.getRecovered(), exam.getExamFee(), exam.getVet().getId(), medicines, notes, AdmissionHealth.from(exam));
+                exam.getRecovered(), exam.getExamFee(), exam.getVet().getId(), medicines, notes, AdmissionHealth.from(exam),
+                List.copyOf(exam.getGroomChecklist()));
     }
 }

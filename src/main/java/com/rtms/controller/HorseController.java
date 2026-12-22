@@ -1,6 +1,7 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.CommitmentConfirmation;
 import com.rtms.dto.request.AssignStaffRequest;
 import com.rtms.dto.request.SaveHorseRequest;
 import com.rtms.dto.request.AdmitRequest;
@@ -107,8 +108,9 @@ public class HorseController {
 
     @PostMapping("/{id}/submit")
     @PreAuthorize("hasRole('HORSE_OWNER')")
-    public HorseResponse submit(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
-        return service.submit(id, user);
+    public HorseResponse submit(@PathVariable Long id, @AuthenticationPrincipal AuthUser user,
+                                @RequestBody(required = false) CommitmentConfirmation confirmation) {
+        return service.submit(id, user, confirmation);
     }
 
     @PostMapping("/{id}/cancel")

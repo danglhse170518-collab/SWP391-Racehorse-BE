@@ -11,8 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
-import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,27 +30,27 @@ class HorseDepartureTest extends TrainingTestBase {
         Stall stall = horse.getStall();
         stall.setStatus(StallStatus.OCCUPIED);
         StallAssignment assignment = assignments.save(StallAssignment.builder().horse(horse).stall(stall)
-                .movedInAt(LocalDateTime.now().minusDays(30)).movedBy(manager).reason("Nhập chuồng").build());
-        TrainingPlan plan = plan(horse, TrainingPhase.BASE, LocalDate.now().minusDays(3), LocalDate.now().plusDays(20));
-        TrainingSession past = session(plan, LocalDate.now().minusDays(1), LocalTime.of(7, 0), 1000,
+                .movedInAt(TODAY.minusDays(30).atStartOfDay()).movedBy(manager).reason("Nhập chuồng").build());
+        TrainingPlan plan = plan(horse, TrainingPhase.BASE, TODAY.minusDays(3), TODAY.plusDays(20));
+        TrainingSession past = session(plan, TODAY.minusDays(1), LocalTime.of(7, 0), 1000,
                 SessionIntensity.LIGHT, SessionStatus.PLANNED);
-        TrainingSession future = session(plan, LocalDate.now().plusDays(2), LocalTime.of(7, 0), 1000,
+        TrainingSession future = session(plan, TODAY.plusDays(2), LocalTime.of(7, 0), 1000,
                 SessionIntensity.LIGHT, SessionStatus.PLANNED);
         CareTask today = careTasks.save(CareTask.builder().horse(horse).groom(groom).taskType(CareTaskType.CLEANING)
-                .taskDate(LocalDate.now()).status(CareTaskStatus.PENDING).build());
+                .taskDate(TODAY).status(CareTaskStatus.PENDING).build());
         CareTask done = careTasks.save(CareTask.builder().horse(horse).groom(groom).taskType(CareTaskType.CLEANING)
-                .taskDate(LocalDate.now()).status(CareTaskStatus.DONE).build());
+                .taskDate(TODAY).status(CareTaskStatus.DONE).build());
         DietPlan diet = diets.save(DietPlan.builder().horse(horse).proposedBy(trainer).status(DietPlanStatus.ACTIVE).build());
         PreventiveCare vaccine = preventive.save(PreventiveCare.builder().horse(horse).type(PreventiveCare.Type.values()[0])
-                .status(PreventiveCare.Status.SCHEDULED).dueDate(LocalDate.now().plusMonths(2)).build());
+                .status(PreventiveCare.Status.SCHEDULED).dueDate(TODAY.plusMonths(2)).build());
 
-        var r = service.depart(horse.getId(), new RecordDepartureRequest(DepartureType.SOLD, LocalDate.now(), "Bán cho trại khác"),
+        var r = service.depart(horse.getId(), new RecordDepartureRequest(DepartureType.SOLD, TODAY, "Bán cho trại khác"),
                 auth(manager));
 
         assertThat(r.lifeStatus()).isEqualTo("SOLD");
         assertThat(r.freedStall()).isEqualTo(stall.getCode());
         assertThat(horse.getStall()).isNull();
-        assertThat(horse.getDepartedAt()).isEqualTo(LocalDate.now());
+        assertThat(horse.getDepartedAt()).isEqualTo(TODAY);
         assertThat(horse.getDepartureNote()).isEqualTo("Bán cho trại khác");
         assertThat(stall.getStatus()).isEqualTo(StallStatus.AVAILABLE);
         assertThat(assignment.getMovedOutAt()).isNotNull();
@@ -71,17 +69,17 @@ class HorseDepartureTest extends TrainingTestBase {
     @Test
     void departedHorseCannotDepartAgainAndDateMustBeValid() {
         assertThatThrownBy(() -> service.depart(horse.getId(),
-                new RecordDepartureRequest(DepartureType.RETIRED, LocalDate.now().plusDays(1), null), auth(manager)))
+                new RecordDepartureRequest(DepartureType.RETIRED, TODAY.plusDays(1), null), auth(manager)))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
-        horse.setAdmittedAt(LocalDate.now().minusDays(5));
+        horse.setAdmittedAt(TODAY.minusDays(5));
         assertThatThrownBy(() -> service.depart(horse.getId(),
-                new RecordDepartureRequest(DepartureType.RETIRED, LocalDate.now().minusDays(10), null), auth(manager)))
+                new RecordDepartureRequest(DepartureType.RETIRED, TODAY.minusDays(10), null), auth(manager)))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
 
-        service.depart(horse.getId(), new RecordDepartureRequest(DepartureType.DECEASED, LocalDate.now(), null), auth(manager));
+        service.depart(horse.getId(), new RecordDepartureRequest(DepartureType.DECEASED, TODAY, null), auth(manager));
         assertThat(horse.getLifeStatus()).isEqualTo(LifeStatus.DECEASED);
         assertThatThrownBy(() -> service.depart(horse.getId(),
-                new RecordDepartureRequest(DepartureType.RETIRED, LocalDate.now(), null), auth(manager)))
+                new RecordDepartureRequest(DepartureType.RETIRED, TODAY, null), auth(manager)))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
     }
 }

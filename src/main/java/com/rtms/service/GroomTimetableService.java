@@ -18,6 +18,7 @@ public class GroomTimetableService {
     private final UserRepository users;
     private final GroomAssignmentService assignments;
     private final CareTaskRepository tasks;
+    private final DailyHealthCheckRepository healthChecks;
     private final GroomLeaveRequestRepository leaves;
     private final TrainingSessionRepository sessions;
     private final DietPlanRepository diets;
@@ -57,13 +58,30 @@ public class GroomTimetableService {
         var training = sessions.findByGroom_IdAndSessionDateBetween(id, start, end);
         var plans = new HashMap<Long, List<DietPlan>>();
         var monitoring = preventive.monitoring(start, end.plusDays(1).atStartOfDay());
-        var days = new ArrayList<Day>();
+        var roster = new LinkedHashMap<LocalDate, List<Animal>>();
+        var daysOff = new HashSet<LocalDate>();
         for (LocalDate day : start.datesUntil(end.plusDays(1)).toList()) {
             boolean off = leave.stream().anyMatch(l -> !l.getStartDate().isAfter(day)
                     && (l.getEndDate() == null || !day.isAfter(l.getEndDate())));
             var animals = off ? List.<Animal>of() : assignments.horsesCaredBy(id, day).stream()
                     .filter(h -> h.getAdmittedAt() == null || !day.isBefore(h.getAdmittedAt()))
                     .map(h -> animal(h, id)).toList();
+            roster.put(day, animals);
+            if (off) daysOff.add(day);
+        }
+        var ids = roster.values().stream().flatMap(Collection::stream).map(Animal::id).distinct().toList();
+        record CheckKey(Long horseId, LocalDate day) {}
+        var completed = new HashMap<CheckKey, Long>();
+        if (!ids.isEmpty()) {
+            for (var check : healthChecks.findByHorse_IdInAndCheckDateBetween(ids, start, end)) {
+                completed.put(new CheckKey(check.getHorse().getId(), check.getCheckDate()), check.getId());
+            }
+        }
+        var days = new ArrayList<Day>();
+        for (var entry : roster.entrySet()) {
+            var day = entry.getKey();
+            var animals = entry.getValue();
+            boolean off = daysOff.contains(day);
             var work = new ArrayList<Work>();
             var actual = existing.stream().filter(t -> day.equals(t.getTaskDate())).toList();
             for (var t : actual) {
@@ -102,15 +120,14 @@ public class GroomTimetableService {
                     }
                 }
             }
-            if (!day.isBefore(today)) {
-                for (var horse : animals) {
-                    boolean afterShot = monitoring.stream().anyMatch(p -> p.getHorse().getId().equals(horse.id())
-                            && !day.isBefore(p.getCompletedAt().toLocalDate()) && !day.isAfter(p.getMonitorUntil()));
-                    for (var hour : List.of(7, 16)) {
-                        work.add(new Work("OBSERVATION", afterShot ? "Theo dõi sau tiêm, báo bất thường nếu có" : "Kiểm tra tình trạng, báo bất thường nếu có",
-                                null, horse, LocalTime.of(hour, 0), null, "PROJECTED"));
-                    }
-                }
+            for (var horse : animals) {
+                boolean afterShot = monitoring.stream().anyMatch(p -> p.getHorse().getId().equals(horse.id())
+                        && !day.isBefore(p.getCompletedAt().toLocalDate()) && !day.isAfter(p.getMonitorUntil()));
+                Long checkId = completed.get(new CheckKey(horse.id(), day));
+                String status = checkId != null ? "DONE" : day.isBefore(today) ? "MISSED"
+                        : day.equals(today) ? "PENDING" : "PROJECTED";
+                work.add(new Work("OBSERVATION", afterShot ? "Ghi sức khỏe và theo dõi sau tiêm" : "Ghi sức khỏe hằng ngày",
+                        checkId, horse, LocalTime.of(7, 0), null, status));
             }
             work.sort(Comparator.comparing(Work::time, Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparing(w -> w.horse.id));

@@ -112,7 +112,9 @@ class OwnerAdmissionJourneyTest {
                         .file(new MockMultipartFile("file", "ownership.pdf", "application/pdf", new byte[]{1}))
                         .param("docType", "OWNERSHIP_PROOF").header("Authorization", ownerHeader))
                 .andExpect(status().isCreated());
-        mvc.perform(post(submitPath).header("Authorization", ownerHeader))
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader)).andExpect(status().isBadRequest());
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader)
+                        .contentType("application/json").content("{\"confirmed\":true,\"version\":\"1.0\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.registrationStatus").value("SUBMITTED"));
 
         long firstAdmissionId = draft.getId();
@@ -127,6 +129,29 @@ class OwnerAdmissionJourneyTest {
         manager.setMustChangePassword(false);
         users.saveAndFlush(manager);
         String managerHeader = "Bearer " + jwt.issue(manager).value();
+        String terms = "/api/admissions/commitment";
+        String accepted = "/api/admissions/" + firstAdmissionId + "/commitment";
+        mvc.perform(get(terms).header("Authorization", managerHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(8));
+        String update = """
+                {"version":"1.0","title":"Cam kết mới","rows":[
+                  {"topic":"Lịch hẹn","owner":"Đến đúng giờ","club":"Thông báo lịch khám"}]}
+                """;
+        mvc.perform(put(terms).header("Authorization", ownerHeader).contentType("application/json").content(update))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(terms).header("Authorization", managerHeader).contentType("application/json")
+                        .content(update.replace("Đến đúng giờ", " ")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(terms).header("Authorization", managerHeader).contentType("application/json").content(update))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("1.1"));
+        mvc.perform(put(terms).header("Authorization", managerHeader).contentType("application/json").content(update))
+                .andExpect(status().isConflict());
+        mvc.perform(get(terms).header("Authorization", ownerHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Cam kết mới"))
+                .andExpect(jsonPath("$.buttonLabel").value("Đã đọc và xác nhận"));
+        mvc.perform(get(accepted).header("Authorization", ownerHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("1.0"))
+                .andExpect(jsonPath("$.rows.length()").value(8));
         String managerLink = "/manager/admissions/" + firstAdmissionId;
         assertThat(notifications.findByUser_IdAndLinkStartingWithOrderByIdDesc(
                         manager.getId(), managerLink, org.springframework.data.domain.PageRequest.of(0, 20)))
@@ -135,8 +160,16 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(post("/api/admissions/" + firstAdmissionId + "/return").header("Authorization", managerHeader)
                         .contentType("application/json").content("{\"reason\":\"Bổ sung thông tin\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETURNED"));
-        mvc.perform(post(submitPath).header("Authorization", ownerHeader))
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader)).andExpect(status().isBadRequest());
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader)
+                        .contentType("application/json").content("{\"confirmed\":true,\"version\":\"1.0\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post(submitPath).header("Authorization", ownerHeader)
+                        .contentType("application/json").content("{\"confirmed\":true,\"version\":\"1.1\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.registrationStatus").value("SUBMITTED"));
+        mvc.perform(get(accepted).header("Authorization", managerHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("1.1"))
+                .andExpect(jsonPath("$.rows[0].owner").value("Đến đúng giờ"));
         assertThat(admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId()).isEqualTo(firstAdmissionId);
         var area = areas.saveAndFlush(StableArea.builder().name("Journey test area").build());
         var stall = stalls.saveAndFlush(Stall.builder().area(area).code("JOURNEY-01").build());

@@ -101,7 +101,7 @@ class PackageDueTest extends TrainingTestBase {
 
     @Test
     void horseIsCanceledWhenFirstMonthIsNotPaidInTime() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = TODAY;
         Horse late = horse("HPD02", "Trễ hạn", 4, HealthStatus.ELIGIBLE);
         late.setOwner(owner);
         late.setAdmittedAt(today.minusDays(4));

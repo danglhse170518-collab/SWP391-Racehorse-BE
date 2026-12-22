@@ -34,11 +34,18 @@ class TreatmentMonitoringTest extends TrainingTestBase {
         assertThat(schedule.week(MONDAY.plusWeeks(1), null, auth(vet)).dailyChecks()).isEmpty();
     }
 
-    @Test void expiredPlansAlertOnlyOnceAndDoNotClearHorse() throws Exception {
-        assess("""
-                "monitoring":{"mode":"DAILY","startDate":"%s","endDate":"%s","shiftType":"MORNING"}
-                """.formatted(TODAY, FRIDAY));
-        assertThat(schedule.week(TODAY, null, auth(vet)).dailyChecks()).hasSize(3);
+    // Mô phỏng kế hoạch hằng ngày đã lưu trước khi chuyển việc ghi nhận sang Groom.
+    private void legacyDailyPlan(ShiftType shift) {
+        horse.setTreatmentFollowUp(true);
+        var exam = medicalRecords.save(MedicalRecord.builder().horse(horse).vet(vet).examType(ExamType.INCIDENT)
+                .examDate(TODAY.atTime(9, 0)).diagnosis("Theo dõi").build());
+        planRepo.save(TreatmentMonitoringPlan.builder().record(exam).mode(TreatmentMonitoringPlan.Mode.DAILY)
+                .startDate(TODAY).endDate(FRIDAY).intervalDays(1).shiftType(shift).build());
+    }
+
+    @Test void expiredPlansAlertOnlyOnceAndDoNotClearHorse() {
+        legacyDailyPlan(ShiftType.MORNING);
+        assertThat(schedule.week(TODAY, null, auth(vet)).dailyChecks()).isEmpty();
         var repo = planRepo.findByRecord_Id(monitoring.latest(horse.getId()).getId()).orElseThrow();
         org.springframework.test.util.ReflectionTestUtils.setField(repo, "startDate", TODAY.minusDays(4));
         org.springframework.test.util.ReflectionTestUtils.setField(repo, "endDate", TODAY.minusDays(1));
@@ -74,9 +81,7 @@ class TreatmentMonitoringTest extends TrainingTestBase {
     }
 
     @Test void currentCheckMustBeDueEvenWithoutDateAndShift() throws Exception {
-        assess("""
-                "monitoring":{"mode":"DAILY","startDate":"%s","endDate":"%s","shiftType":"AFTERNOON"}
-                """.formatted(TODAY, FRIDAY));
+        legacyDailyPlan(ShiftType.AFTERNOON);
         assertThat(monitoring.current(horse.getId()).nextCheckDate()).isEqualTo(TODAY);
         assertThatThrownBy(() -> injuryChecks.submitCurrent(horse.getId(), vet.getId(), clearChecklist(), null, null, null))
                 .isInstanceOf(ApiException.class);
@@ -119,6 +124,12 @@ class TreatmentMonitoringTest extends TrainingTestBase {
         assertThat(monitoring.current(horse.getId()).nextCheckDate()).isEqualTo(TODAY.plusDays(9));
         assertThatThrownBy(() -> injuryChecks.submitCurrent(horse.getId(), vet.getId(), clearChecklist(), null,
                 TODAY, ShiftType.MORNING)).isInstanceOf(ApiException.class);
+    }
+
+    @Test void newDailyVetPlanCannotReplaceTheAppointment() {
+        assertThatThrownBy(() -> assess("""
+                "monitoring":{"mode":"DAILY","startDate":"%s","endDate":"%s","shiftType":"MORNING"}
+                """.formatted(TODAY, FRIDAY))).isInstanceOf(ApiException.class).hasMessageContaining("tái khám");
     }
 
     @Test void cannotSilentlyStopOngoingTreatment() {
