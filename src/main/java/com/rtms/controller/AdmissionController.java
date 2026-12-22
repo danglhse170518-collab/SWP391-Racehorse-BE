@@ -1,6 +1,9 @@
 package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.CommitmentConfirmation;
+import com.rtms.dto.request.UpdateCommitmentRequest;
+import com.rtms.service.AdmissionCommitmentService;
 import com.rtms.dto.request.AssignAdmissionVetRequest;
 import com.rtms.dto.request.AdmissionExamRequest;
 import com.rtms.dto.request.AdmitRequest;
@@ -9,6 +12,7 @@ import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.dto.request.ReasonRequest;
 import com.rtms.dto.request.ScheduleArrivalRequest;
 import com.rtms.dto.response.AdmissionResponse;
+import com.rtms.dto.response.AdmissionCommitment;
 import com.rtms.entity.enums.AdmissionStatus;
 import com.rtms.entity.enums.DocumentType;
 import com.rtms.entity.enums.ExamQueueStage;
@@ -43,6 +47,7 @@ import java.util.List;
 public class AdmissionController {
 
     private final AdmissionService admissionService;
+    private final AdmissionCommitmentService commitments;
 
     // ---------------------------------------------------------------- Chủ ngựa
 
@@ -79,11 +84,34 @@ public class AdmissionController {
         return admissionService.deleteDocument(me, id, docId);
     }
 
-    @Operation(summary = "[Chủ ngựa] Nộp hồ sơ để câu lạc bộ duyệt")
+    @Operation(summary = "Xem cam kết đang áp dụng")
+    @GetMapping("/commitment")
+    @PreAuthorize("hasAnyRole('HORSE_OWNER','CLUB_MANAGER')")
+    public AdmissionCommitment commitment() {
+        return commitments.current();
+    }
+
+    @Operation(summary = "[Quản lý] Cập nhật và áp dụng cam kết cho lần nộp tiếp theo")
+    @PutMapping("/commitment")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionCommitment publish(@AuthenticationPrincipal AuthUser me,
+                                       @Valid @RequestBody UpdateCommitmentRequest request) {
+        return commitments.publish(me, request);
+    }
+
+    @Operation(summary = "Xem nội dung cam kết đã xác nhận khi nộp hồ sơ")
+    @GetMapping("/{id}/commitment")
+    @PreAuthorize("hasAnyRole('HORSE_OWNER','CLUB_MANAGER')")
+    public AdmissionCommitment confirmed(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        return admissionService.confirmedCommitment(me, id);
+    }
+
+    @Operation(summary = "[Chủ ngựa] Xác nhận cam kết và nộp hồ sơ")
     @PostMapping("/{id}/submit")
     @PreAuthorize("hasRole('HORSE_OWNER')")
-    public AdmissionResponse submit(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
-        return admissionService.submit(me, id);
+    public AdmissionResponse submit(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                    @RequestBody(required = false) CommitmentConfirmation confirmation) {
+        return admissionService.submit(me, id, confirmation);
     }
 
     @Operation(summary = "[Chủ ngựa] Danh sách hồ sơ của tôi")

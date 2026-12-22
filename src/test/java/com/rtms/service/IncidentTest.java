@@ -80,17 +80,18 @@ class IncidentTest extends TrainingTestBase {
         // The primary doctor can complete this appointment once it is due.
         medicalRecords.findById(exam.id()).orElseThrow().setFollowUpDate(TODAY);
         treatment.record(horse.getId(), auth(vet), json.readValue("""
-                {"diagnosis":"Theo dõi thêm, chưa hẹn ngày","recovered":false}
-                """, TreatmentExamRequest.class));
-        assertThat(timetable.week(due, null, auth(vet)).dailyChecks())
-                .anyMatch(c -> c.horseId().equals(horse.getId()));
+                {"diagnosis":"Theo dõi thêm","recovered":false,"followUpDate":"%s"}
+                """.formatted(due), TreatmentExamRequest.class));
+        assertThat(timetable.week(due, null, auth(vet)).dailyChecks()).isEmpty();
+        assertThat(timetable.week(due, null, auth(vet)).slots().stream().flatMap(s -> s.tasks().stream()))
+                .anyMatch(t -> t.type().equals("FOLLOW_UP") && t.horse().id().equals(horse.getId()));
         var recovery = json.readValue("""
                 {"diagnosis":"Đã hồi phục","recovered":true}
                 """, TreatmentExamRequest.class);
         assertThatThrownBy(() -> treatment.record(horse.getId(), auth(other), recovery))
                 .hasMessageContaining("phụ trách");
         assertThatThrownBy(() -> treatment.record(horse.getId(), auth(vet), recovery))
-                .hasMessageContaining("hôm nay");
+                .hasMessageContaining("Chưa đến");
         var next = report(IncidentType.LAMENESS, "Đau trở lại", 1).id();
         service.acknowledge(auth(other), next);
         assertThat(treatment.examineIncident(next, auth(other), request).exam().vetId()).isEqualTo(other.getId());

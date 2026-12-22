@@ -87,16 +87,16 @@ class InjuryLocationsTest extends TrainingTestBase {
         mvc.perform(post(incident + "/exam").with(as(vet)).contentType("application/json")
                         .content("""
                                 {"diagnosis":"Cần theo dõi","symptoms":"Đi không đều","severity":"MODERATE",
-                                 "injuryLocations":["Chân trước bên phải","Vai"]}
-                                """))
+                                 "injuryLocations":["Chân trước bên phải","Vai"],"followUpDate":"%s"}
+                                """.formatted(TODAY)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.exam.healthStatus").value("INJURED"))
                 .andExpect(jsonPath("$.exam.injuryLocation").value("Chân trước bên phải"))
                 .andExpect(jsonPath("$.exam.injuryLocations").value(contains("Chân trước bên phải", "Vai")));
         mvc.perform(post(path("treatment-exams")).with(as(vet)).contentType("application/json")
                         .content("""
                                 {"diagnosis":"Theo dõi tiếp","recovered":false,"severity":"MILD",
-                                 "injuryLocation":"Vai","injuryLocations":["Vai","Cổ"]}
-                                """))
+                                 "injuryLocation":"Vai","injuryLocations":["Vai","Cổ"],"followUpDate":"%s"}
+                                """.formatted(FRIDAY)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.healthStatus").value("MONITORING"));
         reload();
         mvc.perform(get(path("treatment-exams")).with(as(vet)))

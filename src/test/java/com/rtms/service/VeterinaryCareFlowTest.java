@@ -55,10 +55,10 @@ class VeterinaryCareFlowTest extends TrainingTestBase {
         supplies.purchase(new DirectPurchaseRequest(first, store, BigDecimal.TEN, BigDecimal.ONE), managerUser);
         var request = json.readValue("""
                 {"symptoms":"Đi khập khiễng","diagnosis":"Kiểm tra chân","severity":"SEVERE",
-                "injuryLocation":"Chân trước","examFee":50000,"medicines":[
+                "injuryLocation":"Chân trước","followUpDate":"%s","examFee":50000,"medicines":[
                 {"supplyId":%d,"quantity":2,"dosage":"A","durationDays":2},
                 {"supplyId":%d,"quantity":1,"dosage":"B","durationDays":1}]}
-                """.formatted(first, second), TreatmentExamRequest.class);
+                """.formatted(TODAY, first, second), TreatmentExamRequest.class);
         TestTransaction.flagForCommit();
         TestTransaction.end();
 

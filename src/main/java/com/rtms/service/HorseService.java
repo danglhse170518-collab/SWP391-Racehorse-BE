@@ -1,6 +1,7 @@
 package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.CommitmentConfirmation;
 import com.rtms.dto.request.SaveHorseRequest;
 import com.rtms.dto.request.AdmitRequest;
 import com.rtms.dto.request.ScheduleArrivalRequest;
@@ -37,7 +38,7 @@ public interface HorseService {
 
     HorseResponse update(Long id, SaveHorseRequest request, AuthUser user);
 
-    HorseResponse submit(Long id, AuthUser user);
+    HorseResponse submit(Long id, AuthUser user, CommitmentConfirmation confirmation);
 
     default HorseResponse approve(Long id, Integer stallId, AuthUser user) {
         return approveWithStaff(id, new AdmitRequest(stallId), user);

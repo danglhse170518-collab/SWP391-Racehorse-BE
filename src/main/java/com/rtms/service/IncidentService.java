@@ -116,6 +116,13 @@ public class IncidentService {
                 "Ngựa " + task.getHorse().getName() + " có dấu hiệu bất thường");
     }
 
+    // Phiếu ngày đã khóa ngựa, xác minh Groom đang chăm và gom mọi bất thường vào một sự cố.
+    Long reportDailyCheck(Horse horse, User groom, IncidentType requested, String abnormal) {
+        var type = requested == null ? IncidentType.OTHER : requested;
+        String title = (type.urgent() ? "Sự cố KHẨN: " : "Báo tình trạng: ") + type.label() + " - " + horse.getName();
+        return createAndNotify(horse, groom, type, preview("Kiểm tra hằng ngày: " + abnormal), List.of(), title).id();
+    }
+
     private IncidentResponse createAndNotify(Horse horse, User groom, IncidentType type, String text,
                                              List<MultipartFile> files, String title) {
         if (horse.getLifeStatus() != LifeStatus.ACTIVE || horse.isDeleted()) {

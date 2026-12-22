@@ -1,6 +1,7 @@
 package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.CommitmentConfirmation;
 import com.rtms.dto.request.SaveHorseRequest;
 import com.rtms.dto.request.AdmissionExamRequest;
 import com.rtms.dto.request.PapersCheckRequest;
@@ -31,6 +32,8 @@ import static org.assertj.core.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class HorseRegistrationWorkflowTest {
+    private static final CommitmentConfirmation CONFIRMATION = new CommitmentConfirmation(true, "1.0");
+
     @Autowired HorseService service;
     @Autowired AdmissionService admissionService;
     @Autowired HorseRepository horses;
@@ -82,7 +85,7 @@ class HorseRegistrationWorkflowTest {
         horses.findById(id).orElseThrow().setPhotoUrl("https://res.cloudinary.com/test/horse.png");
         addDocument(id);
         horses.flush();
-        service.submit(id, owner);
+        service.submit(id, owner, CONFIRMATION);
         return id;
     }
 
@@ -103,13 +106,13 @@ class HorseRegistrationWorkflowTest {
     void submissionNeedsPhotoAndFreezesContentAndAssetsUntilRejected() {
         AuthUser owner = principal(owner());
         long id = draft(owner);
-        assertThatThrownBy(() -> service.submit(id, owner)).isInstanceOfSatisfying(ApiException.class,
+        assertThatThrownBy(() -> service.submit(id, owner, CONFIRMATION)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getStatus().value()).isEqualTo(400));
-        assertThatThrownBy(() -> service.submit(id, principal(owner()))).isInstanceOfSatisfying(ApiException.class,
+        assertThatThrownBy(() -> service.submit(id, principal(owner()), null)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getStatus().value()).isEqualTo(403));
         horses.findById(id).orElseThrow().setPhotoUrl("https://res.cloudinary.com/test/photo.png");
         addDocument(id);
-        assertThat(service.submit(id, owner).registrationStatus()).isEqualTo(HorseRegistrationStatus.SUBMITTED);
+        assertThat(service.submit(id, owner, CONFIRMATION).registrationStatus()).isEqualTo(HorseRegistrationStatus.SUBMITTED);
         assertThatThrownBy(() -> service.update(id, request("Changed", null, false), owner)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.deletePhoto(id, owner)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.delete(id, owner)).isInstanceOf(ApiException.class);
@@ -128,7 +131,7 @@ class HorseRegistrationWorkflowTest {
         assertThat(rejected.registrationStatus()).isEqualTo(HorseRegistrationStatus.REJECTED);
         assertThat(rejected.reviewReason()).isEqualTo("Ảnh chưa rõ");
         assertThat(service.update(id, request("Corrected", null, false), owner).name()).isEqualTo("Corrected");
-        var resubmitted = service.submit(id, owner);
+        var resubmitted = service.submit(id, owner, CONFIRMATION);
         assertThat(resubmitted.registrationStatus()).isEqualTo(HorseRegistrationStatus.SUBMITTED);
         assertThat(resubmitted.reviewReason()).isNull();
         assertThat(resubmitted.reviewedById()).isNull();

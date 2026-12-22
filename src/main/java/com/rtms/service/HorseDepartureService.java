@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
@@ -38,6 +39,8 @@ public class HorseDepartureService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final GroomAssignmentService groomAssignments;
+    private final HorseWithdrawalService withdrawals;
+    private final Clock clock;
 
     @Transactional
     public HorseDepartureResponse depart(Long horseId, RecordDepartureRequest req, AuthUser actor) {
@@ -48,7 +51,7 @@ public class HorseDepartureService {
     @Transactional
     public HorseDepartureResponse departBySystem(Long horseId, DepartureType type, String note) {
         User manager = userRepository.findByRole_CodeAndActiveTrue(RoleCode.CLUB_MANAGER).stream().findFirst().orElse(null);
-        return depart(horseId, new RecordDepartureRequest(type, LocalDate.now(), note), manager);
+        return depart(horseId, new RecordDepartureRequest(type, LocalDate.now(clock), note), manager);
     }
 
     private HorseDepartureResponse depart(Long horseId, RecordDepartureRequest req, User manager) {
@@ -58,17 +61,18 @@ public class HorseDepartureService {
                     + (horse.getLifeStatus() == null ? "chưa rõ" : horse.getLifeStatus().label()) + ").");
         }
         LocalDate day = req.departureDate();
-        if (day.isAfter(LocalDate.now())) throw ApiException.badRequest("Ngày rời không được ở tương lai.");
+        if (day.isAfter(LocalDate.now(clock))) throw ApiException.badRequest("Ngày rời không được ở tương lai.");
         if (horse.getAdmittedAt() != null && day.isBefore(horse.getAdmittedAt())) {
             throw ApiException.badRequest("Ngày rời không được trước ngày nhập chuồng (" + CareAccess.date(horse.getAdmittedAt()) + ").");
         }
         String reason = "Ngựa rời trung tâm (" + req.type().label() + ").";
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
+        withdrawals.onDeparture(horse, req.type(), day, now);
 
         // Ô chuồng
         Stall stall = horse.getStall();
         String stallCode = stall == null ? null : stall.getCode();
-        User groom = stall == null ? null : GroomAssignmentService.currentGroom(horse, LocalDate.now());
+        User groom = stall == null ? null : GroomAssignmentService.currentGroom(horse, LocalDate.now(clock));
         groomAssignments.endAllForHorse(horse, day);
         for (StallAssignment a : assignmentRepository.findByHorse_IdAndMovedOutAtIsNull(horseId)) a.setMovedOutAt(now);
         if (stall != null) {

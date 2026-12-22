@@ -20,15 +20,20 @@ public record TreatmentExamRequest(
         @Size(max = 50) String injuryLocation,
         List<@NotBlank @Size(max = 50) String> injuryLocations,
         Severity severity,
-        @FutureOrPresent LocalDate followUpDate,
+        LocalDate followUpDate,
         HealthStatus healthStatus,
         boolean placeLock,
         @Size(max = 500) String lockReason,
         @Size(max = 250, message = "Lưu ý cho người chăm ngựa tối đa 250 ký tự.") String careWarning,
         @PositiveOrZero @Digits(integer = 12, fraction = 0) BigDecimal examFee,
         @Size(max = 50) List<@NotNull @Valid Medicine> medicines,
-        @Valid Monitoring monitoring
+        @Valid Monitoring monitoring,
+        @Size(max = 30) List<@NotBlank @Size(max = 120) String> groomChecklist,
+        @Valid Clearance clearance
 ) {
+    public record Clearance(@NotBlank @Size(max = 500) String reason, Long planId,
+                            @NotNull @Valid com.rtms.service.InjuryCheckService.Form check) {}
+
     public record Monitoring(@NotNull com.rtms.entity.TreatmentMonitoringPlan.Mode mode,
                              LocalDate startDate, LocalDate endDate,
                              @Min(1) Integer intervalDays, com.rtms.entity.enums.ShiftType shiftType,
@@ -52,7 +57,7 @@ public record TreatmentExamRequest(
     public record Edit(@Size(max = 1000) String symptoms, @Size(max = 1000) String diagnosis,
                        @Size(max = 1000) String treatmentPlan, @Size(max = 50) String injuryLocation,
                        List<@NotBlank @Size(max = 50) String> injuryLocations,
-                       Severity severity, @FutureOrPresent LocalDate followUpDate) {}
+                       Severity severity, LocalDate followUpDate) {}
 
     public record Note(@NotBlank @Size(max = 1000) String note) {}
 }

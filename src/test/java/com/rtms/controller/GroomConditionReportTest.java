@@ -97,8 +97,8 @@ class GroomConditionReportTest extends TrainingTestBase {
         String path = "/api/incidents/" + submit();
         String exam = """
                 {"symptoms":"Đi không đều","diagnosis":"Kết luận riêng","healthStatus":"MONITORING",
-                 "placeLock":true,"lockReason":"%s","careWarning":"Báo lại nếu tình trạng thay đổi"}
-                """;
+                 "placeLock":true,"lockReason":"%%s","careWarning":"Báo lại nếu tình trạng thay đổi","followUpDate":"%s"}
+                """.formatted(FRIDAY);
         mvc.perform(post(path + "/exam").with(as(vet)).contentType("application/json").content(exam.formatted("Lý do")))
                 .andExpect(status().isConflict());
         assignMorningDuty(vet);
@@ -134,8 +134,8 @@ class GroomConditionReportTest extends TrainingTestBase {
         mvc.perform(post(path + "/acknowledge").with(as(vet))).andExpect(status().isOk());
         mvc.perform(post(path + "/exam").with(as(vet)).contentType("application/json").content("""
                 {"symptoms":"Khác thường","diagnosis":"Theo dõi thêm","healthStatus":"MONITORING",
-                 "placeLock":false,"careWarning":"Báo khi có thay đổi"}
-                """)).andExpect(status().isCreated()).andExpect(jsonPath("$.lock").doesNotExist());
+                 "placeLock":false,"careWarning":"Báo khi có thay đổi","followUpDate":"%s"}
+                """.formatted(FRIDAY))).andExpect(status().isCreated()).andExpect(jsonPath("$.lock").doesNotExist());
         assertThat(horse.isTrainingLocked()).isFalse();
         assertThat(training.getStatus()).isEqualTo(SessionStatus.PLANNED);
         mvc.perform(get(path).with(as(groom))).andExpect(jsonPath("$.handlingNote",

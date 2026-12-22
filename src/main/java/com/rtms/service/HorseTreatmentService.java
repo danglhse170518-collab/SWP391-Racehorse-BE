@@ -48,6 +48,7 @@ public class HorseTreatmentService {
     private final TrainingLockService locks;
     private final PrescriptionService prescriptions;
     private final TreatmentMonitoringService monitoring;
+    private final InjuryCheckService injuryChecks;
     private final CostEntryService costs;
 
     public static final List<String> INJURY_LOCATIONS = List.of(
@@ -149,7 +150,13 @@ public class HorseTreatmentService {
         monitoring.requireAppointmentDue(id);
         var examAt = LocalDateTime.now(clock);
         requireFollowUpAvailable(exams, id, examAt.toLocalDate());
-        return saveExam(horse, me, request, null, examAt).exam();
+        var result = saveExam(horse, me, request, null, examAt);
+        if (request.clearance() != null) {
+            var clearance = request.clearance();
+            injuryChecks.clearance(id, me.id(), clearance.check(), clearance.planId());
+            emergencyLocks.lift(id, me.id(), clearance.reason());
+        }
+        return result.exam();
     }
 
     private Horse activeHorse(Long id) {
@@ -181,6 +188,24 @@ public class HorseTreatmentService {
         String reason = placeLock ? lockReason(request) : null;
         HealthStatus previous = horse.getHealthStatus();
         HealthStatus status = conclusion(horse, request, incidentId != null, placeLock);
+        if (request.clearance() != null && (incidentId != null || !recovered || !locks.isLocked(horse))) {
+            throw ApiException.badRequest("Chỉ xác nhận mở khóa khi tái khám kết luận đã hồi phục và ngựa đang bị khóa.");
+        }
+        var labels = DailyHealthCheckService.additionalLabels(request.groomChecklist());
+        if (!labels.isEmpty() && request.followUpDate() == null) {
+            throw ApiException.badRequest("Cần hẹn ngày tái khám khi chỉ định Groom theo dõi.");
+        }
+        boolean continuing = !recovered && (status != HealthStatus.ELIGIBLE || placeLock || locks.isLocked(horse));
+        if (continuing && request.followUpDate() == null) {
+            // Lịch chuyên môn cách ngày chỉ áp dụng cho ca chưa có lịch hẹn.
+            var previousExam = monitoring.latest(horse.getId());
+            boolean interval = request.monitoring() != null
+                    && request.monitoring().mode() == com.rtms.entity.TreatmentMonitoringPlan.Mode.INTERVAL;
+            if (incidentId != null || !interval || previousExam != null && previousExam.getFollowUpDate() != null) {
+                throw ApiException.badRequest("Cần chọn ngày tái khám khi tiếp tục theo dõi.");
+            }
+        }
+        monitoring.validateDate(request.followUpDate());
         var vet = users.findById(me.id()).orElseThrow();
         ExamType type = incidentId == null ? ExamType.FOLLOW_UP : ExamType.INCIDENT;
         MedicalRecord exam = MedicalRecord.builder()
@@ -191,6 +216,7 @@ public class HorseTreatmentService {
                 .severity(request.severity()).followUpDate(request.followUpDate())
                 .recovered(type == ExamType.FOLLOW_UP ? recovered : null).healthStatusAfter(status).build();
         exam.setInjuryLocations(locations);
+        exam.setGroomChecklist(new ArrayList<>(labels));
         exams.save(exam);
         if (recovered) exams.clearAppointmentOnRecovery(exam);
         horse.setTreatmentFollowUp(!recovered && (status != HealthStatus.ELIGIBLE || request.followUpDate() != null));
@@ -276,6 +302,7 @@ public class HorseTreatmentService {
         }
         if (request.treatmentPlan() != null) exam.setTreatmentPlan(request.treatmentPlan().strip());
         if (request.followUpDate() != null) {
+            monitoring.validateDate(request.followUpDate());
             if (Boolean.TRUE.equals(exam.getRecovered())) throw ApiException.conflict("Đã xác nhận hồi phục.");
             if (!request.followUpDate().equals(exam.getFollowUpDate())) {
                 Horse horse = activeHorse(exam.getHorse().getId());

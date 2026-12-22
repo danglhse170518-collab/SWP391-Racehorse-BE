@@ -1,6 +1,7 @@
 package com.rtms.service.impl;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.CommitmentConfirmation;
 import com.rtms.dto.request.AdmitRequest;
 import com.rtms.dto.request.ScheduleArrivalRequest;
 import com.rtms.dto.request.SaveHorseRequest;
@@ -302,8 +303,8 @@ public class HorseServiceImpl implements HorseService {
     }
 
     @Override
-    public HorseResponse submit(Long id, AuthUser user) {
-        admissionService.submitForHorse(user, id);
+    public HorseResponse submit(Long id, AuthUser user, CommitmentConfirmation confirmation) {
+        admissionService.submitForHorse(user, id, confirmation);
         return HorseResponse.from(getById(id));
     }
 

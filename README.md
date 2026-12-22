@@ -200,6 +200,13 @@ Cuối tháng, tổng chi phí vật tư dùng chung của mỗi khu được ch
 
 ## Ngựa rời trung tâm (BR-10)
 
+Khi chủ ngựa muốn rút ngựa, gửi `POST /api/horses/{id}/withdrawal-requests` trước ít nhất 30 ngày.
+Không chọn ngày thì hệ thống lấy ngày gửi theo giờ Việt Nam cộng 30 ngày. Manager nhận thông báo khi chủ ngựa gửi
+hoặc hủy yêu cầu. Xem [API rút ngựa](API_FRONTEND.md#rút-ngựa-khỏi-clb-br-10). Với loại `WITHDRAWN`, Manager
+chỉ ghi nhận bàn giao khi có yêu cầu đang chờ và ngày rời không sớm hơn ngày rút đã chọn.
+Ngựa vẫn được chăm sóc và giữ ô chuồng đến lúc bàn giao. Không tự động xuất chuồng khi đến hạn.
+Nếu quản lý lược đồ bằng SQL, dùng `database/mysql/V29__horse_withdrawal_requests.sql`.
+
 `POST /api/horses/{id}/departure` (Club Manager): `{ type: RETIRED | SOLD | WITHDRAWN | DECEASED, departureDate, note? }`.
 Chỉ cho ngựa đang ở trung tâm; ngày rời không ở tương lai và không trước ngày nhập chuồng. Hệ thống giải phóng ô chuồng
 (ghi giờ ra khỏi ô), huỷ buổi tập và việc chăm sóc chưa làm từ ngày rời, huỷ lượt đăng ký đua sắp tới (xoá phí chưa vào

@@ -53,6 +53,14 @@ public class MedicalRecord {
     @Column(name = "exam_date", nullable = false)
     private LocalDateTime examDate;
 
+    @ElementCollection
+    @CollectionTable(name = "medical_record_groom_items", joinColumns = @JoinColumn(name = "record_id"))
+    @OrderColumn(name = "item_position")
+    @Column(name = "item_label", nullable = false, length = 120)
+    @BatchSize(size = 50)
+    @Builder.Default
+    private List<String> groomChecklist = new ArrayList<>();
+
     @Column(length = 1000)
     private String symptoms;
 

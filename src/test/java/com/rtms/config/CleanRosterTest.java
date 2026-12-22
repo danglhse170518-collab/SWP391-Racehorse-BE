@@ -35,7 +35,7 @@ class CleanRosterTest {
             var day = week.days().get(tomorrow.getDayOfWeek().getValue() - 1);
             assertThat(day.horses()).hasSize(2);
             assertThat(day.tasks().stream().filter(t -> t.type().equals("CLEANING"))).hasSize(2);
-            assertThat(day.tasks().stream().filter(t -> t.type().equals("OBSERVATION"))).hasSize(4);
+            assertThat(day.tasks().stream().filter(t -> t.type().equals("OBSERVATION"))).hasSize(2);
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> groomSchedule.week(tomorrow, -1L, actor))
                     .isInstanceOf(com.rtms.exception.ApiException.class);
         }
@@ -59,7 +59,7 @@ class CleanRosterTest {
     }
 
     @Test
-    void onlyFlaggedHorseAppearsOnMonitoringCards() {
+    void dailyObservationsAreNotAssignedToTheVet() {
         var vet = users.findByEmailIgnoreCase("vet1@rtms.local").orElseThrow();
         var actor = new com.rtms.config.security.AuthUser(vet.getId(), vet.getEmail(), vet.getRole().getCode(),
                 java.util.Set.of(), false, null, null);
@@ -67,9 +67,9 @@ class CleanRosterTest {
         horse.setTreatmentFollowUp(true);
         var date = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusWeeks(1);
         var week = timetable.week(date, null, actor);
-        assertThat(week.patients()).singleElement().satisfies(p -> assertThat(p.id()).isEqualTo(horse.getId()));
-        assertThat(week.slots().stream().flatMap(s -> s.tasks().stream()).filter(t -> t.type().equals("PRIMARY_CARE")))
-                .hasSize(6).allMatch(t -> t.horse().id().equals(horse.getId()));
+        assertThat(week.dailyChecks()).isEmpty();
+        assertThat(week.slots().stream().flatMap(s -> s.tasks().stream()))
+                .noneMatch(t -> t.type().equals("PRIMARY_CARE"));
         horse.setTreatmentFollowUp(false);
         assertThat(timetable.week(date, null, actor).patients()).isEmpty();
     }

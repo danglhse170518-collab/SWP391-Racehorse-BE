@@ -40,10 +40,20 @@ public abstract class TrainingTestBase {
     static class FixedClock {
         @org.springframework.context.annotation.Bean
         @org.springframework.context.annotation.Primary
-        java.time.Clock fixedClock() {
-            var zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
-            return java.time.Clock.fixed(TODAY.atTime(10, 0).atZone(zone).toInstant(), zone);
+        TestClock fixedClock() {
+            return new TestClock();
         }
+    }
+
+    /** Cho phép kiểm thử một đợt điều trị kéo dài nhiều ngày. Mỗi luồng mặc định bắt đầu lúc 10h. */
+    protected static final class TestClock extends java.time.Clock {
+        private final ThreadLocal<LocalDate> day = ThreadLocal.withInitial(() -> TODAY);
+
+        public void moveTo(LocalDate date) { day.set(date); }
+        public void reset() { day.remove(); }
+        @Override public java.time.ZoneId getZone() { return com.rtms.config.ClockConfig.VIETNAM; }
+        @Override public java.time.Clock withZone(java.time.ZoneId zone) { return java.time.Clock.fixed(instant(), zone); }
+        @Override public Instant instant() { return day.get().atTime(10, 0).atZone(getZone()).toInstant(); }
     }
 
     @Autowired protected com.rtms.repository.VetShiftRepository dutyRoster;

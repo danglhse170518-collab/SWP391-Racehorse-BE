@@ -71,7 +71,8 @@ public class VetTimetableService {
         }
         var dailyHorses = monitored.stream().filter(h -> {
             var p = plans.get(h.getId());
-            return p.mode() == TreatmentMonitoringPlan.Mode.DAILY || p.mode() == TreatmentMonitoringPlan.Mode.INTERVAL;
+            // Quan sát hằng ngày thuộc lịch Groom. Bác sĩ chỉ có lịch chuyên môn theo chu kỳ và tái khám.
+            return p.mode() == TreatmentMonitoringPlan.Mode.INTERVAL;
         }).toList();
         var closed = new HashSet<LocalDate>();
         holidays.findAllById(start.datesUntil(end.plusDays(1)).toList()).forEach(h -> closed.add(h.getDate()));
