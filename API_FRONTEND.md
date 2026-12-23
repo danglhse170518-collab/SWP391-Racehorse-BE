@@ -686,7 +686,7 @@ Xem [hướng dẫn triển khai FE](FE_FLOW_03.md) để biết từng vai trò
 | Bác sĩ lập phiếu | PATCH /api/medical-records/{id} | Trong 24 giờ, sửa các trường lâm sàng. Chỉ đổi mức độ của bệnh án mới nhất khi chưa hồi phục. Không điều chỉnh thuốc hay phí đã ghi |
 | Bác sĩ | POST /api/medical-records/{id}/notes | Thêm ghi chú bằng đối tượng có trường note, kể cả sau 24 giờ |
 
-Báo cáo Groom ưu tiên bác sĩ phụ trách ngựa nếu đang trực và khả dụng. Nếu người đó ngoài ca, bác sĩ đang trực nhận báo cáo. Nếu không có người trực khả dụng, hệ thống chỉ báo Manager. Bác sĩ không thể tiếp nhận hoặc đóng trực tiếp báo cáo OPEN khi ca trống (403). Dùng `canAcknowledge` từ `GET /api/incidents/{id}` để hiển thị nút Tiếp nhận theo quyền của tài khoản ở ca hiện tại. Khi tiếp nhận, bác sĩ chuyển báo cáo sang IN_PROGRESS và Groom nhận thông báo. Khi bác sĩ lưu bệnh án, hệ thống đóng báo cáo và gửi lại tình trạng, lưu ý, thông tin khóa tập và ngày tái khám nếu có.
+Báo cáo Groom ưu tiên bác sĩ phụ trách ngựa nếu đang trực và khả dụng. Nếu người đó ngoài ca, bác sĩ đang trực nhận báo cáo. Nếu không có người trực khả dụng, hệ thống chỉ báo Manager. Bác sĩ không thể tiếp nhận hoặc đóng trực tiếp báo cáo OPEN khi ca trống (403). Dùng `canAcknowledge` từ `GET /api/incidents/{id}` để hiển thị nút Tiếp nhận theo quyền của tài khoản ở ca hiện tại. Khi tiếp nhận, bác sĩ chuyển báo cáo sang IN_PROGRESS và Groom nhận thông báo. Khi bác sĩ lưu bệnh án, hệ thống đóng báo cáo và gửi thông báo cho Groom. Từ `GET /api/incidents/{id}`, Groom đã báo hoặc đang chăm ngựa xem lại `groomExam` gồm `diagnosis`, `injuryLocations` và `careWarning`.
 
 Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay supplyId bằng mã thuốc có tồn thực tế.
 
@@ -701,7 +701,6 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
   "lockReason": "Cần nghỉ tập đến khi tái khám",
   "treatmentPlan": "Theo dõi theo chỉ định của bác sĩ",
   "followUpDate": "2030-02-11",
-  "groomChecklist": ["Sưng chân trước bên trái"],
   "examFee": 150000,
   "medicines": [
     {"supplyId": 12, "quantity": 2, "durationDays": 2, "dosage": "Liều ghi trên phiếu mẫu", "instructions": "Dữ liệu thử"}
@@ -716,7 +715,7 @@ Ví dụ khám sự cố có kê thuốc và chủ động khóa tập. Thay sup
 
 ### Sức khỏe hằng ngày của Groom
 
-Xem [hướng dẫn tích hợp và mẫu JSON](FE_FLOW_03.md#phiếu-sức-khỏe-hằng-ngày-và-tái-khám). Áp dụng từ migration `V30__daily_health_checks.sql` nếu quản lý lược đồ bằng SQL.
+Xem [hướng dẫn tích hợp và mẫu JSON](FE_FLOW_03.md#phiếu-sức-khỏe-hằng-ngày-và-tái-khám). Nếu quản lý lược đồ bằng SQL, áp dụng `V30__daily_health_checks.sql` và `V31__incident_care_warning.sql`.
 
 | Endpoint | Người dùng và chức năng |
 |---|---|
@@ -724,7 +723,7 @@ Xem [hướng dẫn tích hợp và mẫu JSON](FE_FLOW_03.md#phiếu-sức-kh�
 | `POST /api/horses/{id}/daily-health-checks` | Groom ghi một lần/ngày, tự mở sự cố khi có bất thường. |
 | `GET /api/horses/{id}/daily-health-checks` | Groom đang chăm hoặc bác sĩ phụ trách đọc lịch sử, có phân trang. |
 
-Khi tiếp tục điều trị, gửi `followUpDate` và các mục chỉ định riêng trong `groomChecklist`. Chỉ định kéo dài đến khi thực sự tái khám. Bác sĩ có thể gửi `clearance` cùng `recovered=true` trong phiếu tái khám để mở khóa ngay. Không dùng phiếu Groom làm phiếu đánh giá của bác sĩ.
+Groom ghi năm mục chung mỗi ngày. Khi khám sự cố hoặc tiếp tục điều trị, bắt buộc gửi `followUpDate`. Bác sĩ phụ trách ngựa thực hiện tái khám. Bác sĩ có thể gửi `clearance` cùng `recovered=true` trong phiếu tái khám để mở khóa ngay. Không dùng phiếu Groom làm phiếu đánh giá của bác sĩ.
 
 ### Khóa tập và gỡ khóa
 
@@ -988,32 +987,11 @@ Sau khi lưu thành công, tải lại bệnh án, `GET /api/horses/{id}/monitor
 
 Nếu bệnh án điều trị mới nhất (INCIDENT hoặc FOLLOW_UP) có followUpDate, không hiển thị ngựa đó ở “Theo dõi điều trị hằng ngày”. Backend bỏ ngựa này khỏi patients, dailyChecks và các thẻ PRIMARY_CARE. Lịch FOLLOW_UP vẫn hiển thị theo ngày hẹn hoặc trong needsRescheduling nếu chưa có ca phù hợp. Nếu dailyChecks rỗng, ẩn cả tiêu đề và danh sách. Khi tái khám mà cần theo dõi thêm phải đặt ngày mới. Groom duy trì phiếu hằng ngày, kể cả khi quá hẹn. Lịch sử, checklist trong hồ sơ điều trị và kiểm tra điều kiện mở khóa vẫn giữ nguyên.
 
-## Kế hoạch theo dõi theo từng bệnh án
+## Ngày tái khám của từng bệnh án
 
-Khi gọi `POST /api/incidents/{id}/exam` hoặc `POST /api/horses/{id}/treatment-exams`, thêm trường `monitoring` vào dữ liệu khám. Ví dụ dưới đây minh họa riêng phần lịch.
+Khi khám sự cố qua `POST /api/incidents/{id}/exam` hoặc tái khám với `recovered=false` qua `POST /api/horses/{id}/treatment-exams`, gửi `followUpDate` ở cấp ngoài cùng, dạng `YYYY-MM-DD`. Ngày hẹn phải từ hôm nay theo giờ Việt Nam và khác Chủ nhật. Bác sĩ phụ trách ngựa thực hiện tái khám, kể cả khi một bác sĩ khác trực và tiếp nhận sự cố ban đầu.
 
-```json
-{
-  "monitoring": {
-    "mode": "INTERVAL",
-    "startDate": "2030-02-11",
-    "endDate": "2030-02-15",
-    "intervalDays": 2,
-    "shiftType": "MORNING",
-    "stage": "Phục hồi",
-    "note": "Ghi nhận thay đổi so với lần kiểm tra trước"
-  }
-}
-```
-
-| mode | Dữ liệu và cách hiển thị |
-|---|---|
-| DAILY | Dữ liệu theo dõi cũ. Không tạo lịch DAILY mới cho bác sĩ. Dùng phiếu Groom mỗi ngày và hẹn tái khám bằng APPOINTMENT. |
-| INTERVAL | Lịch chuyên môn riêng cho ca chưa có hẹn tái khám. Gửi startDate, endDate, shiftType và intervalDays nguyên từ 2. Không thay thế phiếu Groom. |
-| APPOINTMENT | Gửi followUpDate ở cấp ngoài monitoring. Chỉ hiện FOLLOW_UP vào ngày hẹn, có thể chọn ca. |
-| NONE | Dành cho ngựa không cần theo dõi hoặc đã được xác nhận hồi phục. |
-
-Không bắt đầu hoặc hẹn vào Chủ nhật. Lịch lặp bỏ qua Chủ nhật và giữ nguyên chu kỳ. Phiếu khám mới thay thế lịch hiện hành. Với ca theo dõi của Groom, gửi followUpDate kể cả khi bỏ trường monitoring. Chủ nhật Groom vẫn ghi phiếu.
+Phần hẹn chỉ có ô ngày. Không gửi `monitoring` hoặc `groomChecklist`. Khi xác nhận hồi phục, gửi `recovered=true` và bỏ ngày hẹn. Hệ thống vẫn đọc các lịch cũ có ca hoặc chu kỳ. Groom ghi năm mục chung mỗi ngày, kể cả Chủ nhật.
 
 Đọc `GET /api/horses/{id}/monitoring-plan` để lấy kế hoạch hiện hành và status. Dùng dailyChecks theo ngày và ca do máy chủ trả về. Không tự tạo thêm lịch theo danh sách ngựa. Kiểm tra needsRescheduling nếu không xếp được ca.
 

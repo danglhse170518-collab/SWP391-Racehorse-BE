@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Long> {
+    Optional<MedicalRecord> findFirstByIncidentIdAndHorse_IdAndExamTypeOrderByIdDesc(
+            Long incidentId, Long horseId, ExamType examType);
+
     boolean existsByHorse_IdAndExamTypeAndExamDateGreaterThanEqualAndExamDateLessThan(
             Long horseId, ExamType type, java.time.LocalDateTime start, java.time.LocalDateTime end);
 

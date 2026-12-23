@@ -172,32 +172,11 @@ Khi đổi tuần hoặc nhân viên, bỏ kết quả truy vấn cũ. Phân bi�
 
 Nếu bệnh án điều trị mới nhất (INCIDENT hoặc FOLLOW_UP) có followUpDate, không hiển thị ngựa đó ở “Theo dõi điều trị hằng ngày”. Backend bỏ ngựa này khỏi patients, dailyChecks và các thẻ PRIMARY_CARE. Lịch FOLLOW_UP vẫn hiển thị theo ngày hẹn hoặc trong needsRescheduling nếu chưa có ca phù hợp. Nếu dailyChecks rỗng, ẩn cả tiêu đề và danh sách. Khi tái khám mà cần theo dõi thêm phải đặt ngày mới. Groom duy trì phiếu hằng ngày, kể cả khi quá hẹn. Lịch sử, checklist trong hồ sơ điều trị và kiểm tra điều kiện mở khóa vẫn giữ nguyên.
 
-## Kế hoạch theo dõi theo từng bệnh án
+## Ngày tái khám của từng bệnh án
 
-Khi gọi `POST /api/incidents/{id}/exam` hoặc `POST /api/horses/{id}/treatment-exams`, thêm trường `monitoring` vào dữ liệu khám. Ví dụ dưới đây minh họa riêng phần lịch.
+Khi khám sự cố qua `POST /api/incidents/{id}/exam` hoặc tái khám với `recovered=false` qua `POST /api/horses/{id}/treatment-exams`, gửi `followUpDate` ở cấp ngoài cùng, dạng `YYYY-MM-DD`. Ngày hẹn phải từ hôm nay theo giờ Việt Nam và khác Chủ nhật. Bác sĩ phụ trách ngựa thực hiện tái khám, kể cả khi một bác sĩ khác trực và tiếp nhận sự cố ban đầu.
 
-```json
-{
-  "monitoring": {
-    "mode": "INTERVAL",
-    "startDate": "2030-02-11",
-    "endDate": "2030-02-15",
-    "intervalDays": 2,
-    "shiftType": "MORNING",
-    "stage": "Phục hồi",
-    "note": "Ghi nhận thay đổi so với lần kiểm tra trước"
-  }
-}
-```
-
-| mode | Dữ liệu và cách hiển thị |
-|---|---|
-| DAILY | Dữ liệu theo dõi cũ. Không tạo lịch DAILY mới cho bác sĩ. Dùng phiếu Groom mỗi ngày và hẹn tái khám bằng APPOINTMENT. |
-| INTERVAL | Lịch chuyên môn riêng cho ca chưa có hẹn tái khám. Gửi startDate, endDate, shiftType và intervalDays nguyên từ 2. Không thay thế phiếu Groom. |
-| APPOINTMENT | Gửi followUpDate ở cấp ngoài monitoring. Chỉ hiện FOLLOW_UP vào ngày hẹn, có thể chọn ca. |
-| NONE | Dành cho ngựa không cần theo dõi hoặc đã được xác nhận hồi phục. |
-
-Không bắt đầu hoặc hẹn vào Chủ nhật. Lịch lặp bỏ qua Chủ nhật và giữ nguyên chu kỳ. Phiếu khám mới thay thế lịch hiện hành. Với ca theo dõi của Groom, gửi followUpDate kể cả khi bỏ trường monitoring. Chủ nhật Groom vẫn ghi phiếu.
+Phần hẹn chỉ có ô ngày. Không gửi `monitoring` hoặc `groomChecklist`. Khi xác nhận hồi phục, gửi `recovered=true` và bỏ ngày hẹn. Hệ thống vẫn đọc các lịch cũ có ca hoặc chu kỳ. Groom ghi năm mục chung mỗi ngày, kể cả Chủ nhật.
 
 Đọc `GET /api/horses/{id}/monitoring-plan` để lấy kế hoạch hiện hành và status. Dùng dailyChecks theo ngày và ca do máy chủ trả về. Không tự tạo thêm lịch theo danh sách ngựa. Kiểm tra needsRescheduling nếu không xếp được ca.
 

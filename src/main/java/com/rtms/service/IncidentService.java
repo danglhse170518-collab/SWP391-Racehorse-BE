@@ -9,6 +9,7 @@ import com.rtms.entity.Horse;
 import com.rtms.entity.Incident;
 import com.rtms.entity.IncidentPhoto;
 import com.rtms.entity.User;
+import com.rtms.entity.enums.ExamType;
 import com.rtms.entity.enums.IncidentStatus;
 import com.rtms.entity.enums.IncidentType;
 import com.rtms.entity.enums.LifeStatus;
@@ -16,6 +17,7 @@ import com.rtms.entity.enums.RoleCode;
 import com.rtms.exception.ApiException;
 import com.rtms.repository.IncidentRepository;
 import com.rtms.repository.HorseRepository;
+import com.rtms.repository.MedicalRecordRepository;
 import com.rtms.repository.NotificationRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
@@ -45,6 +47,7 @@ public class IncidentService {
 
     private final VetDutyService duty;
     private final IncidentRepository incidentRepository;
+    private final MedicalRecordRepository medicalRecords;
     private final HorseService horseService;
     private final HorseRepository horses;
     private final UserRepository userRepository;
@@ -172,7 +175,8 @@ public class IncidentService {
         List<Long> cared = new java.util.ArrayList<>(List.of(-1L));
         if (groomId != null) GroomAssignmentService.horsesCaredToday(groomId).forEach(h -> cared.add(h.getId()));
         return PageResponse.of(incidentRepository.search(status, horseId, urgent, groomId, cared,
-                PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100))), IncidentResponse::from);
+                PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100))),
+                i -> groomId == null ? IncidentResponse.from(i) : IncidentResponse.forGroom(i, null));
     }
 
     @Transactional(readOnly = true)
@@ -180,7 +184,24 @@ public class IncidentService {
         Incident incident = readable(me, id);
         boolean canAcknowledge = me.role() == RoleCode.VETERINARIAN && incident.getStatus() == IncidentStatus.OPEN
                 && duty.canRespond(incident, me.id());
+        if (me.role() == RoleCode.GROOM && incident.getStatus() == IncidentStatus.CLOSED) {
+            var exam = medicalRecords.findFirstByIncidentIdAndHorse_IdAndExamTypeOrderByIdDesc(
+                            id, incident.getHorse().getId(), ExamType.INCIDENT)
+                    .map(record -> new IncidentResponse.GroomExam(record.getDiagnosis(), record.getInjuryLocations(),
+                            record.getCareWarning() != null ? record.getCareWarning() : legacyCareWarning(incident)))
+                    .orElse(null);
+            return IncidentResponse.forGroom(incident, exam);
+        }
         return IncidentResponse.from(incident, canAcknowledge);
+    }
+
+    // Trước V31, lời dặn được ghép vào cuối ghi chú đóng sự cố.
+    private static String legacyCareWarning(Incident incident) {
+        String note = incident.getHandlingNote();
+        String marker = " Lưu ý của bác sĩ: ";
+        if (note == null || !note.startsWith("Đã khám và lập bệnh án số ")) return null;
+        int start = note.indexOf(marker);
+        return start < 0 ? null : note.substring(start + marker.length()).strip();
     }
 
     /** Bác sĩ nhận xử lý: báo lại cho Groom đã báo. */

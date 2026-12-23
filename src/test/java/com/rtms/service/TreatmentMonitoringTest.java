@@ -23,9 +23,7 @@ class TreatmentMonitoringTest extends TrainingTestBase {
     }
 
     @Test void intervalIsBoundedAndFollowsSelectedShift() throws Exception {
-        assess("""
-                "monitoring":{"mode":"INTERVAL","startDate":"%s","endDate":"%s","intervalDays":2,"shiftType":"AFTERNOON"}
-                """.formatted(TODAY, TODAY.plusDays(8)));
+        legacyPlan(TreatmentMonitoringPlan.Mode.INTERVAL, ShiftType.AFTERNOON, 2, TODAY.plusDays(8));
         var week = schedule.week(TODAY, null, auth(vet));
         assertThat(week.dailyChecks()).extracting(InjuryCheckService.Daily::date).containsExactly(TODAY, FRIDAY);
         assertThat(week.slots().stream().filter(s -> s.tasks().stream().anyMatch(x -> x.type().equals("PRIMARY_CARE"))))
@@ -36,11 +34,15 @@ class TreatmentMonitoringTest extends TrainingTestBase {
 
     // Mô phỏng kế hoạch hằng ngày đã lưu trước khi chuyển việc ghi nhận sang Groom.
     private void legacyDailyPlan(ShiftType shift) {
+        legacyPlan(TreatmentMonitoringPlan.Mode.DAILY, shift, 1, FRIDAY);
+    }
+
+    private void legacyPlan(TreatmentMonitoringPlan.Mode mode, ShiftType shift, int days, LocalDate end) {
         horse.setTreatmentFollowUp(true);
         var exam = medicalRecords.save(MedicalRecord.builder().horse(horse).vet(vet).examType(ExamType.INCIDENT)
                 .examDate(TODAY.atTime(9, 0)).diagnosis("Theo dõi").build());
-        planRepo.save(TreatmentMonitoringPlan.builder().record(exam).mode(TreatmentMonitoringPlan.Mode.DAILY)
-                .startDate(TODAY).endDate(FRIDAY).intervalDays(1).shiftType(shift).build());
+        planRepo.save(TreatmentMonitoringPlan.builder().record(exam).mode(mode)
+                .startDate(TODAY).endDate(end).intervalDays(days).shiftType(shift).build());
     }
 
     @Test void expiredPlansAlertOnlyOnceAndDoNotClearHorse() {
@@ -62,19 +64,23 @@ class TreatmentMonitoringTest extends TrainingTestBase {
 
     @Test void appointmentReplacesDailyTasksAndBecomesOverdue() throws Exception {
         assess("""
-                "followUpDate":"%s","monitoring":{"mode":"APPOINTMENT","shiftType":"MORNING"}
+                "followUpDate":"%s"
                 """.formatted(THURSDAY));
         assertThat(schedule.week(TODAY, null, auth(vet)).dailyChecks()).isEmpty();
+        assertThat(monitoring.current(horse.getId()).mode()).isEqualTo(TreatmentMonitoringPlan.Mode.APPOINTMENT);
+        assertThat(monitoring.current(horse.getId()).shiftType()).isNull();
         monitoring.latest(horse.getId()).setFollowUpDate(TODAY.minusDays(1));
         assertThat(schedule.week(TODAY, null, auth(vet)).attention()).anyMatch(t -> t.type().equals("OVERDUE"));
     }
 
     @Test void appointmentCannotBeCompletedBeforeTheScheduledShift() throws Exception {
         assess("""
-                "followUpDate":"%s","monitoring":{"mode":"APPOINTMENT","shiftType":"AFTERNOON"}
+                "followUpDate":"%s"
                 """.formatted(TODAY));
+        planRepo.save(TreatmentMonitoringPlan.builder().record(monitoring.latest(horse.getId()))
+                .mode(TreatmentMonitoringPlan.Mode.APPOINTMENT).shiftType(ShiftType.AFTERNOON).build());
         var request = json.readValue("""
-                {"diagnosis":"Test","recovered":true,"monitoring":{"mode":"NONE"}}
+                {"diagnosis":"Test","recovered":true}
                 """, TreatmentExamRequest.class);
         assertThatThrownBy(() -> treatment.record(horse.getId(), auth(vet), request))
                 .isInstanceOf(ApiException.class).hasMessageContaining("Chưa đến");
@@ -89,7 +95,7 @@ class TreatmentMonitoringTest extends TrainingTestBase {
 
     @Test void appointmentHasNoOrdinaryChecklist() throws Exception {
         assess("""
-                "followUpDate":"%s","monitoring":{"mode":"APPOINTMENT","shiftType":"MORNING"}
+                "followUpDate":"%s"
                 """.formatted(THURSDAY));
         assertThatThrownBy(() -> injuryChecks.submit(horse.getId(), vet.getId(), clearChecklist()))
                 .isInstanceOf(ApiException.class);
@@ -98,9 +104,7 @@ class TreatmentMonitoringTest extends TrainingTestBase {
     }
 
     @Test void currentCheckCannotBeDuplicatedAndIntervalSkipsSunday() throws Exception {
-        assess("""
-                "monitoring":{"mode":"INTERVAL","startDate":"%s","endDate":"%s","intervalDays":2,"shiftType":"MORNING"}
-                """.formatted(TODAY, TODAY.plusDays(8)));
+        legacyPlan(TreatmentMonitoringPlan.Mode.INTERVAL, ShiftType.MORNING, 2, TODAY.plusDays(8));
         var id = horse.getId();
         var check = injuryChecks.submit(id, vet.getId(), clearChecklist());
         assertThat(monitoring.current(id).nextCheckDate()).isEqualTo(FRIDAY);
@@ -116,9 +120,7 @@ class TreatmentMonitoringTest extends TrainingTestBase {
     }
 
     @Test void intervalGapCannotBeFilledAndNextDateSkipsSunday() throws Exception {
-        assess("""
-                "monitoring":{"mode":"INTERVAL","startDate":"%s","endDate":"%s","intervalDays":5,"shiftType":"MORNING"}
-                """.formatted(TODAY, TODAY.plusDays(10)));
+        legacyPlan(TreatmentMonitoringPlan.Mode.INTERVAL, ShiftType.MORNING, 5, TODAY.plusDays(10));
         var plan = monitoring.plan(monitoring.latest(horse.getId()));
         org.springframework.test.util.ReflectionTestUtils.setField(plan, "startDate", TODAY.minusDays(1));
         assertThat(monitoring.current(horse.getId()).nextCheckDate()).isEqualTo(TODAY.plusDays(9));
@@ -129,6 +131,12 @@ class TreatmentMonitoringTest extends TrainingTestBase {
     @Test void newDailyVetPlanCannotReplaceTheAppointment() {
         assertThatThrownBy(() -> assess("""
                 "monitoring":{"mode":"DAILY","startDate":"%s","endDate":"%s","shiftType":"MORNING"}
+                """.formatted(TODAY, FRIDAY))).isInstanceOf(ApiException.class).hasMessageContaining("tái khám");
+    }
+
+    @Test void intervalCannotReplaceTheAppointment() {
+        assertThatThrownBy(() -> assess("""
+                "monitoring":{"mode":"INTERVAL","startDate":"%s","endDate":"%s","intervalDays":2,"shiftType":"MORNING"}
                 """.formatted(TODAY, FRIDAY))).isInstanceOf(ApiException.class).hasMessageContaining("tái khám");
     }
 

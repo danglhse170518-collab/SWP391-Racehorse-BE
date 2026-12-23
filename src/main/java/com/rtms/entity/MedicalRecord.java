@@ -67,6 +67,9 @@ public class MedicalRecord {
     @Column(length = 1000)
     private String diagnosis;
 
+    @Column(name = "care_warning", length = 250)
+    private String careWarning;
+
     @Column(name = "injury_location", length = 50)
     @Setter(AccessLevel.NONE)
     private String injuryLocation;
