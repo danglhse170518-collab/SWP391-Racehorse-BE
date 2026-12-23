@@ -96,6 +96,34 @@ class HorseControllerTest {
         return ownerId;
     }
 
+    @Autowired
+    com.rtms.repository.HorseAdmissionRepository admissions;
+
+    @Test
+    void dashboardIsManagerOnlyAndLimitsPreviewsWithoutLosingTotals() throws Exception {
+        var manager = as(RoleCode.CLUB_MANAGER, 1L);
+        String base = "/api/manager/dashboard/";
+        for (String part : java.util.List.of("totals", "stalls", "admissions")) {
+            mvc.perform(get(base + part).with(as(RoleCode.HORSE_OWNER, ownerId())))
+                    .andExpect(status().isForbidden());
+        }
+        var horse = horses.saveAndFlush(Horse.builder().name("Dashboard").sex(HorseSex.MALE)
+                .owner(users.getReferenceById(ownerId())).lifeStatus(LifeStatus.ACTIVE).build());
+        for (int i = 0; i < 4; i++) {
+            admissions.saveAndFlush(com.rtms.entity.HorseAdmission.builder().horse(horse)
+                    .status(com.rtms.entity.enums.AdmissionStatus.SUBMITTED)
+                    .submittedAt(java.time.LocalDateTime.of(2026, 1, 1, 8, i)).build());
+        }
+        mvc.perform(get(base + "totals").with(manager)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeHorses").value(Matchers.greaterThan(0)))
+                .andExpect(jsonPath("$.accounts").value(users.count() - 1));
+        mvc.perform(get(base + "stalls").with(manager)).andExpect(status().isOk())
+                .andExpect(jsonPath("$").isMap());
+        mvc.perform(get(base + "admissions").with(manager)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].total").value(4))
+                .andExpect(jsonPath("$[0].horseName").value("Dashboard"));
+    }
     @MockitoBean
     CloudinaryService cloudinary;
 

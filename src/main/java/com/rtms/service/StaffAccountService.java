@@ -376,7 +376,7 @@ public class StaffAccountService {
     }
 
     /** Quản lý gốc (ADMIN_EMAIL) không hiện trong danh sách nhân sự; vẫn đăng nhập và làm việc bình thường. */
-    private String hiddenAccount() {
+    String hiddenAccount() {
         String email = appProperties.seed() == null ? null : appProperties.seed().adminEmail();
         return email == null || email.isBlank() ? null : email.trim().toLowerCase(Locale.ROOT);
     }
