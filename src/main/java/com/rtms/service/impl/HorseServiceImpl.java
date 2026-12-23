@@ -33,6 +33,7 @@ import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
 import com.rtms.service.AdmissionService;
 import com.rtms.service.CloudinaryService;
+import com.rtms.service.HorseCodeService;
 import com.rtms.service.HorseService;
 import com.rtms.service.HorseTreatmentService;
 import jakarta.persistence.criteria.Predicate;
@@ -63,6 +64,7 @@ public class HorseServiceImpl implements HorseService {
     private static final Set<LifeStatus> IN_CARE = EnumSet.of(LifeStatus.ACTIVE, LifeStatus.PENDING_ADMISSION);
 
     private final HorseRepository horses;
+    private final HorseCodeService horseCodes;
     private final UserRepository users;
     private final HorseDocumentRepository documents;
     private final com.rtms.repository.CareTaskRepository careTasks;
@@ -271,11 +273,8 @@ public class HorseServiceImpl implements HorseService {
         apply(h, r, user);
         h.setLifeStatus(LifeStatus.PENDING_ADMISSION);
         h.setRegistrationStatus(HorseRegistrationStatus.DRAFT);
+        h.setCode(horseCodes.nextCode());
         horses.saveAndFlush(h);
-        if (h.getId() > 9999999) {
-            throw ApiException.conflict("Đã vượt giới hạn mã ngựa.");
-        }
-        h.setCode(String.format("HR-%04d", h.getId()));
         return HorseResponse.from(h);
     }
 

@@ -30,6 +30,7 @@ import java.util.Set;
 public class DossierHorseService {
 
     private final HorseRepository horseRepository;
+    private final HorseCodeService horseCodes;
     private final PreviousRaceRecordRepository previousRaceRepository;
 
     @Transactional(readOnly = true)
@@ -44,7 +45,7 @@ public class DossierHorseService {
         if (chip != null && horseRepository.existsByMicrochipId(chip)) {
             throw ApiException.conflict("Số microchip " + chip + " đã có trong hệ thống.");
         }
-        Horse horse = Horse.builder()
+        Horse horse = Horse.builder().code(horseCodes.nextCode())
                 .owner(owner)
                 .lifeStatus(LifeStatus.PENDING_ADMISSION)
                 .registrationStatus(HorseRegistrationStatus.DRAFT)
@@ -52,7 +53,6 @@ public class DossierHorseService {
                 .build();
         applyProfile(horse, req);
         horse = horseRepository.save(horse);
-        horse.setCode(String.format("HR-%04d", horse.getId()));
         // Bố mẹ gán sau khi ngựa có id để kiểm tra vòng lặp phả hệ.
         horse.setSire(resolveParent(req.sire(), HorseSex.MALE, horse));
         horse.setDam(resolveParent(req.dam(), HorseSex.FEMALE, horse));
@@ -126,14 +126,13 @@ public class DossierHorseService {
             // Số trên giấy có thể trùng giữa các đơn vị cấp. Chỉ dùng lại bố/mẹ đã gắn với hồ sơ này.
             if (parent == null || parent.isDeleted() || !parent.isExternal()
                     || !name.equals(parent.getName()) || !Objects.equals(regNo, parent.getRegistrationNo())) {
-                parent = horseRepository.save(Horse.builder()
+                parent = horseRepository.save(Horse.builder().code(horseCodes.nextCode())
                         .name(name)
                         .registrationNo(regNo)
                         .sex(requiredSex)
                         .external(true)
                         .lifeStatus(LifeStatus.EXTERNAL)
                         .build());
-                parent.setCode(String.format("HR-%04d", parent.getId()));
             } else if (parent.getSex() != requiredSex) {
                 throw ApiException.badRequest(label + (requiredSex == HorseSex.MALE
                         ? " phải là ngựa đực." : " phải là ngựa cái."));
