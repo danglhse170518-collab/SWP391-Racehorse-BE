@@ -250,22 +250,6 @@ Trong my.payos.vn, đặt Webhook URL là `https://<backend>/api/package-payment
 `CORS_ORIGINS`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_PHONE` (10 số, mặc định `0900000000`), `SEED_DEMO_DATA`, `PORT`,
 `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (lưu ảnh và tệp).
 
-### Nhiều backend dùng chung một database
-
-Chỉ định một backend chạy các tác vụ định kỳ. Trên các máy còn lại, truyền
-`SPRING_PROFILES_ACTIVE=shared-db` vào tiến trình backend. Với Docker, đặt dòng này
-trong `.env` riêng của máy rồi truyền file bằng `docker run --env-file .env ...`
-hoặc khai báo `env_file: .env` cho service backend trong Compose. Không commit `.env`.
-
-Với `shared-db`, Hibernate kiểm tra cấu trúc bảng (`validate`). Database cần có
-sẵn các bảng đúng phiên bản. Backend bỏ qua khởi tạo dữ liệu, bổ sung dữ liệu
-huấn luyện, chạy bù khi khởi động và các tác vụ theo lịch. Người dùng vẫn có thể
-đăng nhập và thay đổi dữ liệu chung qua API theo quyền được cấp.
-
-Backend phụ trách lịch chạy giữ profile mặc định. Khi dùng database chung, đặt
-`DDL_AUTO=validate` và tắt các biến `SEED_DEMO_*` trên máy đó. Các tác vụ khởi tạo
-khác của profile mặc định vẫn chạy.
-
 ## Test
 
 `mvn test` (dùng H2 trong bộ nhớ, không cần MySQL).
