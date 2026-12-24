@@ -3,6 +3,7 @@ package com.rtms.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -12,6 +13,7 @@ import java.time.LocalDate;
 /** Các job nền của Flow 02. Tách khỏi service để mỗi lần gọi đều đi qua transaction của service. */
 @Slf4j
 @Component
+@Profile("!shared-db")
 @RequiredArgsConstructor
 public class TrainingJobs {
 

@@ -12,6 +12,7 @@ import com.rtms.repository.SupplyStockRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +32,11 @@ class DemoSeedTest {
     @Autowired com.rtms.repository.UserRepository users;
     @Autowired DataInitializer initializer;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void defaultProfileSchedulesJobs(@Autowired ScheduledAnnotationBeanPostProcessor scheduler) {
+        assertThat(scheduler.getScheduledTasks()).isNotEmpty();
+    }
 
     private com.rtms.entity.CareTask task(com.rtms.entity.Horse horse, com.rtms.entity.enums.CareTaskType type,
                                           com.rtms.entity.enums.CareTaskStatus status, int daysAgo) {
