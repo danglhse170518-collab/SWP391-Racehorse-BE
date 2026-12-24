@@ -7,10 +7,10 @@
 Mọi ngựa đang ở CLB đều được kiểm tra, kể cả Chủ nhật. Phiếu thuộc về ngựa và ngày theo giờ Việt Nam. Groom trực thay nhận việc của Groom chính. Không ghi bù hoặc ghi trước. Khi đổi người chăm trong ngày, phiếu đã ghi vẫn được tính.
 
 1. Gọi `GET /api/groom/daily-health-checks`. Mỗi phần tử trả `horseId`, `horseName`, `horseCode`, `checkDate`, `recordId`, `followUpDate`, `labels` và `completed`. Nếu đã có `completed` thì hiển thị phiếu đã ghi. Nếu chưa, dựng biểu mẫu từ đúng các nhãn trong `labels`.
-2. Gọi `POST /api/horses/{id}/daily-health-checks` với ngày, mã bệnh án và các nhãn vừa nhận. Mẫu chung gồm năm mục. Ngựa được chỉ định theo dõi có thêm các mục của bác sĩ. Chỉ gửi `incidentType` khi có bất thường.
-3. Khi lưu thành công (201), tải lại lịch Groom. Không gọi thêm API báo sự cố cho cùng phiếu. Khi nhận 409, tải lại mẫu vì có thể vừa đổi chỉ định hoặc đã có người ghi.
+2. Gọi `POST /api/horses/{id}/daily-health-checks` với ngày, mã bệnh án và các nhãn vừa nhận. Mọi ngựa đều dùng năm mục chung. Chỉ gửi `incidentType` khi có bất thường.
+3. Khi lưu thành công (201), tải lại lịch Groom. Không gọi thêm API báo sự cố cho cùng phiếu. Khi nhận 409, tải lại mẫu vì có thể vừa có bệnh án mới hoặc đã có người ghi.
 
-Ví dụ phiếu có một mục bổ sung do bác sĩ chỉ định
+Ví dụ Groom phát hiện bất thường khi ngựa vận động
 
 ```json
 {
@@ -22,31 +22,44 @@ Ví dụ phiếu có một mục bổ sung do bác sĩ chỉ định
     {"label": "Hành vi", "finding": "NORMAL"},
     {"label": "Vùng tổn thương", "finding": "NORMAL"},
     {"label": "Dấu hiệu đau", "finding": "NORMAL"},
-    {"label": "Vận động", "finding": "ABNORMAL", "note": "Đi không đều"},
-    {"label": "Sưng chân trước bên trái", "finding": "NORMAL"}
+    {"label": "Vận động", "finding": "ABNORMAL", "note": "Đi không đều"}
   ]
 }
 ```
 
 Mỗi nhãn xuất hiện đúng một lần. `NORMAL` là bình thường, `ABNORMAL` là bất thường, `NOT_ASSESSED` là chưa kiểm tra được và cần ghi lý do trong `note` (tối đa 500 ký tự). Chỉ cần một mục bất thường là hệ thống tạo **một sự cố duy nhất** cho cả phiếu, trả `incidentId` và báo bác sĩ trực. Khi không có bác sĩ trực, Manager nhận thông báo. Nếu bỏ loại sự cố, hệ thống dùng `OTHER`. Các loại `FEVER` và `COLIC_SIGNS` vẫn đi theo luồng khẩn. Phiếu Groom không thay đổi trạng thái sức khỏe hoặc khóa tập.
 
-### Bác sĩ khám và chỉ định theo dõi
+### Groom xem lại kết quả theo sự cố
 
-Khi khám sự cố, gửi `POST /api/incidents/{incidentId}/exam`. Nếu cần theo dõi hoặc khóa tập, phải hẹn ngày tái khám. Bác sĩ phụ trách và Groom đang chăm xem nhật ký qua `GET /api/horses/{id}/daily-health-checks?page=0&size=20`. Kết quả trả từ ngày mới nhất, gồm người ghi, thời điểm, mã bệnh án, các mục và mã sự cố nếu có.
+Từ thông báo, danh sách sự cố hoặc phiếu có `incidentId`, mở `/groom/incidents?incidentId={id}`. Sau khi bác sĩ lưu bệnh án, `GET /api/incidents/{id}` trả thêm `groomExam` cho Groom đã báo hoặc đang chăm ngựa. Kết quả gắn với sự cố này và vẫn xem được sau khi đọc thông báo.
 
-Khi tái khám, bác sĩ phụ trách gọi `POST /api/horses/{id}/treatment-exams` sau khi đến ngày và ca đã hẹn. Nếu cần theo dõi thêm, gửi ngày mới và danh sách mục tiếp theo, ví dụ
+```json
+{
+  "groomExam": {
+    "diagnosis": "Chấn thương chân trước",
+    "injuryLocations": ["Chân trước bên trái", "Vai"],
+    "careWarning": "Báo lại khi tình trạng thay đổi"
+  }
+}
+```
+
+Hiển thị ba mục trên. Nếu không có vị trí chấn thương hoặc lời dặn, hiển thị trạng thái trống tương ứng. Với sự cố đóng thủ công, hiển thị `handlingNote` nếu có. Khi quản lý lược đồ bằng SQL, áp dụng `database/mysql/V31__incident_care_warning.sql` sau V30.
+
+### Bác sĩ khám và hẹn ngày tái khám
+
+Bác sĩ tiếp nhận sự cố gửi `POST /api/incidents/{incidentId}/exam` kèm ngày tái khám bắt buộc, kể cả khi kết luận đủ điều kiện tập. Bác sĩ có thể nhập `careWarning` cho Groom. Bác sĩ phụ trách ngựa và Groom đang chăm có thể xem nhật ký qua `GET /api/horses/{id}/daily-health-checks?page=0&size=20`.
+
+Đến ngày hẹn, **bác sĩ phụ trách ngựa** gọi `POST /api/horses/{id}/treatment-exams`. Nếu cần tiếp tục theo dõi, hẹn ngày mới. Ví dụ
 
 ```json
 {
   "diagnosis": "Tiếp tục theo dõi chân trước",
   "recovered": false,
-  "followUpDate": "2030-02-11",
-  "monitoring": {"mode": "APPOINTMENT", "shiftType": "MORNING"},
-  "groomChecklist": ["Sưng chân trước bên trái", "Phản ứng khi đi bộ"]
+  "followUpDate": "2030-02-11"
 }
 ```
 
-`groomChecklist` dùng được khi khám sự cố và tái khám. Tối đa 30 nhãn riêng, mỗi nhãn tối đa 120 ký tự và không trùng nhãn chung. Mỗi lần khám thay thế danh sách cũ. Muốn giữ các mục cũ thì gửi lại chúng. Nếu quá hẹn, Groom vẫn theo dõi đến khi bác sĩ khám thực tế. Phiếu đã lưu trong ngày giữ nguyên kể cả khi đổi chỉ định. Ngày hôm sau áp dụng danh sách mới. Nhật ký cũ giữ nguyên nội dung.
+Phần hẹn chỉ có ngày tái khám. Nếu quá hẹn, Groom vẫn ghi đủ năm mục hằng ngày đến khi bác sĩ khám thực tế. Phiếu đã lưu và nhật ký cũ giữ nguyên nội dung.
 
 ### Xác nhận hồi phục và mở khóa trong cùng lần khám
 
@@ -102,7 +115,7 @@ Chỉ bác sĩ có nút ghi bệnh án, kê đơn, sửa phiếu, thêm ghi chú
 - [ ] Khi Groom xác nhận việc chăm sóc qua `POST /api/care-tasks/{id}/confirm` với `abnormal: true`, hệ thống tạo báo cáo từ loại việc và `note`. Không gửi thêm báo cáo cho cùng lần xác nhận.
 - [ ] Hiện thông báo trong ứng dụng cho bác sĩ phụ trách. Nếu ngựa chưa có bác sĩ phụ trách đang hoạt động, hệ thống báo cho tất cả bác sĩ đang hoạt động. Nếu không có người nhận, hiện lỗi `409` và giữ nội dung để gửi lại.
 - [ ] Groom và bác sĩ tải `GET /api/incidents/notifications?page=0&size=5`. Hiện số chưa đọc từ `totalItems`. Khi bấm **Mở báo cáo**, lấy mã ở cuối `link` để gọi `GET /api/incidents/{incidentId}`. Khi mở thành công, gọi `POST /api/notifications/{notificationId}/read`. Trang demo làm mới thông báo mỗi 30 giây.
-- [ ] Dùng `GET /api/incidents` và `GET /api/incidents/{incidentId}`. Giữ thứ tự ưu tiên của API. Hiện `typeLabel`, `statusLabel`, ảnh, người báo, thời điểm báo, `handledByName` và `handlingNote`. Groom chỉ xem sự cố mình báo hoặc thuộc ngựa mình chăm.
+- [ ] Dùng `GET /api/incidents` và `GET /api/incidents/{incidentId}`. Giữ thứ tự ưu tiên của API. Hiện `typeLabel`, `statusLabel`, ảnh, người báo, thời điểm báo, `handledByName` và `handlingNote`. Groom chỉ xem sự cố mình báo hoặc thuộc ngựa mình chăm. Khi có `groomExam`, hiển thị chẩn đoán, vị trí chấn thương và lưu ý của bác sĩ.
 
 | Trạng thái | Thao tác dành cho bác sĩ |
 |---|---|
@@ -121,7 +134,7 @@ Groom nhận thông báo khi bác sĩ tiếp nhận. Lưu phiếu khám thành c
 | `severity`, `injuryLocations` | Cho chọn nhiều vị trí từ `GET /api/treatment/injury-locations` và một mức độ chung cho phiếu. Gửi mảng tên, ví dụ `["Chân trước bên trái","Vai"]`. Bỏ chọn chấn thương thì bỏ mức độ và gửi `[]`. |
 | `healthStatus` | Khám sự cố không có chấn thương mới cho chọn `ELIGIBLE` hoặc `MONITORING`. Nếu có mức độ, hiển thị kết quả do máy chủ tính. |
 | `weightKg`, `examFee` | Tùy chọn. Cân nặng 50–1.500 kg, tối đa một chữ số thập phân. Phí khám là số nguyên không âm theo VND. |
-| `followUpDate`, `groomChecklist` | Khi cần theo dõi, chọn ngày tái khám từ hôm nay, trừ Chủ nhật, dạng `YYYY-MM-DD`. Có thể bổ sung các mục cần Groom ghi nhận. |
+| `followUpDate` | Bắt buộc khi khám sự cố hoặc tái khám chưa hồi phục. Chọn ngày từ hôm nay, trừ Chủ nhật, dạng `YYYY-MM-DD`. |
 | `placeLock`, `lockReason` | Khi chủ động chọn khóa tập, bắt buộc nhập lý do từ 1 đến 500 ký tự. Mức `SEVERE` tự bật khóa, mặc định lý do là “Chấn thương nặng”. |
 | `careWarning` | Chỉ hiện khi khám báo cáo. Tối đa 250 ký tự. Gửi lưu ý cho Groom độc lập với lựa chọn khóa tập. Không đưa chẩn đoán và đơn thuốc vào thông báo. |
 | `recovered` | Chỉ hiện khi tái khám. Bắt buộc chọn đã hồi phục hoặc cần tiếp tục theo dõi. Khi chọn đã hồi phục, bỏ mức độ, vị trí, ngày hẹn và đặt `placeLock=false`. |

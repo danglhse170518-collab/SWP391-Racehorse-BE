@@ -36,7 +36,7 @@ public class DailyHealthCheckService {
     public record Item(@NotBlank @Size(max = 120) String label, @NotNull Finding finding,
                        @Size(max = 500) String note) {}
     public record Form(@NotNull LocalDate checkDate, Long recordId,
-                       @NotNull @Size(min = 5, max = 35) List<@NotNull @Valid Item> items, IncidentType incidentType) {}
+                       @NotNull @Size(min = 5, max = 5) List<@NotNull @Valid Item> items, IncidentType incidentType) {}
     public record Entry(Long id, Long horseId, Long groomId, String groomName, LocalDate checkDate,
                         LocalDateTime checkedAt, Long recordId, List<Item> items, Long incidentId) {
         static Entry from(DailyHealthCheck check) {
@@ -49,27 +49,12 @@ public class DailyHealthCheckService {
     public record Today(Long horseId, String horseName, String horseCode, LocalDate checkDate,
                         Long recordId, LocalDate followUpDate, List<String> labels, Entry completed) {}
 
-    static List<String> additionalLabels(List<String> labels) {
-        if (labels == null) return List.of();
-        var seen = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
-        seen.addAll(COMMON);
-        var result = new ArrayList<String>();
-        for (String raw : labels) {
-            String label = raw.strip().replaceAll("\\s+", " ");
-            if (!seen.add(label)) throw ApiException.badRequest("Trùng mục kiểm tra sức khỏe: " + label);
-            result.add(label);
-        }
-        return result;
-    }
-
     private Today task(Horse horse, LocalDate date) {
         var exam = HorseTreatmentService.needsFollowUp(horse) ? monitoring.latest(horse.getId()) : null;
         if (exam != null && Boolean.TRUE.equals(exam.getRecovered())) exam = null;
-        var labels = new ArrayList<>(COMMON);
-        if (exam != null) labels.addAll(exam.getGroomChecklist());
         var completed = checks.findByHorse_IdAndCheckDate(horse.getId(), date).map(Entry::from).orElse(null);
         return new Today(horse.getId(), horse.getName(), horse.getCode(), date, exam == null ? null : exam.getId(),
-                exam == null ? null : exam.getFollowUpDate(), labels, completed);
+                exam == null ? null : exam.getFollowUpDate(), COMMON, completed);
     }
 
     public List<Today> today(AuthUser me) {
@@ -107,7 +92,7 @@ public class DailyHealthCheckService {
         var current = task(horse, date);
         if (current.completed() != null) throw ApiException.conflict("Ngựa này đã có phiếu sức khỏe hôm nay.");
         if (!Objects.equals(current.recordId(), form.recordId())) {
-            throw ApiException.conflict("Chỉ định đã thay đổi. Vui lòng tải lại phiếu.");
+            throw ApiException.conflict("Bệnh án đã thay đổi. Vui lòng tải lại phiếu.");
         }
         var remaining = new HashSet<>(current.labels());
         var answers = new ArrayList<InjuryCheck.Item>();

@@ -1,6 +1,5 @@
 package com.rtms.service;
 
-import com.rtms.dto.request.TreatmentExamRequest.Monitoring;
 import com.rtms.entity.*;
 import com.rtms.entity.TreatmentMonitoringPlan.Mode;
 import com.rtms.entity.enums.*;
@@ -128,39 +127,5 @@ public class TreatmentMonitoringService {
         var schedule = plan(exam);
         return schedule == null || schedule.getShiftType() == null
                 || !now.toLocalTime().isBefore(schedule.getShiftType().start());
-    }
-
-    void save(MedicalRecord exam, Monitoring req) {
-        if (req == null) return;
-        var horse = exam.getHorse();
-        var mode = req.mode();
-        var date = exam.getFollowUpDate();
-        if ((mode == Mode.APPOINTMENT) != (date != null)) {
-            throw ApiException.badRequest("Chỉ hình thức hẹn tái khám mới được và phải có ngày hẹn.");
-        }
-        if (Boolean.TRUE.equals(exam.getRecovered()) && mode != Mode.NONE) {
-            throw ApiException.badRequest("Phiếu hồi phục không kèm kế hoạch điều trị mới.");
-        }
-        if (mode == Mode.NONE && (HorseTreatmentService.needsFollowUp(horse)
-                || locks.isLocked(horse) && !Boolean.TRUE.equals(exam.getRecovered()))) {
-            throw ApiException.conflict("Ngựa còn cần điều trị hoặc đang khóa tập. Vui lòng chọn kế hoạch theo dõi.");
-        }
-        var today = LocalDate.now(clock);
-        boolean repeat = mode == Mode.DAILY || mode == Mode.INTERVAL;
-        if (repeat) {
-            if (req.startDate() == null || req.endDate() == null || req.shiftType() == null
-                    || req.startDate().isBefore(today) || req.endDate().isBefore(req.startDate())
-                    || req.startDate().getDayOfWeek() == DayOfWeek.SUNDAY) {
-                throw ApiException.badRequest("Chọn ca và khoảng ngày hợp lệ, không bắt đầu vào Chủ nhật.");
-            }
-            if (mode == Mode.INTERVAL && (req.intervalDays() == null || req.intervalDays() < 2)) {
-                throw ApiException.badRequest("Chu kỳ phải từ hai ngày.");
-            }
-            horse.setTreatmentFollowUp(true);
-        }
-        plans.save(TreatmentMonitoringPlan.builder().record(exam).mode(mode).stage(req.stage()).note(req.note())
-                .startDate(repeat ? req.startDate() : null).endDate(repeat ? req.endDate() : null)
-                .intervalDays(repeat ? (mode == Mode.DAILY ? Integer.valueOf(1) : req.intervalDays()) : null)
-                .shiftType(mode == Mode.NONE ? null : req.shiftType()).build());
     }
 }

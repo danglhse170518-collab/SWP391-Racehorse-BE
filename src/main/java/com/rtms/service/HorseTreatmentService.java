@@ -99,22 +99,19 @@ public class HorseTreatmentService {
         }
         Horse horse = activeHorse(incident.getHorse().getId());
         var result = saveExam(horse, me, request, incidentId, LocalDateTime.now(clock));
-        // Phản hồi cho Groom chỉ gồm tình trạng và lưu ý chăm sóc, không gửi đơn hoặc chẩn đoán.
-        String feedback = "Đã khám và lập bệnh án số " + result.exam().id() + ". Tình trạng: "
-                + result.exam().healthStatus().label() + ".";
-        if (result.lock() != null) feedback += " Đã khóa tập. Lý do: " + lockReason(request) + ".";
-        else if (locks.isLocked(horse)) feedback += " Ngựa vẫn đang khóa tập.";
-        if (request.followUpDate() != null) feedback += " Tái khám ngày " + CareAccess.date(request.followUpDate()) + ".";
-        if (request.careWarning() != null && !request.careWarning().isBlank()) {
-            feedback += " Lưu ý của bác sĩ: " + request.careWarning().strip();
-        }
+        // Thông báo dẫn về chi tiết sự cố. Nội dung khám được đọc trực tiếp từ bệnh án.
+        String feedback = "Bác sĩ đã khám. Mở chi tiết sự cố để xem kết quả và lưu ý chăm sóc.";
         incidents.close(me, incidentId, feedback);
         var primary = horse.getVet();
-        if (primary != null && !primary.getId().equals(me.id())) {
+        if (primary == null) {
+            notifications.notifyRole(com.rtms.entity.enums.RoleCode.CLUB_MANAGER, "Cần phân công bác sĩ tái khám",
+                    "Ngựa " + horse.getName() + " chưa có bác sĩ phụ trách. Lịch tái khám ngày "
+                            + CareAccess.date(request.followUpDate()) + ".", "/manager/incidents/" + incidentId);
+        } else if (!primary.getId().equals(me.id())) {
             var exam = result.exam();
             String summary = incident.getHandledBy().getFullName() + " đã khám " + horse.getName()
                     + " (bệnh án #" + exam.id() + "). Tình trạng: " + exam.healthStatus().label() + ".";
-            if (request.followUpDate() != null) summary += " Tái khám ngày " + CareAccess.date(request.followUpDate()) + ".";
+            summary += " Tái khám ngày " + CareAccess.date(request.followUpDate()) + ".";
             if ((request.medicines() != null && !request.medicines().isEmpty())
                     || (request.prescription() != null && !request.prescription().isBlank())) {
                 summary += " Đã kê đơn, xem chi tiết trong bệnh án.";
@@ -191,19 +188,8 @@ public class HorseTreatmentService {
         if (request.clearance() != null && (incidentId != null || !recovered || !locks.isLocked(horse))) {
             throw ApiException.badRequest("Chỉ xác nhận mở khóa khi tái khám kết luận đã hồi phục và ngựa đang bị khóa.");
         }
-        var labels = DailyHealthCheckService.additionalLabels(request.groomChecklist());
-        if (!labels.isEmpty() && request.followUpDate() == null) {
-            throw ApiException.badRequest("Cần hẹn ngày tái khám khi chỉ định Groom theo dõi.");
-        }
-        boolean continuing = !recovered && (status != HealthStatus.ELIGIBLE || placeLock || locks.isLocked(horse));
-        if (continuing && request.followUpDate() == null) {
-            // Lịch chuyên môn cách ngày chỉ áp dụng cho ca chưa có lịch hẹn.
-            var previousExam = monitoring.latest(horse.getId());
-            boolean interval = request.monitoring() != null
-                    && request.monitoring().mode() == com.rtms.entity.TreatmentMonitoringPlan.Mode.INTERVAL;
-            if (incidentId != null || !interval || previousExam != null && previousExam.getFollowUpDate() != null) {
-                throw ApiException.badRequest("Cần chọn ngày tái khám khi tiếp tục theo dõi.");
-            }
+        if (!recovered && request.followUpDate() == null) {
+            throw ApiException.badRequest("Vui lòng chọn ngày tái khám.");
         }
         monitoring.validateDate(request.followUpDate());
         var vet = users.findById(me.id()).orElseThrow();
@@ -213,13 +199,13 @@ public class HorseTreatmentService {
                 .diagnosis(request.diagnosis().strip()).prescription(request.prescription())
                 .treatmentPlan(request.treatmentPlan()).weightKg(request.weightKg()).examFee(request.examFee())
                 .symptoms(request.symptoms())
+                .careWarning(CareAccess.isBlank(request.careWarning()) ? null : request.careWarning().strip())
                 .severity(request.severity()).followUpDate(request.followUpDate())
                 .recovered(type == ExamType.FOLLOW_UP ? recovered : null).healthStatusAfter(status).build();
         exam.setInjuryLocations(locations);
-        exam.setGroomChecklist(new ArrayList<>(labels));
         exams.save(exam);
         if (recovered) exams.clearAppointmentOnRecovery(exam);
-        horse.setTreatmentFollowUp(!recovered && (status != HealthStatus.ELIGIBLE || request.followUpDate() != null));
+        horse.setTreatmentFollowUp(!recovered);
         horse.setHealthStatus(status);
         if (request.weightKg() != null) horse.setWeightKg(request.weightKg());
         prescriptions.dispense(exam, request.medicines());
@@ -231,7 +217,6 @@ public class HorseTreatmentService {
         } else {
             raceEntries.cancelForMedicalRestriction(horse);
         }
-        monitoring.save(exam, request.monitoring());
         // A new incident matters even if another condition already required monitoring.
         notifications.notifyOwnerOfIllness(exam, incidentId == null ? previous : null, "/horses/" + horse.getId());
         audit.log(vet, recovered ? "HORSE_TREATMENT_RECOVERY" : "HORSE_TREATMENT_EXAM",

@@ -96,7 +96,7 @@ class DailyHealthCheckTest extends TrainingTestBase {
     }
 
     @Test
-    void emergencyLockDoesNotHideTheExistingAppointmentOrGroomInstructions() {
+    void emergencyLockPreservesAppointmentAndLegacyInstructionsDoNotChangeTheDailyForm() {
         var original = medicalRecords.save(com.rtms.entity.MedicalRecord.builder().horse(horse).vet(vet)
                 .examType(ExamType.INCIDENT).examDate(TODAY.minusDays(1).atTime(10, 0))
                 .diagnosis("Theo dõi").followUpDate(FRIDAY).groomChecklist(List.of("Vết sưng")).build());
@@ -104,7 +104,7 @@ class DailyHealthCheckTest extends TrainingTestBase {
         emergency.place(horse.getId(), vet.getId(), "Khóa khẩn cấp");
         var task = daily.today(auth(groom)).getFirst();
         assertThat(task.recordId()).isEqualTo(original.getId());
-        assertThat(task.labels()).contains("Vết sưng");
+        assertThat(task.labels()).hasSize(5).doesNotContain("Vết sưng");
         assertThat(task.followUpDate()).isEqualTo(FRIDAY);
         assertThat(injuryChecks.week(horse.getId(), TODAY).clearance()).isNull();
     }
@@ -138,7 +138,7 @@ class DailyHealthCheckTest extends TrainingTestBase {
     }
 
     @Test
-    void groomChecksContinueUntilActualExamThenNewItemsAndClearanceApply() throws Exception {
+    void groomChecksContinueUntilActualExamThenNextAppointmentAndClearanceApply() throws Exception {
         assignMorningDuty(vet);
         var payload = body(daily.today(auth(groom)).getFirst(), 2);
         var saved = mvc.perform(post(path()).with(as(groom)).contentType("application/json").content(payload))
@@ -151,10 +151,10 @@ class DailyHealthCheckTest extends TrainingTestBase {
         mvc.perform(post(incidentPath + "/acknowledge").with(as(vet))).andExpect(status().isOk());
         String exam = """
                 {"symptoms":"Đi chậm","diagnosis":"Đau chân","severity":"SEVERE","injuryLocation":"Chân trước",
-                 "groomChecklist":["Sưng chân"],"followUpDate":"%s"}
+                 "followUpDate":"%s"}
                 """.formatted(FRIDAY);
         mvc.perform(post(incidentPath + "/exam").with(as(vet)).contentType("application/json").content(exam))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.exam.groomChecklist[0]").value("Sưng chân"));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.exam.followUpDate").value(FRIDAY.toString()));
         assertThat(horse.isTrainingLocked()).isTrue();
         assertThat(daily.today(auth(groom)).getFirst().completed().items()).hasSize(5);
         var follow = "/api/horses/" + horse.getId() + "/treatment-exams";
@@ -169,7 +169,7 @@ class DailyHealthCheckTest extends TrainingTestBase {
         for (var day : List.of(THURSDAY, FRIDAY, SATURDAY, SUNDAY)) {
             moveTo(day);
             var task = daily.today(auth(groom)).getFirst();
-            assertThat(task.labels()).hasSize(6).contains("Sưng chân");
+            assertThat(task.labels()).hasSize(5);
             assertThat(task.followUpDate()).isEqualTo(FRIDAY);
             mvc.perform(post(path()).with(as(groom)).contentType("application/json").content(body(task, 0)))
                     .andExpect(status().isCreated());
@@ -180,14 +180,14 @@ class DailyHealthCheckTest extends TrainingTestBase {
                         .content("{\"diagnosis\":\"Theo dõi thêm\",\"recovered\":false}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(post(follow).with(as(vet)).contentType("application/json").content("""
-                        {"diagnosis":"Theo dõi thêm","recovered":false,"followUpDate":"%s","groomChecklist":["Dáng đi"]}
+                        {"diagnosis":"Theo dõi thêm","recovered":false,"followUpDate":"%s"}
                         """.formatted(MONDAY.plusDays(1))))
                 .andExpect(status().isCreated());
         assertThat(horse.isTrainingLocked()).isTrue();
         mvc.perform(post(path()).with(as(groom)).contentType("application/json").content(stale))
                 .andExpect(status().isConflict());
         var updated = daily.today(auth(groom)).getFirst();
-        assertThat(updated.labels()).contains("Dáng đi").doesNotContain("Sưng chân");
+        assertThat(updated.labels()).hasSize(5);
         mvc.perform(post(path()).with(as(groom)).contentType("application/json").content(body(updated, 0)))
                 .andExpect(status().isCreated());
         em.flush();
@@ -195,7 +195,7 @@ class DailyHealthCheckTest extends TrainingTestBase {
         horse = horses.findById(horse.getId()).orElseThrow();
         mvc.perform(get(path()).with(as(vet))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(6))
-                .andExpect(jsonPath("$.items[1].items[5].label").value("Sưng chân"));
+                .andExpect(jsonPath("$.items[1].items[4].label").value("Vận động"));
         moveTo(MONDAY.plusDays(1));
         mvc.perform(post(follow).with(as(vet)).contentType("application/json").content(recover))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.recovered").value(true));
