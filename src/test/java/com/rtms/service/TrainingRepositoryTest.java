@@ -117,7 +117,7 @@ class TrainingRepositoryTest extends TrainingTestBase {
         LocalDate today = LocalDate.now();
         plan(horse, TrainingPhase.BASE, today.minusDays(30), today.minusDays(20));
         TrainingPlan newest = plan(horse, TrainingPhase.BUILD, today, today.plusDays(10));
-        assertThat(plans.findFirstByHorse_IdOrderByCreatedAtDescIdDesc(horse.getId()))
+        assertThat(plans.findFirstByHorse_IdAndStatusNotOrderByCreatedAtDescIdDesc(horse.getId(), PlanStatus.DELETED))
                 .get().extracting(TrainingPlan::getId).isEqualTo(newest.getId());
     }
 
