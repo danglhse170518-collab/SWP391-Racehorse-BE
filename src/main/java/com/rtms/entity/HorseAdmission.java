@@ -115,6 +115,15 @@ public class HorseAdmission extends BaseEntity {
         return status == AdmissionStatus.DRAFT || status == AdmissionStatus.RETURNED;
     }
 
+    public boolean isDossierApproved() {
+        // Hồ sơ cũ nộp lại có thể còn reviewedBy của lần trả trước, nhưng ngày duyệt đã được xóa.
+        if (status == AdmissionStatus.SUBMITTED) {
+            return reviewedBy != null && horse.getRegistrationReviewedAt() != null;
+        }
+        return status == AdmissionStatus.WAITING_STALL || status == AdmissionStatus.SCHEDULED
+                || status == AdmissionStatus.ADMITTED;
+    }
+
     public boolean isWaitingForStaffAfterExam() {
         return status == AdmissionStatus.WAITING_STALL && queueReason == QueueReason.NO_STAFF
                 && papersChecked && examRecord != null && Boolean.TRUE.equals(examRecord.getApprovedForAdmission());

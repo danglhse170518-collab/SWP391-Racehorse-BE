@@ -48,6 +48,8 @@ public interface HorseService {
 
     HorseResponse cancel(Long id, String reason, AuthUser user);
 
+    AdmissionResponse approveDossier(Long id, AuthUser user);
+
     HorseResponse referToVet(Long id, ScheduleArrivalRequest request, AuthUser user);
 
     Optional<AdmissionResponse> review(Long id, AuthUser user);

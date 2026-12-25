@@ -127,6 +127,12 @@ public class HorseController {
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
+    @PostMapping("/{id}/approve-dossier")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse approveDossier(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
+        return service.approveDossier(id, user);
+    }
+
     @PostMapping("/{id}/refer-to-vet")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public HorseResponse referToVet(@PathVariable Long id, @Valid @RequestBody ScheduleArrivalRequest request,

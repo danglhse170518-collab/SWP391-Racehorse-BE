@@ -188,6 +188,11 @@ class OwnerAdmissionJourneyTest {
         }
         shifts.save(new VetShift(vet, nextDay, ShiftType.MORNING));
         mvc.perform(post("/api/horses/" + horseId + "/refer-to-vet").header("Authorization", managerHeader)
+                        .contentType("application/json").content("{\"arrivalDate\":\"" + nextDay + "\",\"shiftType\":\"MORNING\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/horses/" + horseId + "/approve-dossier").header("Authorization", managerHeader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.dossierApproved").value(true));
+        mvc.perform(post("/api/horses/" + horseId + "/refer-to-vet").header("Authorization", managerHeader)
                         .contentType("application/json").content("{\"arrivalDate\":\"" + nextDay + "\",\"shiftType\":\"MORNING\",\"stallId\":" + stall.getId() + "}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.lifeStatus").value("PENDING_ADMISSION"));
         long admissionId = admissions.findFirstByHorse_IdOrderByIdDesc(horseId).orElseThrow().getId();
@@ -198,7 +203,7 @@ class OwnerAdmissionJourneyTest {
         String vetHeader = "Bearer " + jwt.issue(vet).value();
         User otherVet = otherVet(vet);
         String otherHeader = "Bearer " + jwt.issue(otherVet).value();
-        assertThat(notifications.existsByUser_IdAndLink(vet.getId(), "/vet/admission-exams/" + admissionId)).isTrue();
+        assertThat(notifications.existsByUser_IdAndLink(vet.getId(), "/vet/admission-exams/" + admissionId)).isFalse();
         assertThat(notifications.existsByUser_IdAndLink(otherVet.getId(), "/vet/admission-exams/" + admissionId)).isFalse();
         mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", otherHeader)
                         .contentType("application/json")
@@ -262,9 +267,13 @@ class OwnerAdmissionJourneyTest {
         admissions.flush();
         mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
                         .contentType("application/json").content(exam)).andExpect(status().isConflict());
+        assertThat(notifications.existsByUser_IdAndLink(vet.getId(), "/vet/admission-exams/" + admissionId)).isFalse();
+        mvc.perform(get("/api/admissions/exam-queue").header("Authorization", vetHeader))
+                .andExpect(jsonPath("$.items[?(@.id == " + admissionId + ")]").isEmpty());
         mvc.perform(post("/api/admissions/" + admissionId + "/papers-check").header("Authorization", managerHeader)
                         .contentType("application/json").content("{\"papersMatch\":true}"))
                 .andExpect(status().isOk());
+        assertThat(notifications.existsByUser_IdAndLink(vet.getId(), "/vet/admission-exams/" + admissionId)).isTrue();
         mvc.perform(get("/api/admissions/exam-queue").header("Authorization", vetHeader))
                 .andExpect(jsonPath("$.items[?(@.id == " + admissionId + ")]").isNotEmpty());
         mvc.perform(post("/api/admissions/" + admissionId + "/exam").header("Authorization", vetHeader)
@@ -333,6 +342,8 @@ class OwnerAdmissionJourneyTest {
         mvc.perform(post(requestPath).header("Authorization", ownerHeader)
                         .contentType("application/json").content(payload))
                 .andExpect(status().isConflict());
+        mvc.perform(post(path + "/approve-dossier").header("Authorization", managerHeader))
+                .andExpect(status().isOk());
         mvc.perform(post(path + "/schedule").header("Authorization", managerHeader)
                         .contentType("application/json").content(json.writeValueAsString(Map.of(
                                 "arrivalDate", monday, "shiftType", "MORNING", "stallId", stall.getId(), "vetId", vet.getId()))))

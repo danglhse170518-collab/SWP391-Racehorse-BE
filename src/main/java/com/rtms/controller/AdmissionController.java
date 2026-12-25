@@ -166,6 +166,13 @@ public class AdmissionController {
         return admissionService.queue(status, page, size);
     }
 
+    @Operation(summary = "[Quản lý] Xác nhận đã đọc và duyệt hồ sơ trước khi hẹn khám")
+    @PostMapping("/{id}/approve-dossier")
+    @PreAuthorize("hasRole('CLUB_MANAGER')")
+    public AdmissionResponse approveDossier(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        return admissionService.approveDossier(me, id);
+    }
+
     @Operation(summary = "[Quản lý] Trả hồ sơ cho chủ ngựa bổ sung, kèm lý do")
     @PostMapping("/{id}/return")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
@@ -229,7 +236,7 @@ public class AdmissionController {
         return admissionService.stayInQueue(me, id);
     }
 
-    @Operation(summary = "[Quản lý] Xác nhận đối chiếu giấy tờ gốc (mã microchip quét được là tùy chọn)")
+    @Operation(summary = "[Quản lý] Duyệt giấy tờ gốc và chuyển cho bác sĩ khám từ ngày hẹn")
     @PostMapping("/{id}/papers-check")
     @PreAuthorize("hasRole('CLUB_MANAGER')")
     public AdmissionResponse papersCheck(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,

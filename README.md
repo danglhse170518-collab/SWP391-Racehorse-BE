@@ -315,7 +315,7 @@ Tất cả API yêu cầu Bearer JWT và đã đổi mật khẩu ban đầu n�
 Chủ ngựa lấy chủ sở hữu từ token. Quản lý tạo hồ sơ cho chủ ngựa đang hoạt động bằng `ownerId`. `external` phải là `false` với hồ sơ mới trên API này.
 Quản lý có thể sửa hồ sơ nháp hoặc hồ sơ bị từ chối trước khi nhập chuồng. Nếu bỏ `ownerId` khi sửa, hệ thống giữ chủ hiện tại. Việc nộp hồ sơ và ghi ảnh/giấy tờ vẫn do chủ ngựa thực hiện.
 Luồng yêu cầu: `DRAFT` → `SUBMITTED` → `APPROVED` hoặc `REJECTED`. Chủ ngựa chỉ sửa/xóa bản nháp hoặc hồ sơ bị trả lại, rồi gửi lại.
-Manager duyệt hồ sơ để chuyển ngựa vào danh sách chờ khám. Bác sĩ thú y ghi tình trạng sức khỏe và kết luận `approvedForAdmission`. Khi kết luận là `true`, Manager mới chọn chuồng. Backend kiểm tra và khóa ô chuồng khi nhận ngựa, sau đó ghi lịch sử phân ô.
+Quản lý duyệt hồ sơ đã nộp trước khi hẹn khám. Từ ngày hẹn, khi ngựa đến, quản lý đối chiếu giấy tờ gốc rồi xác nhận khớp để chuyển hồ sơ cho bác sĩ. Chỉ khi bác sĩ kết luận `approvedForAdmission=true` thì quản lý mới có thể nhận ngựa vào chuồng.
 Hồ sơ cũ chưa có trạng thái duyệt được hiển thị APPROVED và không tự chuyển ô chuồng hay tự tạo lịch sử nhập chuồng.
 Mã `HR-0001` tự sinh. Ngựa mới ở trạng thái vòng đời PENDING_ADMISSION cho đến khi được duyệt nhập chuồng.
 Không xóa ngựa đang ACTIVE, có chuồng, hoặc đang là bố/mẹ trong phả hệ.
@@ -374,13 +374,14 @@ máy cá nhân có thể dùng `MAIL_HOST`... (SMTP, timeout 10 giây). Không �
 | Chủ ngựa | POST | `/api/admissions/{id}/cancel` | Hủy hồ sơ nháp hoặc bị trả lại (lý do tùy chọn) |
 | Chung | GET | `/api/admissions/{id}`, `/api/admissions/{id}/documents/{docId}/file` | Chi tiết, xem file |
 | Quản lý | GET | `/api/admissions?status=SUBMITTED&status=SCHEDULED` | Hàng chờ duyệt |
-| Quản lý | POST | `/api/admissions/{id}/return` | Trả lại kèm lý do |
-| Quản lý | POST | `/api/admissions/{id}/wait` | `{ queueReason: NO_STALL | NO_STAFF }` nhận hồ sơ nhưng đưa vào hàng chờ (BR-56) |
+| Quản lý | POST | `/api/admissions/{id}/approve-dossier` | Duyệt hồ sơ đã đọc. Hồ sơ vẫn ở trạng thái `SUBMITTED` với `dossierApproved=true` và `papersChecked=false` |
+| Quản lý | POST | `/api/admissions/{id}/return` | Trả lại kèm lý do. Chủ ngựa nộp lại thì quản lý phải duyệt lại |
+| Quản lý | POST | `/api/admissions/{id}/wait` | Đưa hồ sơ đã duyệt vào hàng chờ với `queueReason` là `NO_STALL` hoặc `NO_STAFF` (BR-56) |
 | Quản lý | GET | `/api/admissions/waiting` | Hàng chờ theo thứ tự vào hàng |
-| Quản lý | POST | `/api/admissions/{id}/schedule` | `{ arrivalDate, stallId?, skipReason? }` hẹn ngày đến và giữ chỗ ô chuồng (để trống = ô hệ thống gợi ý; hết ô thì 409, đưa vào hàng chờ); còn hồ sơ chờ trước thì bắt buộc `skipReason` |
+| Quản lý | POST | `/api/admissions/{id}/schedule` | `{ arrivalDate, shiftType, vetId?, stallId?, skipReason? }` hẹn khám sau khi duyệt hồ sơ. Hệ thống tự chọn ô nếu bỏ trống và đưa vào hàng chờ nếu hết ô. Cần `skipReason` nếu bỏ qua hồ sơ chờ trước |
 | Quản lý | POST | `/api/admissions/{id}/reschedule` | Ngựa không đến đúng hẹn: hẹn ngày khác |
 | Quản lý | POST | `/api/admissions/{id}/cancel` | `{ reason }` huỷ hồ sơ (ngựa không đến), bắt buộc lý do |
-| Quản lý | POST | `/api/admissions/{id}/papers-check` | Đối chiếu giấy tờ gốc. Mã quét microchip là tùy chọn |
+| Quản lý | POST | `/api/admissions/{id}/papers-check` | Từ ngày hẹn, gửi `{ "papersMatch": true }` sau khi đối chiếu bản gốc để chuyển cho bác sĩ. Có thể gửi thêm `scannedMicrochipId` |
 | Quản lý | POST | `/api/admissions/{id}/admit` | `{ stallId?, trainerId?, vetId? }` nhận ngựa vào ô đã giữ (hoặc ô khác), xếp ô chuồng, gán HLV và bác sĩ phụ trách (để trống = người đang phụ trách ít ngựa nhất, BR-57) |
 | Quản lý | PUT | `/api/horses/{id}/responsible-staff` | `{ trainerId?, vetId? }` đổi HLV / bác sĩ phụ trách; giáo án đang chạy đi theo HLV mới |
 | Quản lý | POST | `/api/admissions/{id}/reject` | Từ chối kèm lý do |
@@ -389,13 +390,13 @@ máy cá nhân có thể dùng `MAIL_HOST`... (SMTP, timeout 10 giây). Không �
 | Bác sĩ thú y | POST | `/api/admissions/{id}/exam` | Ghi kết quả khám |
 | Mọi người | GET / POST | `/api/notifications`, `/api/notifications/unread-count`, `/api/notifications/{id}/read` | Thông báo |
 
-Trạng thái hồ sơ: Nháp → Đã nộp → (Bị trả lại → Đã nộp) → Đã hẹn ngày đến → Đã nhận vào chuồng / Bị từ chối.
+Luồng tiếp nhận đi từ nháp → đã nộp → đã duyệt hồ sơ → đã hẹn khám → đã duyệt giấy tờ gốc → bác sĩ khám → nhận vào chuồng hoặc từ chối.
 
 **Trình tự nhập chuồng từ hồ sơ ngựa**
 
-1. Quản lý đặt hẹn bằng POST /api/horses/{id}/refer-to-vet. Kiểm tra kết quả qua GET /api/horses/{id}/review. Response có trạng thái SCHEDULED và reservedStall, hoặc WAITING_STALL và queue nếu hết ô tự chọn. Quản lý có thể hẹn lại cho hồ sơ đang chờ khi có ô.
-2. Khi ngựa đến, quản lý gọi POST /api/admissions/{admissionId}/papers-check và gửi papersMatch cùng scannedMicrochipId nếu có quét. Hồ sơ đã đối chiếu mới xuất hiện trong hàng khám của bác sĩ.
-3. Chủ ngựa chỉ xem trong thời gian hồ sơ đang chờ xử lý. Quản lý vẫn có thể hủy hồ sơ đang chờ nếu có lý do.
+1. Quản lý đọc hồ sơ rồi gọi `POST /api/admissions/{admissionId}/approve-dossier`. Nếu chỉ có mã ngựa, dùng `POST /api/horses/{id}/approve-dossier`. Xem kết quả qua `GET /api/horses/{id}/review`.
+2. Quản lý đặt hẹn bằng `POST /api/admissions/{admissionId}/schedule` hoặc `POST /api/horses/{id}/refer-to-vet`. Bước này giữ ô chuồng, phân công bác sĩ theo lịch trực và thông báo cho chủ ngựa. Nếu hết ô tự chọn, hồ sơ chuyển sang `WAITING_STALL`.
+3. Từ ngày hẹn theo giờ Việt Nam, quản lý đối chiếu giấy tờ gốc khi ngựa đến rồi gọi `POST /api/admissions/{admissionId}/papers-check`. Chỉ khi giấy tờ khớp thì bác sĩ mới nhận thông báo và thấy hồ sơ trong hàng chờ khám.
 4. Sau khi bác sĩ xác nhận đủ điều kiện, quản lý nhận ngựa và phân công. Nếu thiếu người, quản lý đưa hồ sơ vào hàng chờ NO_STAFF, giữ kết quả khám và ô đã đặt để nhận sau.
 
 ## Dữ liệu mẫu

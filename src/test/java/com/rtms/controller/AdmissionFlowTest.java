@@ -275,14 +275,22 @@ class AdmissionFlowTest {
         if (changed.has("accessToken")) manager = changed.get("accessToken").asText();
         else manager = login("admin@rtms.local", "Admin@456");
 
-        // Trả lại → chủ ngựa sửa → nộp lại
+        String approvalPath = "/api/admissions/" + id + "/approve-dossier";
+        call(post(approvalPath), owner, null).andExpect(status().isForbidden());
+        call(post(approvalPath), manager, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.dossierApproved").value(true))
+                .andExpect(jsonPath("$.papersChecked").value(false));
+        call(post(approvalPath), manager, null).andExpect(status().isConflict());
+
+        // Trả lại → chủ ngựa sửa → nộp lại, không dùng quyết định duyệt của lần trước.
         call(post("/api/admissions/" + id + "/return"), manager, Map.of("reason", "Ảnh giấy tờ bị mờ"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RETURNED"));
         full.put("name", "Gió Bắc 2");
         call(put("/api/admissions/" + id), owner, full).andExpect(status().isOk());
         call(post("/api/admissions/" + id + "/submit"), owner, null).andExpect(status().isBadRequest());
-        call(post("/api/admissions/" + id + "/submit"), owner, Map.of("confirmed", true, "version", "1.0")).andExpect(status().isOk());
+        call(post("/api/admissions/" + id + "/submit"), owner, Map.of("confirmed", true, "version", "1.0"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.dossierApproved").value(false));
 
         var onDuty = users.findByEmailIgnoreCase("vet@rtms.local").orElseThrow();
         shifts.saveAndFlush(new com.rtms.entity.VetShift(onDuty, LocalDate.now(),
@@ -294,6 +302,14 @@ class AdmissionFlowTest {
                     com.rtms.entity.enums.ShiftType.MORNING)).getId();
         }
         var schedule = Map.of("arrivalDate", workday.toString(), "shiftType", "MORNING", "vetId", onDuty.getId());
+        call(post("/api/admissions/" + id + "/schedule"), manager, schedule)
+                .andExpect(status().isConflict());
+        call(post("/api/admissions/" + id + "/wait"), manager, Map.of("queueReason", "NO_STALL"))
+                .andExpect(status().isConflict());
+        call(post(approvalPath), manager, null).andExpect(status().isOk());
+        call(get("/api/admissions/" + id), manager, null)
+                .andExpect(jsonPath("$.dossierApproved").value(true))
+                .andExpect(jsonPath("$.papersChecked").value(false));
         call(post("/api/admissions/" + id + "/schedule"), manager, schedule)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SCHEDULED"))
@@ -317,6 +333,8 @@ class AdmissionFlowTest {
                         .bytes(new byte[]{1, 2, 3}));
         org.mockito.Mockito.verify(cloudinary).open(org.mockito.ArgumentMatchers.startsWith("https://res.cloudinary.com/test/"));
 
+        call(post("/api/admissions/" + id + "/papers-check"), manager, Map.of("papersMatch", false))
+                .andExpect(status().isBadRequest());
         // Microchip quét sai
         call(post("/api/admissions/" + id + "/papers-check"), manager,
                 Map.of("scannedMicrochipId", "123456789012345", "papersMatch", true))
@@ -432,6 +450,7 @@ class AdmissionFlowTest {
         uploadPng(owner, unchipped);
         String path = "/api/admissions/" + unchipped;
         call(post(path + "/submit"), owner, Map.of("confirmed", true, "version", "1.0")).andExpect(status().isOk());
+        call(post(path + "/approve-dossier"), manager, null).andExpect(status().isOk());
         call(post(path + "/schedule"), manager, Map.of("arrivalDate", workday.toString(), "shiftType", "MORNING"))
                 .andExpect(status().isOk());
         jdbc.update("update horse_admissions set arrival_date = ? where id = ?", LocalDate.now(), unchipped);

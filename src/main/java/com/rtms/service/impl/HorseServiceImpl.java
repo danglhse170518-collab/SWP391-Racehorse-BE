@@ -359,6 +359,12 @@ public class HorseServiceImpl implements HorseService {
     }
 
     @Override
+    public AdmissionResponse approveDossier(Long id, AuthUser user) {
+        reviewer(user);
+        return admissionService.approveDossier(user, submittedAdmission(submittedForReview(id)).getId());
+    }
+
+    @Override
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public HorseResponse referToVet(Long id, ScheduleArrivalRequest request, AuthUser user) {
         reviewer(user);
@@ -383,6 +389,7 @@ public class HorseServiceImpl implements HorseService {
                         .submittedAt(horse.getRegistrationSubmittedAt()).status(AdmissionStatus.SUBMITTED).build()));
         if (admission.isEditableByOwner()) {
             admission.setStatus(AdmissionStatus.SUBMITTED);
+            admission.setReviewedBy(null);
             admission.setSubmittedAt(horse.getRegistrationSubmittedAt());
         }
         return admission;

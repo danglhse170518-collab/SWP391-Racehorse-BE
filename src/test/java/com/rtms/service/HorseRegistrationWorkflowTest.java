@@ -158,6 +158,7 @@ class HorseRegistrationWorkflowTest {
                 shifts.save(new com.rtms.entity.VetShift(vet, day, morning));
             }
         }
+        service.approveDossier(id, manager());
         service.referToVet(id, new ScheduleArrivalRequest(workday, null, null, morning), manager());
         var admission = admissions.findFirstByHorse_IdOrderByIdDesc(id).orElseThrow();
         admission.setArrivalDate(today); // ngựa đã đến, kể cả khi test chạy vào Chủ nhật

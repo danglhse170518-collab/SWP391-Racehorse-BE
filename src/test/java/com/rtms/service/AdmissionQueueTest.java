@@ -1,6 +1,7 @@
 package com.rtms.service;
 
 import com.rtms.config.security.AuthUser;
+import com.rtms.dto.request.PapersCheckRequest;
 import com.rtms.entity.*;
 import com.rtms.entity.enums.*;
 import com.rtms.exception.ApiException;
@@ -69,8 +70,10 @@ class AdmissionQueueTest {
         Horse h = horses.save(Horse.builder().code(code).name("Ngựa " + code).photoUrl("/h.jpg").sex(HorseSex.MALE)
                 .owner(owner).lifeStatus(LifeStatus.PENDING_ADMISSION)
                 .registrationStatus(HorseRegistrationStatus.SUBMITTED).build());
-        return admissions.save(HorseAdmission.builder().horse(h).status(status).submittedAt(LocalDateTime.now())
+        HorseAdmission saved = admissions.save(HorseAdmission.builder().horse(h).status(status).submittedAt(LocalDateTime.now())
                 .arrivalDate(status == AdmissionStatus.SCHEDULED ? LocalDate.now().plusDays(1) : null).build());
+        if (status == AdmissionStatus.SUBMITTED) service.approveDossier(auth(manager), saved.getId());
+        return saved;
     }
 
     private static AuthUser auth(User u) {
@@ -154,6 +157,25 @@ class AdmissionQueueTest {
     }
 
     @Test
+    void checkingOriginalsHandsOffOnlyOnceAndOnlyToAnAvailableVet() {
+        HorseAdmission a = dossier("HQ018", AdmissionStatus.SCHEDULED);
+        a.setArrivalDate(LocalDate.now());
+        a.setAssignedVet(vet);
+        a.setShiftType(ShiftType.MORNING);
+        PapersCheckRequest match = new PapersCheckRequest(null, true);
+        vet.setLockedUntil(LocalDateTime.now().plusHours(1));
+        assertThatThrownBy(() -> service.checkPapers(auth(manager), a.getId(), match))
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(a.isPapersChecked()).isFalse();
+        assertThat(titlesOf(vet)).isEmpty();
+
+        vet.setLockedUntil(null);
+        assertThat(service.checkPapers(auth(manager), a.getId(), match).papersChecked()).isTrue();
+        assertThat(service.checkPapers(auth(manager), a.getId(), match).papersChecked()).isTrue();
+        assertThat(titlesOf(vet)).containsExactly("Đã duyệt giấy tờ · Chờ khám nhập chuồng");
+    }
+
+    @Test
     void managerCanChooseVetOnScheduleAndRescheduleOnlyWhenAvailableInSelectedShift() {
         User second = user("second-vet@queue.test", RoleCode.VETERINARIAN);
         LocalDate day = futureWorkday(2);
@@ -173,8 +195,8 @@ class AdmissionQueueTest {
         assertThatThrownBy(() -> service.get(auth(vet), a.getId()))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
         assertThat(service.get(auth(second), a.getId()).shiftType()).isEqualTo(ShiftType.AFTERNOON);
-        assertThat(titlesOf(vet)).contains("Lịch khám nhập chuồng").doesNotContain("Đổi lịch khám nhập chuồng");
-        assertThat(titlesOf(second)).contains("Đổi lịch khám nhập chuồng").doesNotContain("Lịch khám nhập chuồng");
+        assertThat(titlesOf(vet)).isEmpty();
+        assertThat(titlesOf(second)).isEmpty();
     }
 
     @Test

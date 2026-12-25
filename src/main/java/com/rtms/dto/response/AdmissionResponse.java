@@ -41,6 +41,7 @@ public record AdmissionResponse(
         Long assignedVetId,
         String assignedVetName,
         RescheduleRequestInfo rescheduleRequest,
+        boolean dossierApproved,
         boolean papersChecked,
         ReservedStallInfo reservedStall,
         ExamInfo exam,
@@ -142,8 +143,7 @@ public record AdmissionResponse(
         MedicalRecord m = detail ? a.getExamRecord() : null;
         return new AdmissionResponse(
                 a.getId(), a.getStatus(),
-                a.getStatus() == AdmissionStatus.WAITING_STALL && a.getQueueReason() == QueueReason.NO_STAFF
-                        ? "Đang chờ nhân sự" : statusLabel(a.getStatus()),
+                progressLabel(a),
                 new HorseInfo(h.getId(), h.getCode(), h.getName(), h.getBirthDate(), h.getSex(), h.getColor(),
                         h.getMicrochipId(), h.getRegistrationNo(), parent(h.getSire()), parent(h.getDam()),
                         h.getHealthStatus(), h.getLifeStatus(), h.getStall() == null ? null : h.getStall().getCode(),
@@ -157,7 +157,7 @@ public record AdmissionResponse(
                 a.getAssignedVet() == null ? null : a.getAssignedVet().getId(),
                 a.getAssignedVet() == null ? null : a.getAssignedVet().getFullName(),
                 includeRescheduleRequest ? RescheduleRequestInfo.from(a.getRescheduleRequest()) : null,
-                a.isPapersChecked(),
+                a.isDossierApproved(), a.isPapersChecked(),
                 a.getReservedStall() == null ? null : new ReservedStallInfo(a.getReservedStall().getId(), a.getReservedStall().getCode()),
                 m == null ? null : new ExamInfo(m.getId(), m.getVet().getFullName(), m.getExamDate(), m.getSymptoms(),
                         m.getDiagnosis(), m.getHealthStatusAfter(), m.getFitForTraining(), m.getExamFee(),
@@ -181,6 +181,16 @@ public record AdmissionResponse(
 
     private static DocumentInfo document(AdmissionDocument d) {
         return new DocumentInfo(d.getId(), d.getDocType(), d.getOriginalName(), d.getContentType(), d.getUploadedAt());
+    }
+
+    private static String progressLabel(HorseAdmission a) {
+        if (a.getStatus() == AdmissionStatus.SUBMITTED && a.isDossierApproved()) {
+            return "Đã duyệt hồ sơ · Chờ hẹn khám";
+        }
+        if (a.getStatus() == AdmissionStatus.WAITING_STALL && a.getQueueReason() == QueueReason.NO_STAFF) {
+            return "Đang chờ nhân sự";
+        }
+        return statusLabel(a.getStatus());
     }
 
     public static String statusLabel(AdmissionStatus s) {
