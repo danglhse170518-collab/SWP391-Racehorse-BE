@@ -46,4 +46,8 @@ public class ThresholdAlert {
 
     @Column(name = "handled_at")
     private LocalDateTime handledAt;
+
+    /** Null cho cảnh báo tự động, bao gồm dữ liệu trước V32. */
+    @Column(name = "created_by")
+    private Long createdBy;
 }

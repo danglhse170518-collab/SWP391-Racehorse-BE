@@ -18,6 +18,8 @@ import java.util.Optional;
 
 public interface TrainingPlanRepository extends JpaRepository<TrainingPlan, Long> {
 
+    boolean existsByTemplate_Id(Integer id);
+
     /** Khoá dòng giáo án khi thêm/dời buổi tập để hai request cùng lúc không cùng vượt giới hạn ngày/tuần. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from TrainingPlan p where p.id = :id")

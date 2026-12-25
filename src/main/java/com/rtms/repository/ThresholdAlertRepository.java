@@ -12,6 +12,8 @@ import java.util.List;
 
 public interface ThresholdAlertRepository extends JpaRepository<ThresholdAlert, Long> {
 
+    boolean existsByVitalSign_IdAndMetric(Long id, com.rtms.entity.enums.AlertMetric metric);
+
     /** Cảnh báo chưa xử lý lên đầu, mới nhất trước. handled: null = tất cả, true/false = lọc. */
     @Query(value = "select a from ThresholdAlert a join fetch a.horse h join fetch a.vitalSign v where "
             + "(:horseId is null or h.id = :horseId) "
