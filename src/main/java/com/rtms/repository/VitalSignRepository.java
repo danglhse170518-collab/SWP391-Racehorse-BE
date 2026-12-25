@@ -1,7 +1,9 @@
 package com.rtms.repository;
 
 import com.rtms.entity.VitalSign;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,8 +15,17 @@ public interface VitalSignRepository extends JpaRepository<VitalSign, Long> {
 
     List<VitalSign> findBySession_IdOrderByRecordedAtDescIdDesc(Long sessionId);
 
-    List<VitalSign> findBySession_Plan_Horse_IdAndSession_StatusOrderByRecordedAtDescIdDesc(
-            Long horseId, com.rtms.entity.enums.SessionStatus status, Pageable pageable);
+    @EntityGraph(attributePaths = {"session.plan.horse", "recordedBy"})
+    @Query("""
+            select v from VitalSign v join v.session s join s.plan.horse h
+            where h.trainer.id = :trainerId and (:horseId is null or h.id = :horseId)
+              and s.status = com.rtms.entity.enums.SessionStatus.DONE
+              and (:alertsOnly = false or exists (
+                  select a.id from ThresholdAlert a where a.vitalSign = v and a.createdBy is null and a.horse = h))
+            order by v.recordedAt desc, v.id desc
+            """)
+    Page<VitalSign> trainerResults(@Param("trainerId") Long trainerId, @Param("horseId") Long horseId,
+                                   @Param("alertsOnly") boolean alertsOnly, Pageable pageable);
 
     boolean existsBySession_Id(Long sessionId);
 

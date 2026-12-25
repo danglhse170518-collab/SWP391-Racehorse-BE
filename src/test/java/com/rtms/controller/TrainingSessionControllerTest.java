@@ -239,12 +239,17 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
 
         mvc.perform(get("/api/threshold-alerts").with(as(trainer))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].handled").value(false));
+        mvc.perform(get("/api/threshold-alerts").with(as(otherTrainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(get("/api/training-sessions/vital-signs").param("alertsOnly", "true").with(as(trainer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].sessionId").value(id))
+                .andExpect(jsonPath("$.items[0].alerts[0].metric").value("HEART_RATE"));
         mvc.perform(get("/api/threshold-alerts").with(as(groom))).andExpect(status().isForbidden());
         mvc.perform(get("/api/threshold-alerts").with(as(owner))).andExpect(status().isForbidden());
     }
 
     @Test
-    void alertIsHandledOnceByTheVetOrTheResponsibleTrainer() throws Exception {
+    void alertIsHandledOnceByTheVetOnly() throws Exception {
         long id = todaySession("HEAVY");
         mvc.perform(post("/api/training-sessions/{id}/start", id).with(as(trainer))).andExpect(status().isOk());
         mvc.perform(post("/api/training-sessions/{id}/complete", id).with(as(trainer))).andExpect(status().isOk());
@@ -252,12 +257,13 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
                 Map.of("heartRateBpm", 235, "temperatureC", 38.0))).andReturn().getResponse().getContentAsString();
         long alertId = json.readTree(body).get("alerts").get(0).get("id").asLong();
 
+        mvc.perform(put("/api/threshold-alerts/{id}/handle", alertId).with(as(trainer))).andExpect(status().isForbidden());
         mvc.perform(put("/api/threshold-alerts/{id}/handle", alertId).with(as(manager))).andExpect(status().isForbidden());
         mvc.perform(put("/api/threshold-alerts/{id}/handle", alertId).with(as(otherTrainer))).andExpect(status().isForbidden());
         mvc.perform(put("/api/threshold-alerts/{id}/handle", alertId).with(as(vet))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.handled").value(true)).andExpect(jsonPath("$.handledById").value(vet.getId()));
-        mvc.perform(put("/api/threshold-alerts/{id}/handle", alertId).with(as(trainer))).andExpect(status().isConflict());
-        mvc.perform(put("/api/threshold-alerts/{id}/handle", 99999).with(as(trainer))).andExpect(status().isNotFound());
+        mvc.perform(put("/api/threshold-alerts/{id}/handle", alertId).with(as(vet))).andExpect(status().isConflict());
+        mvc.perform(put("/api/threshold-alerts/{id}/handle", 99999).with(as(vet))).andExpect(status().isNotFound());
     }
 
     @Test
@@ -273,7 +279,7 @@ class TrainingSessionControllerTest extends TrainingControllerTestBase {
                 .andReturn().getResponse().getContentAsString();
         JsonNode alertNode = json.readTree(vitalBody).get("alerts").get(0);
 
-        mvc.perform(put("/api/threshold-alerts/{id}/handle", alertNode.get("id").asLong()).with(as(trainer))).andExpect(status().isOk());
+        mvc.perform(put("/api/threshold-alerts/{id}/handle", alertNode.get("id").asLong()).with(as(vet))).andExpect(status().isOk());
         mvc.perform(withBody(post("/api/training-sessions/{id}/evaluate", id).with(as(trainer)),
                         Map.of("rating", 4, "comment", "Tốt nhưng nhịp tim cao", "videoUrls", List.of("https://v.test/a"))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rating").value(4))

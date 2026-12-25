@@ -18,7 +18,9 @@ import com.rtms.repository.ThresholdAlertRepository;
 import com.rtms.repository.TrainingSessionRepository;
 import com.rtms.repository.UserRepository;
 import com.rtms.repository.VitalSignRepository;
+import com.rtms.response.PageResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Flow 02: bác sĩ thú y nhập chỉ số sau buổi tập (BR-16) và bộ kiểm tra ngưỡng (BR-17), chạy ngay trong
@@ -81,8 +84,30 @@ public class VitalSignService {
 
         Horse horse = session.getPlan().getHorse();
         List<ThresholdAlertResponse> raised = checkThresholds(vital, horse);
-        if (!raised.isEmpty()) loadAdjustment.evaluate(horse);
+        if (!raised.isEmpty()) {
+            loadAdjustment.evaluate(horse);
+        } else if (horse.getTrainer() != null) {
+            notificationService.notify(horse.getTrainer(), "Kết quả sinh hiệu sau tập",
+                    horse.getName() + " · Buổi tập ngày " + TrainingAccess.date(session.getSessionDate())
+                            + " · Nhịp tim " + vital.getHeartRateBpm() + " bpm · Thân nhiệt " + temperature + " °C.",
+                    LINK_ALERTS);
+        }
         return VitalSignResponse.from(vital, raised);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<VitalSignResponse> trainerResults(Long horseId, boolean alertsOnly, int page, int size, AuthUser user) {
+        if (user.role() != RoleCode.HEAD_TRAINER) {
+            throw ApiException.forbidden("Chỉ dành cho HLV phụ trách.");
+        }
+        var results = vitalSigns.trainerResults(user.id(), horseId, alertsOnly,
+                PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size))));
+        var ids = results.getContent().stream().map(VitalSign::getId).toList();
+        var warnings = ids.isEmpty() ? List.<ThresholdAlert>of() : alerts.findByVitalSign_IdInAndCreatedByIsNullOrderByIdAsc(ids);
+        var byReading = warnings.stream()
+                .filter(a -> a.getHorse().getId().equals(a.getVitalSign().getSession().getPlan().getHorse().getId()))
+                .map(ThresholdAlertResponse::from).collect(Collectors.groupingBy(ThresholdAlertResponse::vitalSignId));
+        return PageResponse.of(results, v -> VitalSignResponse.from(v, byReading.getOrDefault(v.getId(), List.of())));
     }
 
     /** Danh sách buổi Vừa/Nặng đang chờ bác sĩ nhập chỉ số (còn trong 24 giờ), cũ nhất trước để làm gấp trước. */

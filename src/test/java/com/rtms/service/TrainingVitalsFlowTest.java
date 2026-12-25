@@ -181,6 +181,7 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         });
         assertThat(titlesOf(trainer)).contains("Cảnh báo chỉ số vượt ngưỡng");
         assertThat(titlesOf(vet)).contains("Cảnh báo chỉ số vượt ngưỡng");
+        assertThat(titlesOf(trainer)).doesNotContain("Kết quả sinh hiệu sau tập");
         assertThat(alerts.countByHorse_IdAndHandledAtIsNull(horse.getId())).isEqualTo(1);
     }
 
@@ -197,6 +198,8 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         TrainingSession s = done(SessionIntensity.HEAVY, 2);
         assertThat(vitalService.record(s.getId(), vitals(220, "38.5"), auth(vet)).alerts()).isEmpty();
         assertThat(alerts.count()).isZero();
+        assertThat(titlesOf(trainer)).containsOnlyOnce("Kết quả sinh hiệu sau tập");
+        assertThat(titlesOf(otherTrainer)).doesNotContain("Kết quả sinh hiệu sau tập");
     }
 
     @Test
@@ -242,9 +245,9 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         ThresholdAlertResponse first = raise(horse, "230");
         ThresholdAlertResponse second = raise(horse, "235");
         ThresholdAlertResponse third = raise(horse, "240");
-        alertService.handle(second.id(), auth(trainer));
+        alertService.handle(second.id(), auth(vet));
 
-        var page = alertService.list(null, null, 0, 20);
+        var page = alertService.list(null, null, 0, 20, auth(vet));
         assertThat(page.items()).extracting(ThresholdAlertResponse::id).containsExactly(third.id(), first.id(), second.id());
     }
 
@@ -255,27 +258,27 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
         raise(other, "231");
         alertService.handle(mine.id(), auth(vet));
 
-        assertThat(alertService.list(horse.getId(), null, 0, 20).totalItems()).isEqualTo(1);
-        assertThat(alertService.list(null, true, 0, 20).items()).extracting(ThresholdAlertResponse::id).containsExactly(mine.id());
-        assertThat(alertService.list(null, false, 0, 20).items()).singleElement()
+        assertThat(alertService.list(horse.getId(), null, 0, 20, auth(vet)).totalItems()).isEqualTo(1);
+        assertThat(alertService.list(null, true, 0, 20, auth(vet)).items()).extracting(ThresholdAlertResponse::id).containsExactly(mine.id());
+        assertThat(alertService.list(null, false, 0, 20, auth(vet)).items()).singleElement()
                 .satisfies(a -> assertThat(a.horseId()).isEqualTo(other.getId()));
     }
 
     @Test
     void alertListIsPaginated() {
         for (int i = 0; i < 3; i++) raise(horse, String.valueOf(230 + i));
-        var page = alertService.list(null, null, 0, 2);
+        var page = alertService.list(null, null, 0, 2, auth(vet));
         assertThat(page.items()).hasSize(2);
         assertThat(page.totalItems()).isEqualTo(3);
         assertThat(page.totalPages()).isEqualTo(2);
     }
 
     @Test
-    void trainerOrVetHandlesAnAlertAndTheHandlerIsRecorded() {
+    void onlyTheVetHandlesAnAlertAndTheHandlerIsRecorded() {
         ThresholdAlertResponse a = raise(horse, "230");
-        ThresholdAlertResponse handled = alertService.handle(a.id(), auth(trainer));
+        ThresholdAlertResponse handled = alertService.handle(a.id(), auth(vet));
         assertThat(handled.handled()).isTrue();
-        assertThat(handled.handledById()).isEqualTo(trainer.getId());
+        assertThat(handled.handledById()).isEqualTo(vet.getId());
         assertThat(handled.handledAt()).isNotNull();
 
         ThresholdAlertResponse b = raise(horse, "231");
@@ -285,17 +288,18 @@ class TrainingVitalsFlowTest extends TrainingTestBase {
     @Test
     void anAlertCanBeHandledOnlyOnce() {
         ThresholdAlertResponse a = raise(horse, "230");
-        alertService.handle(a.id(), auth(trainer));
+        alertService.handle(a.id(), auth(vet));
         assertRejected(() -> alertService.handle(a.id(), auth(vet)), HttpStatus.CONFLICT, "đã được xử lý");
     }
 
     @Test
     void otherRolesCannotHandleAndAnotherTrainerIsRejected() {
         ThresholdAlertResponse a = raise(horse, "230");
-        assertRejected(() -> alertService.handle(a.id(), auth(otherTrainer)), HttpStatus.FORBIDDEN, "phụ trách");
+        assertRejected(() -> alertService.handle(a.id(), auth(trainer)), HttpStatus.FORBIDDEN, "bác sĩ thú y");
+        assertRejected(() -> alertService.handle(a.id(), auth(otherTrainer)), HttpStatus.FORBIDDEN, "bác sĩ thú y");
         assertRejected(() -> alertService.handle(a.id(), auth(manager)), HttpStatus.FORBIDDEN, "bác sĩ thú y");
         assertRejected(() -> alertService.handle(a.id(), auth(groom)), HttpStatus.FORBIDDEN, "bác sĩ thú y");
-        assertRejected(() -> alertService.handle(99999L, auth(trainer)), HttpStatus.NOT_FOUND, "cảnh báo");
+        assertRejected(() -> alertService.handle(99999L, auth(vet)), HttpStatus.NOT_FOUND, "cảnh báo");
     }
 
     // ---- flow2-backend-fixes: nhập một lần và cận trên (F2-06, F2-07) -----------------------------------------

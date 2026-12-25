@@ -3,8 +3,8 @@ package com.rtms.service;
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.response.HorseFitnessResponse;
 import com.rtms.dto.response.RestrictedHorseResponse;
-import com.rtms.dto.response.ThresholdAlertResponse;
 import com.rtms.dto.response.TrainingDashboardResponse;
+import com.rtms.dto.response.ThresholdAlertResponse;
 import com.rtms.entity.Horse;
 import com.rtms.entity.TrainingSession;
 import com.rtms.entity.VitalSign;
@@ -52,10 +52,10 @@ public class TrainingDashboardService {
         List<Long> idsParam = lockedIds.isEmpty() ? List.of(-1L) : List.copyOf(lockedIds);
         List<RestrictedHorseResponse> restricted = locks.findRestrictedHorses(idsParam).stream()
                 .map(h -> RestrictedHorseResponse.from(h, h.isTrainingLocked() || lockedIds.contains(h.getId()))).toList();
-        List<ThresholdAlertResponse> open = alerts.findTop20ByHandledAtIsNullOrderByIdDesc().stream()
-                .map(ThresholdAlertResponse::from).toList();
-        return new TrainingDashboardResponse(today, sessionService.board(today, user), alerts.countByHandledAtIsNull(), open,
-                restricted);
+        Long trainerId = user.role() == RoleCode.HEAD_TRAINER ? user.id() : null;
+        var open = alerts.search(null, false, trainerId, PageRequest.of(0, 20));
+        return new TrainingDashboardResponse(today, sessionService.board(today, user), open.getTotalElements(),
+                open.stream().map(ThresholdAlertResponse::from).toList(), restricted);
     }
 
     @Transactional(readOnly = true)
