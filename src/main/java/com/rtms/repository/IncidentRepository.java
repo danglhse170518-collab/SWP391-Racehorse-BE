@@ -13,6 +13,18 @@ import org.springframework.data.repository.query.Param;
 
 public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
+    @Query("""
+            select i from Incident i
+            where i.horse.trainer.id = :trainerId
+              and i.reportedBy.role.code = com.rtms.entity.enums.RoleCode.GROOM
+              and i.handledBy.role.code = com.rtms.entity.enums.RoleCode.VETERINARIAN
+              and i.handledAt is not null and i.status <> com.rtms.entity.enums.IncidentStatus.OPEN
+              and (:status is null or i.status = :status)
+            order by case when i.status = com.rtms.entity.enums.IncidentStatus.IN_PROGRESS then 0 else 1 end,
+                     i.urgent desc, i.handledAt desc, i.id desc
+            """)
+    Page<Incident> trainerAlerts(@Param("trainerId") Long trainerId, @Param("status") IncidentStatus status, Pageable pageable);
+
     boolean existsByHorse_IdAndHandledBy_IdAndStatus(Long horseId, Long vetId, IncidentStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

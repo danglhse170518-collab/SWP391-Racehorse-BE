@@ -71,6 +71,15 @@ public class IncidentController {
         return service.list(user, status, horseId, urgent, page, size);
     }
 
+    @GetMapping("/trainer-alerts")
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public PageResponse<IncidentResponse> trainerAlerts(@AuthenticationPrincipal AuthUser user,
+                                                       @RequestParam(required = false) IncidentStatus status,
+                                                       @RequestParam(defaultValue = "0") int page,
+                                                       @RequestParam(defaultValue = "10") int size) {
+        return service.trainerAlerts(user, status, page, size);
+    }
+
     @GetMapping("/reportable-horses")
     @PreAuthorize("hasRole('GROOM')")
     public List<IncidentService.ReportableHorse> horses(@AuthenticationPrincipal AuthUser user) {

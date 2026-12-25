@@ -180,11 +180,9 @@ final class TrainingRules {
         if (health == HealthStatus.INJURED || health == HealthStatus.QUARANTINE) {
             throw ApiException.badRequest("Ngựa đang ở trạng thái " + health.label() + ", không thể xếp buổi tập.");
         }
+        if (locked) throw ApiException.badRequest("Ngựa đang bị khoá huấn luyện, không thể xếp buổi tập.");
         if (intensity.isDemanding() && health == HealthStatus.MONITORING) {
             throw ApiException.badRequest("Ngựa đang ở trạng thái Theo dõi, chỉ được xếp buổi tập Nhẹ.");
-        }
-        if (intensity.isDemanding() && locked) {
-            throw ApiException.badRequest("Ngựa đang bị khoá huấn luyện, chỉ được xếp buổi tập Nhẹ.");
         }
         if (intensity == SessionIntensity.HEAVY && horse.getBirthDate() != null
                 && Period.between(horse.getBirthDate(), date).getYears() < minAgeHeavyYears) {

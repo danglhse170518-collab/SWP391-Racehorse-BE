@@ -204,7 +204,22 @@ public class IncidentService {
         return start < 0 ? null : note.substring(start + marker.length()).strip();
     }
 
-    /** Bác sĩ nhận xử lý: báo lại cho Groom đã báo. */
+    @Transactional(readOnly = true)
+    public PageResponse<IncidentResponse> trainerAlerts(AuthUser me, IncidentStatus status, int page, int size) {
+        if (me.role() != RoleCode.HEAD_TRAINER) throw ApiException.forbidden("Chỉ dành cho HLV phụ trách.");
+        return PageResponse.of(incidentRepository.trainerAlerts(me.id(), status,
+                PageRequest.of(Math.max(0, page), Math.min(50, Math.max(1, size)))), IncidentResponse::from);
+    }
+
+    private void notifyTrainer(Incident incident) {
+        var horse = incident.getHorse();
+        if (horse.getTrainer() == null || incident.getReportedBy().getRole().getCode() != RoleCode.GROOM) return;
+        notificationService.notify(horse.getTrainer(), "Bác sĩ đã xác nhận báo cáo của Groom",
+                horse.getName() + " (" + horse.getCode() + ") · " + incident.getIncidentType().label()
+                        + " · " + incident.getStatus().label(), "/training/incidents/" + incident.getId());
+    }
+
+    /** Bác sĩ nhận xử lý: báo Groom và HLV phụ trách. */
     @Transactional
     public IncidentResponse acknowledge(AuthUser me, Long id) {
         Incident i = lockIncident(id);
@@ -215,6 +230,7 @@ public class IncidentService {
         i.setStatus(IncidentStatus.IN_PROGRESS);
         i.setHandledBy(vet);
         i.setHandledAt(LocalDateTime.now());
+        notifyTrainer(i);
         notificationService.notify(i.getReportedBy(), "Bác sĩ đã nhận xử lý sự cố",
                 i.getIncidentType().label() + " - ngựa " + i.getHorse().getName() + ".", LINK_GROOM + i.getId());
         return IncidentResponse.from(i);
@@ -230,10 +246,12 @@ public class IncidentService {
         }
         if (i.getStatus() == IncidentStatus.CLOSED) throw ApiException.conflict("Sự cố này đã đóng.");
         User vet = userRepository.findById(me.id()).orElseThrow();
+        boolean firstConfirmation = i.getStatus() == IncidentStatus.OPEN;
         i.setStatus(IncidentStatus.CLOSED);
         i.setHandledBy(vet);
         i.setHandledAt(LocalDateTime.now());
         i.setHandlingNote(note.trim());
+        if (firstConfirmation) notifyTrainer(i);
         auditLogService.log(vet, "INCIDENT_CLOSE", "incidents", i.getId(), note.trim());
         notificationService.notify(i.getReportedBy(), "Sự cố đã được xử lý",
                 preview(i.getIncidentType().label() + " - ngựa " + i.getHorse().getName() + ": " + note.trim()),

@@ -72,7 +72,7 @@ public class EmergencyTrainingLockService {
         int canceled = sessions.cancelDemandingSessions(horseId, detail);
         List<Long> inProgress = sessions.inProgressSessionIds(horseId);
         List<String> warnings = inProgress.isEmpty() ? List.of()
-                : List.of("Ngựa đang trong buổi tập. Vui lòng kiểm tra và dừng tập nếu cần.");
+                : List.of("Ngựa đang trong buổi tập. Dừng tập ngay và yêu cầu HLV hủy buổi.");
         if ((canceled == 0 || !warnings.isEmpty()) && horse.getTrainer() != null) {
             notifications.notify(horse.getTrainer(), "Ngựa bị khóa huấn luyện", horse.getName() + ": " + detail + " " + String.join(" ", warnings),
                     "/training/horses/" + horseId);
@@ -97,7 +97,7 @@ public class EmergencyTrainingLockService {
                         && exam.getId() > lock.getRecord().getId()))
                 .orElseGet(() -> recordRecovery(horse, vet, check));
         var now = LocalDateTime.now(clock);
-        sessions.cancelDemandingSessions(horseId, "Ngựa bị khóa huấn luyện.");
+        int canceled = sessions.finishTrainingBeforeRecovery(horseId, now);
         open.forEach(lock -> {
             lock.setLiftedAt(now);
             lock.setLiftedBy(vet);
@@ -107,11 +107,11 @@ public class EmergencyTrainingLockService {
         records.clearAppointmentOnRecovery(recovery);
         horse.setTrainingLocked(false);
         String title = "Đã gỡ khóa huấn luyện cho " + horse.getName();
-        String content = "Bác sĩ đã xác nhận hồi phục. Giáo án tiếp theo bắt đầu bằng giai đoạn Hồi phục.";
+        String content = "Bác sĩ đã xác nhận hồi phục. Giáo án cũ đã đóng. HLV cần lập giáo án mới từ mẫu Hồi phục.";
         if (horse.getTrainer() != null) notifications.notify(horse.getTrainer(), title, content, "/training/horses/" + horseId);
         if (horse.getOwner() != null) notifications.notify(horse.getOwner(), title, content, "/horses/" + horseId);
         audit.log(vet, "TRAINING_LOCK_LIFT", "horses", horseId, reason.trim());
-        return new Result(horseId, false, null, null, 0, 0, List.of(), List.of());
+        return new Result(horseId, false, null, null, canceled, 0, List.of(), List.of());
     }
 
     /** Phiếu gỡ khóa chỉ có giá trị khi sau nó không có lần khám nào kết luận ngựa còn bệnh. */

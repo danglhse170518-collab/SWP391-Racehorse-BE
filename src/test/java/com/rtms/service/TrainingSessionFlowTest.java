@@ -456,7 +456,8 @@ class TrainingSessionFlowTest extends TrainingTestBase {
         injuryChecks.clearance(horse.getId(), vet.getId(), clearChecklist(), null);
         assertThat(emergencyLocks.lift(horse.getId(), vet.getId(), "Đã khám lại").trainingLocked()).isFalse();
         assertThat(sessionService.get(demanding.id(), auth(trainer)).status()).isEqualTo(SessionStatus.CANCELED);
-        assertThat(add(monday.plusDays(2), 1000, SessionIntensity.MEDIUM).status()).isEqualTo(SessionStatus.PLANNED);
+        assertThat(sessionService.get(light.id(), auth(trainer)).status()).isEqualTo(SessionStatus.CANCELED);
+        assertRejected(() -> add(monday.plusDays(2), 1000, SessionIntensity.MEDIUM), HttpStatus.BAD_REQUEST, "đã đóng");
     }
 
 
@@ -532,11 +533,11 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     }
 
     @Test
-    void lockedHorseStillCompletesALightSessionButNotMediumOrHeavy() {
+    void lockedHorseCannotCompleteAnySession() {
         horse.setTrainingLocked(true);
         horses.save(horse);
         TrainingSession light = running(SessionIntensity.LIGHT);
-        assertThat(sessionService.complete(light.getId(), auth(groom)).status()).isEqualTo(SessionStatus.DONE);
+        assertRejected(() -> sessionService.complete(light.getId(), auth(groom)), HttpStatus.CONFLICT, "khoá");
 
         for (SessionIntensity intensity : List.of(SessionIntensity.MEDIUM, SessionIntensity.HEAVY)) {
             TrainingSession s = running(intensity);
@@ -557,17 +558,17 @@ class TrainingSessionFlowTest extends TrainingTestBase {
     // ---- flow2-backend-fixes: hồi quy khoá tập (F2-03) -----------------------------------------------------
 
     @Test
-    void lockedHorseSchedulesStartsAndCompletesLightSessionsButNotDemandingOnes() {
+    void lockedHorseCannotScheduleOrStartEvenLightSessions() {
         TrainingSession lightToday = todays(groom, SessionIntensity.LIGHT);
         horse.setTrainingLocked(true);
         horses.save(horse);
 
-        assertThat(add(monday, 1000, SessionIntensity.LIGHT).status()).isEqualTo(SessionStatus.PLANNED);
+        assertRejected(() -> add(monday, 1000, SessionIntensity.LIGHT), HttpStatus.BAD_REQUEST, "khoá");
         assertRejected(() -> add(monday.plusDays(1), 1000, SessionIntensity.MEDIUM), HttpStatus.BAD_REQUEST, "khoá");
         assertRejected(() -> add(monday.plusDays(1), 1000, SessionIntensity.HEAVY), HttpStatus.BAD_REQUEST, "khoá");
 
-        assertThat(sessionService.start(lightToday.getId(), auth(groom)).status()).isEqualTo(SessionStatus.IN_PROGRESS);
-        assertThat(sessionService.complete(lightToday.getId(), auth(groom)).status()).isEqualTo(SessionStatus.DONE);
+        assertRejected(() -> sessionService.start(lightToday.getId(), auth(groom)), HttpStatus.CONFLICT, "khoá");
+        assertThat(lightToday.getStatus()).isEqualTo(SessionStatus.PLANNED);
 
         TrainingSession heavyToday = session(plan, today, LocalTime.of(13, 0), 1200, SessionIntensity.HEAVY, SessionStatus.PLANNED);
         assertThatThrownBy(() -> sessionService.start(heavyToday.getId(), auth(trainer)))

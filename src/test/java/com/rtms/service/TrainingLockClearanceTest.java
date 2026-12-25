@@ -2,7 +2,12 @@ package com.rtms.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rtms.dto.request.TreatmentExamRequest;
+import com.rtms.dto.request.CreateTrainingPlanRequest;
 import com.rtms.entity.enums.HealthStatus;
+import com.rtms.entity.enums.PlanStatus;
+import com.rtms.entity.enums.SessionIntensity;
+import com.rtms.entity.enums.SessionStatus;
+import com.rtms.entity.enums.TrainingPhase;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -20,6 +25,31 @@ class TrainingLockClearanceTest extends TrainingTestBase {
     @Autowired RoutineExamService routineExams;
     @Autowired ObjectMapper json;
     @Autowired Clock fixedClock;
+    @Autowired TrainingPlanService planService;
+
+    @Test
+    void liftClosesExistingPlansAndRequiresRecoveryWithoutDeletingHistory() {
+        var old = plan(horse, TrainingPhase.BASE, TODAY.minusDays(2), TODAY.plusDays(12));
+        var future = plan(horse, TrainingPhase.BUILD, TODAY.plusDays(13), TODAY.plusDays(30));
+        var completed = session(old, TODAY.minusDays(1), null, 500, SessionIntensity.LIGHT, SessionStatus.DONE);
+        var running = session(old, TODAY, null, 500, SessionIntensity.LIGHT, SessionStatus.IN_PROGRESS);
+        var next = session(future, TODAY.plusDays(14), null, 500, SessionIntensity.LIGHT, SessionStatus.PLANNED);
+        emergency.place(horse.getId(), vet.getId(), "Kiểm tra");
+        injuryChecks.submit(horse.getId(), vet.getId(), clearChecklist());
+        var result = emergency.lift(horse.getId(), vet.getId(), "Đã hồi phục");
+        assertThat(result.canceledSessions()).isEqualTo(2);
+        assertThat(old.getStatus()).isEqualTo(PlanStatus.CLOSED);
+        assertThat(future.getStatus()).isEqualTo(PlanStatus.CLOSED);
+        assertThat(completed.getStatus()).isEqualTo(SessionStatus.DONE);
+        assertThat(running.getStatus()).isEqualTo(SessionStatus.CANCELED);
+        assertThat(next.getStatus()).isEqualTo(SessionStatus.CANCELED);
+        var normal = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.BASE).getId(),
+                TODAY, TODAY.plusDays(14), null);
+        assertThatThrownBy(() -> planService.create(normal, auth(trainer))).hasMessageContaining("Hồi phục");
+        var recovery = new CreateTrainingPlanRequest(horse.getId(), template(TrainingPhase.RECOVERY).getId(),
+                TODAY, TODAY.plusDays(14), null);
+        assertThat(planService.create(recovery, auth(trainer)).status()).isEqualTo(PlanStatus.ACTIVE);
+    }
 
     private TreatmentExamRequest exam(String body) throws Exception {
         return json.readValue(body, TreatmentExamRequest.class);
