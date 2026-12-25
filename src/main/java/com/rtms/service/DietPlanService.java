@@ -58,6 +58,8 @@ public class DietPlanService {
     @Transactional
     public DietPlanResponse update(Long id, SaveDietPlanRequest req, AuthUser user) {
         DietPlan plan = getPlan(id);
+        if (!plan.getProposedBy().getId().equals(user.id()))
+            throw ApiException.forbidden("Chỉ người đề xuất được sửa khẩu phần.");
         if (!OPEN.contains(plan.getStatus())) {
             throw ApiException.conflict("Chỉ sửa được khẩu phần đang chờ duyệt hoặc bị trả lại.");
         }

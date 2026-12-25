@@ -11,6 +11,8 @@ import java.util.Collection;
 import java.util.List;
 
 public interface TrainingSessionRepository extends JpaRepository<TrainingSession, Long> {
+
+    boolean existsByPlan_Id(Long id);
     java.util.List<TrainingSession> findByGroom_IdAndSessionDateBetween(Long id, java.time.LocalDate start,
                                                                       java.time.LocalDate end);
 

@@ -13,6 +13,8 @@ import java.util.List;
 
 public interface SessionCancelRequestRepository extends JpaRepository<SessionCancelRequest, Long> {
 
+    boolean existsBySession_Id(Long id);
+
     /** Đang chờ: buổi sắp diễn ra gần nhất trước; đã xử lý: mới nhất trước. */
     String PENDING_FIRST_ORDER = "order by case when r.status = com.rtms.entity.enums.CancelRequestStatus.PENDING then 0 else 1 end asc, "
             + "case when r.status = com.rtms.entity.enums.CancelRequestStatus.PENDING then s.sessionDate end asc, "

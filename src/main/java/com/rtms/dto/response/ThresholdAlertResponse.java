@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 public record ThresholdAlertResponse(Long id, Long vitalSignId, Long sessionId, Long horseId, String horseCode,
                                      String horseName, AlertMetric metric, String metricName, BigDecimal value,
                                      BigDecimal threshold, String unit, LocalDateTime recordedAt, boolean handled,
-                                     Long handledById, String handledByName, LocalDateTime handledAt) {
+                                     Long handledById, String handledByName, LocalDateTime handledAt, Long createdBy) {
 
     public static ThresholdAlertResponse from(ThresholdAlert a) {
         var v = a.getVitalSign();
@@ -18,6 +18,6 @@ public record ThresholdAlertResponse(Long id, Long vitalSignId, Long sessionId, 
                 a.getHorse().getId(), a.getHorse().getCode(), a.getHorse().getName(), a.getMetric(),
                 a.getMetric().label(), a.getValue(), a.getThreshold(), a.getMetric().unit(), v.getRecordedAt(),
                 a.getHandledAt() != null, a.getHandledBy() == null ? null : a.getHandledBy().getId(),
-                a.getHandledBy() == null ? null : a.getHandledBy().getFullName(), a.getHandledAt());
+                a.getHandledBy() == null ? null : a.getHandledBy().getFullName(), a.getHandledAt(), a.getCreatedBy());
     }
 }

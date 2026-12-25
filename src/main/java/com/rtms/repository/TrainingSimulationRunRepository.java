@@ -14,6 +14,8 @@ import java.util.UUID;
 
 public interface TrainingSimulationRunRepository extends JpaRepository<TrainingSimulationRun, Long> {
 
+    boolean existsBySession_Id(Long id);
+
     Optional<TrainingSimulationRun> findByRunId(UUID runId);
 
     Optional<TrainingSimulationRun> findFirstBySession_IdAndActiveSessionIdIsNotNull(Long sessionId);

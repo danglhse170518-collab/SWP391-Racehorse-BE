@@ -13,6 +13,9 @@ public interface VitalSignRepository extends JpaRepository<VitalSign, Long> {
 
     List<VitalSign> findBySession_IdOrderByRecordedAtDescIdDesc(Long sessionId);
 
+    List<VitalSign> findBySession_Plan_Horse_IdAndSession_StatusOrderByRecordedAtDescIdDesc(
+            Long horseId, com.rtms.entity.enums.SessionStatus status, Pageable pageable);
+
     boolean existsBySession_Id(Long sessionId);
 
     List<VitalSign> findBySession_IdIn(Collection<Long> sessionIds);
