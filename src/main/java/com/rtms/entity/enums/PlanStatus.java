@@ -3,7 +3,8 @@ package com.rtms.entity.enums;
 /** Trạng thái giáo án (training_plans.status). */
 public enum PlanStatus {
     ACTIVE("Đang áp dụng"),
-    CLOSED("Đã đóng");
+    CLOSED("Đã đóng"),
+    DELETED("Đã xóa");
 
     private final String label;
 

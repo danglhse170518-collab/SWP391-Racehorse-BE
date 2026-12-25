@@ -13,6 +13,9 @@ import java.util.List;
 public interface TrainingSessionRepository extends JpaRepository<TrainingSession, Long> {
 
     boolean existsByPlan_Id(Long id);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    List<TrainingSession> findByPlan_IdAndStatusInOrderByIdAsc(Long planId, Collection<SessionStatus> statuses);
     java.util.List<TrainingSession> findByGroom_IdAndSessionDateBetween(Long id, java.time.LocalDate start,
                                                                       java.time.LocalDate end);
 

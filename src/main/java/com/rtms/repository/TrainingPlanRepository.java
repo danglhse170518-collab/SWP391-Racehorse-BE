@@ -41,11 +41,12 @@ public interface TrainingPlanRepository extends JpaRepository<TrainingPlan, Long
             + "or p.mediumPct is null or p.heavyPct is null)")
     List<TrainingPlan> findMissingSnapshot();
 
-    Optional<TrainingPlan> findFirstByHorse_IdOrderByCreatedAtDescIdDesc(Long horseId);
+    Optional<TrainingPlan> findFirstByHorse_IdAndStatusNotOrderByCreatedAtDescIdDesc(Long horseId, PlanStatus status);
 
     List<TrainingPlan> findByHorse_IdAndStatus(Long horseId, PlanStatus status);
 
-    List<TrainingPlan> findByHorse_IdIn(Collection<Long> horseIds);
+    @Query("select p from TrainingPlan p where p.horse.id in :ids and p.status <> com.rtms.entity.enums.PlanStatus.DELETED")
+    List<TrainingPlan> findByHorse_IdIn(@Param("ids") Collection<Long> horseIds);
 
     List<TrainingPlan> findByStatus(PlanStatus status);
 
@@ -57,7 +58,7 @@ public interface TrainingPlanRepository extends JpaRepository<TrainingPlan, Long
             + "and p.startDate <= :day and p.endDate >= :day")
     List<Long> horseIdsCoveredOn(@Param("day") LocalDate day);
 
-    @Query(value = "select p from TrainingPlan p join fetch p.horse h join fetch p.trainer t where "
+    @Query(value = "select p from TrainingPlan p join fetch p.horse h join fetch p.trainer t where p.status <> com.rtms.entity.enums.PlanStatus.DELETED and "
             + "(:horseId is null or h.id = :horseId) and (:trainerId is null or t.id = :trainerId) "
             + "and (:phase is null or p.phase = :phase) and (:status is null or p.status = :status) "
             // Nhóm 0: đang áp dụng và bao hôm nay; nhóm 1: đang áp dụng, bắt đầu sau (gần nhất trước); nhóm 2: còn lại, kết thúc gần nhất trước.
@@ -66,7 +67,7 @@ public interface TrainingPlanRepository extends JpaRepository<TrainingPlan, Long
             + "case when p.status = com.rtms.entity.enums.PlanStatus.ACTIVE and p.startDate > :today then p.startDate end asc, "
             + "case when p.status = com.rtms.entity.enums.PlanStatus.ACTIVE and p.startDate <= :today and p.endDate >= :today then p.startDate "
             + "else p.endDate end desc, p.id desc",
-            countQuery = "select count(p) from TrainingPlan p where "
+            countQuery = "select count(p) from TrainingPlan p where p.status <> com.rtms.entity.enums.PlanStatus.DELETED and "
                     + "(:horseId is null or p.horse.id = :horseId) and (:trainerId is null or p.trainer.id = :trainerId) "
                     + "and (:phase is null or p.phase = :phase) and (:status is null or p.status = :status)")
     Page<TrainingPlan> search(@Param("horseId") Long horseId, @Param("trainerId") Long trainerId,

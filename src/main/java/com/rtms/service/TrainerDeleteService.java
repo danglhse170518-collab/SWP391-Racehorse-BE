@@ -21,7 +21,6 @@ import java.time.LocalDateTime;
 public class TrainerDeleteService {
     private final EntityManager em;
     private final TrainingPlanRepository plans;
-    private final TrainingSessionRepository sessions;
     private final SessionCancelRequestRepository cancellations;
     private final TrainingSimulationRunRepository runs;
     private final VitalSignRepository vitals;
@@ -42,14 +41,6 @@ public class TrainerDeleteService {
         if (plans.existsByTemplate_Id(id))
             throw ApiException.conflict("Mẫu đã được sử dụng trong giáo án, không thể xóa.");
         em.remove(template);
-    }
-
-    public void plan(Long id, AuthUser user) {
-        var plan = lock(TrainingPlan.class, id);
-        TrainingAccess.requireResponsibleTrainer(plan.getHorse(), user);
-        if (plan.getStatus() != PlanStatus.ACTIVE || sessions.existsByPlan_Id(id))
-            throw ApiException.conflict("Chỉ xóa được giáo án đang mở chưa có buổi tập.");
-        em.remove(plan);
     }
 
     public void session(Long id, AuthUser user) {

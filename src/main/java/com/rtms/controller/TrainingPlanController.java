@@ -2,6 +2,7 @@ package com.rtms.controller;
 
 import com.rtms.config.security.AuthUser;
 import com.rtms.dto.request.CreateTrainingPlanRequest;
+import com.rtms.dto.request.RestoreTrainingPlanRequest;
 import com.rtms.dto.request.UpdateTrainingPlanRequest;
 import com.rtms.dto.response.TrainingPlanResponse;
 import com.rtms.dto.response.UncoveredHorseResponse;
@@ -70,6 +71,21 @@ public class TrainingPlanController {
     public TrainingPlanResponse update(@PathVariable Long id, @Valid @RequestBody UpdateTrainingPlanRequest request,
                                        @AuthenticationPrincipal AuthUser user) {
         return planService.update(id, request, user);
+    }
+
+    @Operation(summary = "Khôi phục giáo án đã đóng với thời gian mới, giữ nguyên lịch sử buổi tập")
+    @PutMapping("/api/training-plans/{id}/restore")
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public TrainingPlanResponse restore(@PathVariable Long id, @Valid @RequestBody RestoreTrainingPlanRequest request,
+                                        @AuthenticationPrincipal AuthUser user) {
+        return planService.restore(id, request, user);
+    }
+
+    @DeleteMapping("/api/training-plans/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('HEAD_TRAINER')")
+    public void delete(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
+        planService.delete(id, user);
     }
 
     @Operation(summary = "Đóng giáo án: các buổi chưa tập từ ngày mai trở đi bị huỷ")

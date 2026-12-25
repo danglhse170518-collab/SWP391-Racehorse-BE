@@ -20,12 +20,6 @@ public class TrainerDeleteController {
         deletes.template(id, user);
     }
 
-    @DeleteMapping("/api/training-plans/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void plan(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
-        deletes.plan(id, user);
-    }
-
     @DeleteMapping("/api/training-sessions/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void session(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
