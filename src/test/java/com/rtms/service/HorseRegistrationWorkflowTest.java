@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -72,7 +73,7 @@ class HorseRegistrationWorkflowTest {
     }
 
     private SaveHorseRequest request(String name, Long ownerId, boolean external) {
-        return new SaveHorseRequest(name, HorseBreed.THOROUGHBRED, null, HorseSex.MALE,
+        return new SaveHorseRequest(name, HorseBreed.THOROUGHBRED, LocalDate.of(2021, 3, 15), HorseSex.MALE,
                 null, null, null, null, null, external, ownerId, null, null);
     }
 

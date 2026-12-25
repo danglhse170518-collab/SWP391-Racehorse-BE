@@ -81,7 +81,7 @@ class OwnerAdmissionJourneyTest {
         long ownerId = json.readTree(registration).path("user").path("id").asLong();
         var creation = mvc.perform(post("/api/horses").header("Authorization", ownerHeader)
                         .contentType("application/json").content("""
-                                {"name":"Journey Horse","sex":"MALE","external":false,"microchipId":"001234567890123"}
+                                {"name":"Journey Horse","sex":"MALE","birthDate":"2021-03-15","external":false,"microchipId":"001234567890123"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.ownerId").value(ownerId))

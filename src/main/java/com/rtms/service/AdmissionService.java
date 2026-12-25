@@ -70,6 +70,7 @@ public class AdmissionService {
     private final HorseRepository horseRepository;
     private final StallAssignmentRepository assignmentRepository;
     private final DossierHorseService horseService;
+    private final HorseAdmissionAge admissionAge;
     private final StallService stallService;
     private final OwnerProfileService ownerProfileService;
     private final AdmissionCommitmentService commitments;
@@ -175,6 +176,7 @@ public class AdmissionService {
         if (horse.isExternal()) {
             throw ApiException.badRequest("Không thể nộp hồ sơ nhập chuồng cho ngựa bên ngoài.");
         }
+        admissionAge.requireEligible(horse.getBirthDate());
         if (!ownerProfileService.isComplete(me.id())) {
             throw ApiException.badRequest("Vui lòng cập nhật địa chỉ và số CCCD hoặc mã số thuế "
                     + "trong hồ sơ cá nhân trước khi nộp hồ sơ ngựa.");

@@ -17,7 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
@@ -30,6 +29,7 @@ import java.util.Set;
 public class DossierHorseService {
 
     private final HorseRepository horseRepository;
+    private final HorseAdmissionAge admissionAge;
     private final PreviousRaceRecordRepository previousRaceRepository;
 
     @Transactional(readOnly = true)
@@ -85,9 +85,7 @@ public class DossierHorseService {
     }
 
     private void applyProfile(Horse horse, DossierRequest req) {
-        if (req.birthDate() != null && req.birthDate().isAfter(LocalDate.now())) {
-            throw ApiException.badRequest("Ngày sinh không được ở tương lai.");
-        }
+        admissionAge.requireEligible(req.birthDate());
         horse.setName(req.name().trim());
         horse.setBirthDate(req.birthDate());
         horse.setSex(req.sex());

@@ -126,6 +126,39 @@ class AdmissionFlowTest {
                 .andExpect(jsonPath("$.status").value("DRAFT"))).get("id").asLong();
     }
 
+    @Test
+    void admissionAgeAppliesToBothFormsAndPreviouslySavedDrafts() throws Exception {
+        String owner = verifiedOwner(true);
+        LocalDate today = LocalDate.now(com.rtms.config.ClockConfig.VIETNAM);
+        var young = Map.of("name", "Ngựa con", "birthDate", today.minusMonths(17).toString(), "sex", "MALE");
+        String message = "Ngựa phải đủ 18 tháng tuổi để đăng ký gia nhập câu lạc bộ.";
+        for (String path : java.util.List.of("/api/admissions", "/api/horses")) {
+            call(post(path), owner, young).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(message));
+        }
+
+        JsonNode draft = body(call(post("/api/admissions"), owner,
+                Map.of("name", "Ngựa con", "birthDate", today.minusMonths(18).toString(), "sex", "MALE"))
+                .andExpect(status().isCreated()));
+        long horseId = draft.get("horse").get("id").asLong();
+        String dossierPath = "/api/admissions/" + draft.get("id").asLong();
+        String horsePath = "/api/horses/" + horseId;
+        for (String path : java.util.List.of(dossierPath, horsePath)) {
+            call(put(path), owner, young).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(message));
+        }
+
+        // Simulate a draft saved before the minimum age was introduced.
+        jdbc.update("UPDATE horses SET birth_date = ? WHERE id = ?", today.minusMonths(17), horseId);
+        for (String path : java.util.List.of(dossierPath, horsePath)) {
+            call(post(path + "/submit"), owner, null).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(message));
+        }
+        jdbc.update("UPDATE horses SET birth_date = NULL WHERE id = ?", horseId);
+        call(post(horsePath + "/submit"), owner, null).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Vui lòng bổ sung ngày sinh của ngựa trước khi nộp hồ sơ."));
+    }
+
     private void uploadPng(String token, long id) throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "giay-to.png", "image/png", new byte[]{1, 2, 3});
         mvc.perform(multipart("/api/admissions/" + id + "/documents").file(file)

@@ -33,6 +33,7 @@ import com.rtms.repository.UserRepository;
 import com.rtms.response.PageResponse;
 import com.rtms.service.AdmissionService;
 import com.rtms.service.CloudinaryService;
+import com.rtms.service.HorseAdmissionAge;
 import com.rtms.service.HorseService;
 import com.rtms.service.HorseTreatmentService;
 import jakarta.persistence.criteria.Predicate;
@@ -69,6 +70,7 @@ public class HorseServiceImpl implements HorseService {
     private final CloudinaryService cloudinary;
     private final StallRepository stalls;
     private final AdmissionService admissionService;
+    private final HorseAdmissionAge admissionAge;
     private final HorseAdmissionRepository admissions;
     private final MedicalRecordRepository medicalRecords;
     private final IncidentRepository incidents;
@@ -444,6 +446,10 @@ public class HorseServiceImpl implements HorseService {
         }
         if (!r.external() && owner == null) {
             throw ApiException.badRequest("Ngựa phải có chủ sở hữu.");
+        }
+        // Hồ sơ nháp cũ có thể để trống ngày sinh, nhưng phải bổ sung trước khi nộp.
+        if (r.birthDate() != null) {
+            admissionAge.requireEligible(r.birthDate());
         }
         Horse sire = parent(r.sireId(), h.getId(), true);
         Horse dam = parent(r.damId(), h.getId(), false);
