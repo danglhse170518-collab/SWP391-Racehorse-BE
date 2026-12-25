@@ -95,6 +95,8 @@ public class TrainingPlanService {
     @Transactional
     public TrainingPlanResponse create(CreateTrainingPlanRequest request, AuthUser user) {
         Horse horse = horseService.getById(request.horseId());
+        entityManager.flush();
+        entityManager.refresh(horse, LockModeType.PESSIMISTIC_WRITE);
         TrainingAccess.requireResponsibleTrainer(horse, user);
 
         TrainingPlanTemplate template = templates.findById(request.templateId()).filter(TrainingPlanTemplate::isActive)
@@ -191,7 +193,8 @@ public class TrainingPlanService {
         LocalDateTime lifted = lockService.lastLiftedAt(horse.getId()).orElse(null);
         if (lifted == null) return;
         boolean planSinceLift = plans.findFirstByHorse_IdOrderByCreatedAtDescIdDesc(horse.getId())
-                .map(p -> p.getCreatedAt() != null && !p.getCreatedAt().isBefore(lifted)).orElse(false);
+                .map(p -> p.getCreatedAt() != null && !p.getCreatedAt().isBefore(lifted)
+                        && !lifted.equals(p.getClosedAt())).orElse(false);
         if (!planSinceLift) {
             throw ApiException.badRequest("Ngựa vừa được gỡ khoá huấn luyện nên giáo án kế tiếp phải bắt đầu "
                     + "bằng mẫu Hồi phục.");
@@ -240,7 +243,12 @@ public class TrainingPlanService {
     @Transactional
     public TrainingPlanResponse update(Long id, UpdateTrainingPlanRequest r, AuthUser user) {
         TrainingPlan plan = findForUpdate(id);
+        entityManager.flush();
+        entityManager.refresh(plan.getHorse(), LockModeType.PESSIMISTIC_WRITE);
         TrainingAccess.requireResponsibleTrainer(plan.getHorse(), user);
+        if (lockService.isLocked(plan.getHorse())) {
+            throw ApiException.conflict("Ngựa đang bị khoá huấn luyện, không thể sửa giáo án.");
+        }
         LocalDate today = LocalDate.now(clock);
         if (plan.getStatus() != PlanStatus.ACTIVE) {
             throw ApiException.badRequest("Giáo án đã đóng, không thể sửa.");
@@ -328,6 +336,14 @@ public class TrainingPlanService {
         List<TrainingSessionResponse> list = presenter.many(
                 sessions.findByPlan_IdOrderBySessionDateAscStartTimeAscIdAsc(id), user);
         return TrainingPlanResponse.from(plan, List.of(), list);
+    }
+
+    /** Gỡ khóa kết thúc cả giáo án hiện tại lẫn giáo án đã lên trước cho giai đoạn tiếp theo. */
+    void closeBeforeRecovery(Long horseId, LocalDateTime liftedAt) {
+        for (var plan : plans.findByHorse_IdAndStatus(horseId, PlanStatus.ACTIVE)) {
+            plan.setStatus(PlanStatus.CLOSED);
+            plan.setClosedAt(liftedAt);
+        }
     }
 
     /** Ngựa chưa có giáo án đang áp dụng; Head Trainer chỉ thấy ngựa mình phụ trách. */

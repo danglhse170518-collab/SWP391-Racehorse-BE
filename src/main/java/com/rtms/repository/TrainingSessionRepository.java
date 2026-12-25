@@ -78,6 +78,9 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
             + "(com.rtms.entity.enums.HealthStatus.INJURED, com.rtms.entity.enums.HealthStatus.QUARANTINE))")
     List<TrainingSession> findFutureDemandingOfLocked(@Param("from") LocalDate from, @Param("lockedIds") Collection<Long> lockedIds);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    List<TrainingSession> findByPlan_Horse_IdAndStatusInOrderByIdAsc(Long horseId, Collection<SessionStatus> statuses);
+
     List<TrainingSession> findByPlan_Horse_IdAndStatus(Long horseId, SessionStatus status);
 
     @Query("select s from TrainingSession s where s.plan.id = :planId "

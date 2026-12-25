@@ -200,6 +200,7 @@ public class TrainingSessionService {
     }
 
     private void markCanceled(TrainingSession session, String reason, User by) {
+        if (session.getStatus() == SessionStatus.IN_PROGRESS) simulations.closeActiveRun(session.getId());
         session.setStatus(SessionStatus.CANCELED);
         session.setCancelReason(reason);
         session.setCanceledBy(by);
@@ -404,7 +405,7 @@ public class TrainingSessionService {
         boolean assignedGroom = user.role() == RoleCode.GROOM && session.getGroom() != null
                 && session.getGroom().getId().equals(user.id());
         if (!assignedGroom) TrainingAccess.requireResponsibleTrainer(horse, user);
-        if (session.getIntensity() != SessionIntensity.LIGHT && lockService.isLocked(horse)) {
+        if (lockService.isLocked(horse)) {
             throw ApiException.conflict("Ngựa đang bị khoá huấn luyện.");
         }
         return session;
@@ -557,6 +558,20 @@ public class TrainingSessionService {
     }
 
     // ---- khoá huấn luyện (BR-14) ---------------------------------------------------------------------
+
+    /** Chạy trong giao dịch gỡ khóa, khi đã giữ khóa ghi trên ngựa. */
+    @Transactional
+    public int finishTrainingBeforeRecovery(Long horseId, LocalDateTime liftedAt) {
+        planService.closeBeforeRecovery(horseId, liftedAt);
+        var remaining = sessions.findByPlan_Horse_IdAndStatusInOrderByIdAsc(horseId,
+                List.of(SessionStatus.PLANNED, SessionStatus.BLOCKED, SessionStatus.IN_PROGRESS));
+        for (var session : remaining) {
+            markCanceled(session, "Đóng giáo án cũ sau khi gỡ khóa. Cần lập giáo án Hồi phục.", null);
+            if (session.getGroom() != null) notifyGroom(session.getGroom(), session, "Buổi tập đã bị hủy");
+        }
+        remaining.forEach(s -> shifts.releaseIfEmpty(s.getSessionDate(), TrainingShiftService.shiftOf(s)));
+        return remaining.size();
+    }
 
     @Transactional
     public int cancelDemandingSessions(Long horseId, String reason) {

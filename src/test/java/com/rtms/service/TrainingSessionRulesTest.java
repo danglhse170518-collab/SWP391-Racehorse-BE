@@ -258,13 +258,13 @@ class TrainingSessionRulesTest {
     }
 
     @Test
-    void lockedHorseGetsOnlyLightSessions() {
+    void lockedHorseGetsNoSessions() {
         assertThatThrownBy(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.HEAVY), horse, true, List.of(),
                 List.of(), LIMITS, today)).hasMessageContaining("khoá huấn luyện");
         assertThatThrownBy(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.MEDIUM), horse, true, List.of(),
                 List.of(), LIMITS, today)).hasMessageContaining("khoá huấn luyện");
-        assertThatCode(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.LIGHT), horse, true, List.of(),
-                List.of(), LIMITS, today)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> TrainingRules.check(candidate(monday, 1200, SessionIntensity.LIGHT), horse, true, List.of(),
+                List.of(), LIMITS, today)).hasMessageContaining("khoá huấn luyện");
     }
 
     @Test

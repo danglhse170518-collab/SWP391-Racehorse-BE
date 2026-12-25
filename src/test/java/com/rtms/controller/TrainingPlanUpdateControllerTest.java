@@ -33,6 +33,15 @@ class TrainingPlanUpdateControllerTest extends TrainingControllerTestBase {
     }
 
     @Test
+    void cannotEditWhileLocked() throws Exception {
+        TrainingPlan plan = plan(horse, TrainingPhase.BASE, TODAY, TODAY.plusDays(28));
+        horse.setTrainingLocked(true);
+        horses.saveAndFlush(horse);
+        mvc.perform(withBody(put("/api/training-plans/" + plan.getId()).with(as(trainer)), body(plan, 20)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void trainerUpdatesAndGetsTheNewParameters() throws Exception {
         TrainingPlan plan = plan(horse, TrainingPhase.BASE, TODAY, TODAY.plusDays(28));
         mvc.perform(withBody(put("/api/training-plans/" + plan.getId()).with(as(trainer)), body(plan, 20)))

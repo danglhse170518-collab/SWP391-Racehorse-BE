@@ -51,6 +51,7 @@ public class TrainingSimulationService {
     private final EntityManager em;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final TrainingLockService trainingLocks;
 
     // ---- ghi -----------------------------------------------------------------------------------------
 
@@ -200,7 +201,10 @@ public class TrainingSimulationService {
         return user.role() == RoleCode.GROOM && session.getGroom() != null && session.getGroom().getId().equals(user.id());
     }
 
-    private static void requireWritableSession(TrainingSession session) {
+    private void requireWritableSession(TrainingSession session) {
+        if (trainingLocks.isLocked(session.getPlan().getHorse())) {
+            throw ApiException.conflict("TRAINING_LOCKED", "Ngựa đang bị khoá huấn luyện, đã dừng ghi mô phỏng.");
+        }
         if (session.getStatus() == SessionStatus.PLANNED) {
             throw ApiException.conflict("SESSION_NOT_STARTED",
                     "Buổi tập chưa được bắt đầu. Hãy bắt đầu buổi tập trước khi ghi mô phỏng.");
