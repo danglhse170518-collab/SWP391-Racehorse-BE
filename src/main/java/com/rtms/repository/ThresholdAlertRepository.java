@@ -3,6 +3,7 @@ package com.rtms.repository;
 import com.rtms.entity.ThresholdAlert;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,16 +13,22 @@ import java.util.List;
 
 public interface ThresholdAlertRepository extends JpaRepository<ThresholdAlert, Long> {
 
-    boolean existsByVitalSign_IdAndMetric(Long id, com.rtms.entity.enums.AlertMetric metric);
+    @EntityGraph(attributePaths = {"horse", "vitalSign", "handledBy"})
+    List<ThresholdAlert> findByVitalSign_IdInAndCreatedByIsNullOrderByIdAsc(List<Long> vitalIds);
 
-    /** Cảnh báo chưa xử lý lên đầu, mới nhất trước. handled: null = tất cả, true/false = lọc. */
-    @Query(value = "select a from ThresholdAlert a join fetch a.horse h join fetch a.vitalSign v where "
-            + "(:horseId is null or h.id = :horseId) "
-            + "and (:handled is null or (:handled = true and a.handledAt is not null) or (:handled = false and a.handledAt is null)) "
-            + "order by case when a.handledAt is null then 0 else 1 end, a.id desc",
-            countQuery = "select count(a) from ThresholdAlert a where (:horseId is null or a.horse.id = :horseId) "
-                    + "and (:handled is null or (:handled = true and a.handledAt is not null) or (:handled = false and a.handledAt is null))")
-    Page<ThresholdAlert> search(@Param("horseId") Long horseId, @Param("handled") Boolean handled, Pageable pageable);
+    /** Chỉ hiện cảnh báo tự động sau tập của ngựa phụ trách khi người xem là HLV. */
+    @EntityGraph(attributePaths = {"horse", "vitalSign", "handledBy"})
+    @Query("""
+            select a from ThresholdAlert a join a.horse h left join a.vitalSign.session s left join s.plan p
+            where (:horseId is null or h.id = :horseId)
+              and (:trainerId is null or (h.trainer.id = :trainerId and a.createdBy is null
+                   and s.status = com.rtms.entity.enums.SessionStatus.DONE and p.horse.id = h.id))
+              and (:handled is null or (:handled = true and a.handledAt is not null)
+                   or (:handled = false and a.handledAt is null))
+            order by case when a.handledAt is null then 0 else 1 end, a.id desc
+            """)
+    Page<ThresholdAlert> search(@Param("horseId") Long horseId, @Param("handled") Boolean handled,
+                                @Param("trainerId") Long trainerId, Pageable pageable);
 
     long countByHorse_IdAndHandledAtIsNull(Long horseId);
 
@@ -32,10 +39,6 @@ public interface ThresholdAlertRepository extends JpaRepository<ThresholdAlert, 
               and s.status = com.rtms.entity.enums.SessionStatus.DONE and s.evaluatedAt is not null
             """)
     long countOpenOfEvaluatedSessions(@Param("horseId") Long horseId);
-
-    long countByHandledAtIsNull();
-
-    List<ThresholdAlert> findTop20ByHandledAtIsNullOrderByIdDesc();
 
     /** Số cảnh báo của ngựa kể từ một thời điểm (tính theo lúc nhập chỉ số): điều kiện đề xuất hạ phase (BR-62). */
     @Query("select count(a) from ThresholdAlert a where a.horse.id = :horseId and a.vitalSign.recordedAt >= :since")

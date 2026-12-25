@@ -76,7 +76,7 @@ class TrainingEndToEndTest extends TrainingTestBase {
         assertThat(dashboardService.dashboard(auth(trainer)).openAlertCount()).isEqualTo(2);
 
         // 5. xử lý cảnh báo
-        vitals.alerts().forEach(a -> assertThat(alertService.handle(a.id(), auth(trainer)).handled()).isTrue());
+        vitals.alerts().forEach(a -> assertThat(alertService.handle(a.id(), auth(vet)).handled()).isTrue());
         assertThat(dashboardService.dashboard(auth(trainer)).openAlertCount()).isZero();
 
         // 6. đánh giá buổi tập: hai cảnh báo trong 7 ngày -> đề xuất hạ giai đoạn (chỉ thông báo)

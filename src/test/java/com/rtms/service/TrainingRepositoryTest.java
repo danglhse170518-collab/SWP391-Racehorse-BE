@@ -188,10 +188,10 @@ class TrainingRepositoryTest extends TrainingTestBase {
         ThresholdAlert open1 = alert(horse, AlertMetric.TEMPERATURE, "39.0", "38.5");
         ThresholdAlert open2 = alert(horse, AlertMetric.HEART_RATE, "240", "220");
 
-        List<ThresholdAlert> page = alerts.search(horse.getId(), null, PageRequest.of(0, 10)).getContent();
+        List<ThresholdAlert> page = alerts.search(horse.getId(), null, null, PageRequest.of(0, 10)).getContent();
         assertThat(page).extracting(ThresholdAlert::getId).containsExactly(open2.getId(), open1.getId(), handled.getId());
-        assertThat(alerts.search(horse.getId(), false, PageRequest.of(0, 10)).getTotalElements()).isEqualTo(2);
-        assertThat(alerts.search(horse.getId(), true, PageRequest.of(0, 10)).getTotalElements()).isEqualTo(1);
+        assertThat(alerts.search(horse.getId(), false, null, PageRequest.of(0, 10)).getTotalElements()).isEqualTo(2);
+        assertThat(alerts.search(horse.getId(), true, null, PageRequest.of(0, 10)).getTotalElements()).isEqualTo(1);
         assertThat(alerts.countByHorse_IdAndHandledAtIsNull(horse.getId())).isEqualTo(2);
     }
 

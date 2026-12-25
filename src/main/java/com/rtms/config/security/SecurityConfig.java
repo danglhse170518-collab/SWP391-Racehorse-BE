@@ -49,6 +49,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/horse-workflow.html", "/veterinary-care.js").permitAll()
                         // Bảng giá hai gói hiện trên trang chủ cho cả khách chưa đăng nhập.
                         .requestMatchers(HttpMethod.GET, "/api/packages").permitAll()
+                        // Cảnh báo chỉ được tạo tự động khi bác sĩ ghi sinh hiệu. Chặn các đường dẫn ghi cũ.
+                        .requestMatchers(HttpMethod.POST, "/api/threshold-alerts").denyAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/threshold-alerts/*").denyAll()
+                        .requestMatchers(HttpMethod.DELETE, "/api/threshold-alerts/*").denyAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e

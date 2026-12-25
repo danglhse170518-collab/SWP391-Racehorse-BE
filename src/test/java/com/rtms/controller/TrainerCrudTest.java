@@ -67,37 +67,39 @@ class TrainerCrudTest extends TrainingControllerTestBase {
     }
 
     @Test
-    void protectAutomaticAlertsAndValidateReadings() throws Exception {
+    void trainerCannotWriteEvenLegacyManualAlerts() throws Exception {
         var p = plan(horse, TrainingPhase.BASE, TODAY, TODAY.plusWeeks(2));
         var s = session(p, TODAY, LocalTime.of(7, 0), 500, SessionIntensity.LIGHT, SessionStatus.DONE);
         var v = vitalSigns.save(VitalSign.builder().session(s).recordedBy(vet).heartRateBpm(90)
                 .temperatureC(new BigDecimal("38.5")).build());
         var alert = alerts.save(ThresholdAlert.builder().horse(horse).vitalSign(v).metric(AlertMetric.HEART_RATE)
-                .value(BigDecimal.valueOf(90)).threshold(BigDecimal.valueOf(80)).build());
+                .value(BigDecimal.valueOf(90)).threshold(BigDecimal.valueOf(80)).createdBy(trainer.getId()).build());
         mvc.perform(delete("/api/threshold-alerts/{id}", alert.getId()).with(as(trainer))).andExpect(status().isForbidden());
         mvc.perform(withBody(post("/api/threshold-alerts").with(as(trainer)),
-                Map.of("vitalSignId", v.getId(), "metric", "HEART_RATE", "threshold", 85))).andExpect(status().isConflict());
-        var invalid = Map.of("vitalSignId", v.getId(), "metric", "TEMPERATURE", "threshold", 39);
-        mvc.perform(withBody(post("/api/threshold-alerts").with(as(trainer)), invalid)).andExpect(status().isBadRequest());
-        mvc.perform(withBody(post("/api/threshold-alerts").with(as(otherTrainer)), invalid)).andExpect(status().isForbidden());
+                Map.of("vitalSignId", v.getId(), "metric", "TEMPERATURE", "threshold", 38))).andExpect(status().isForbidden());
+        mvc.perform(withBody(put("/api/threshold-alerts/{id}", alert.getId()).with(as(trainer)),
+                Map.of("threshold", 85))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/threshold-alerts").with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(0));
+        assertThat(alerts.existsById(alert.getId())).isTrue();
     }
 
     @Test
-    void manualAlertUsesMeasuredValue() throws Exception {
+    void trainerReadsNormalResultsOnlyForAssignedHorses() throws Exception {
         var p = plan(horse, TrainingPhase.BASE, TODAY, TODAY.plusWeeks(2));
         var s = session(p, TODAY, LocalTime.of(7, 0), 500, SessionIntensity.LIGHT, SessionStatus.DONE);
         var v = vitalSigns.save(VitalSign.builder().session(s).recordedBy(vet).heartRateBpm(90)
                 .temperatureC(new BigDecimal("38.5")).build());
-        mvc.perform(get("/api/threshold-alerts/readings").param("horseId", horse.getId().toString()).with(as(trainer)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(v.getId()));
-        var body = Map.of("vitalSignId", v.getId(), "metric", "HEART_RATE", "threshold", 80);
-        var result = mvc.perform(withBody(post("/api/threshold-alerts").with(as(trainer)), body))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.value").value(90)).andReturn();
-        long id = json.readTree(result.getResponse().getContentAsString()).get("id").asLong();
-        mvc.perform(withBody(put("/api/threshold-alerts/{id}", id).with(as(trainer)), Map.of("threshold", 85)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.threshold").value(85));
-        mvc.perform(delete("/api/threshold-alerts/{id}", id).with(as(trainer))).andExpect(status().isNoContent());
-        assertThat(alerts.existsById(id)).isFalse();
-        assertThat(vitalSigns.existsById(v.getId())).isTrue();
+        String path = "/api/training-sessions/vital-signs";
+        mvc.perform(get(path).with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(v.getId()))
+                .andExpect(jsonPath("$.items[0].recordedByName").value(vet.getFullName()))
+                .andExpect(jsonPath("$.items[0].heartRateBpm").value(90))
+                .andExpect(jsonPath("$.items[0].alerts").isEmpty());
+        mvc.perform(get(path).param("alertsOnly", "true").with(as(trainer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(get(path).param("horseId", horse.getId().toString()).with(as(otherTrainer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(get(path).with(as(groom))).andExpect(status().isForbidden());
     }
 }
