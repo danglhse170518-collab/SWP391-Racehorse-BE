@@ -79,6 +79,7 @@ public interface HorseRepository extends JpaRepository<Horse, Long>, JpaSpecific
     List<Horse> findByStall_Area_IdAndLifeStatus(Integer areaId, LifeStatus status);
 
     /** Ngựa đang chờ chủ chọn gói và thanh toán tháng đầu, đã quá hạn (trước ngày day). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select h from Horse h where h.packageDueDate is not null and h.packageDueDate < :day
               and h.lifeStatus = com.rtms.entity.enums.LifeStatus.ACTIVE order by h.id""")

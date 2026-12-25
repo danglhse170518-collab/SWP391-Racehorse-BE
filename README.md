@@ -244,6 +244,33 @@ Phí gói được ghi lúc 05:45 ngày 1 cho tháng trước. Trả xong thì b
 Biến môi trường: `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` (lấy ở my.payos.vn), `FRONTEND_URL` cho trang quay về.
 Trong my.payos.vn, đặt Webhook URL là `https://<backend>/api/package-payments/payos/webhook`.
 
+### Đối soát phí gói
+
+- Khi tạo QR tháng đầu hoặc phí tháng, BE dùng dòng hóa đơn đã gắn với `cost_entries.invoice_line_id`.
+  Nếu chưa có dòng này, BE phát hành hóa đơn riêng cho khoản phí, tạo dòng `TRAINING` và lưu liên kết.
+  Hạn tháng đầu lấy từ hồ sơ ngựa. Các tháng khác áp dụng `invoice.due_days` kể từ ngày phát hành.
+- `payment_orders` lưu lệnh và liên kết tới hóa đơn. `package_payments` giữ thông tin QR và khoản phí
+  cho các API hiện có. Hai bảng dùng chung `order_code`. Tạo lại QR cùng khoản phí dùng lại hóa đơn.
+- Webhook hợp lệ hoặc thao tác kiểm tra với PayOS xác nhận đúng số tiền sẽ tạo một khoản thu
+  `payments.method = 'PAYOS'`, gắn `payment_orders.payment_id` và cộng vào `invoices.paid_amount`
+  trong cùng giao dịch. Trạng thái hóa đơn là `PARTLY_PAID` nếu còn dư nợ, `PAID` khi đã thu đủ.
+  Việc trình duyệt quay về trang thanh toán không tự xác nhận đã nhận tiền.
+- Nếu số tiền không khớp, đơn đã bị hủy hoặc một mã khác đã trả cùng khoản phí, kiểm tra log
+  `requires reconciliation` và đối soát trên PayOS trước khi xử lý. Hệ thống không tự cộng thêm tiền.
+- Các lệnh cũ đang chờ được liên kết khi dùng lại QR hoặc xác nhận qua PayOS. Bản cập nhật không tự
+  ghi bù các giao dịch đã thanh toán trước đó.
+
+Tra cứu một mã PayOS bằng cách truyền mã đơn vào tham số `?`.
+
+```sql
+SELECT o.order_code, o.status AS order_status, o.amount, o.payment_id,
+       p.method, p.paid_at, i.invoice_no, i.total_amount, i.paid_amount, i.status AS invoice_status
+FROM payment_orders o
+JOIN invoices i ON i.id = o.invoice_id
+LEFT JOIN payments p ON p.id = o.payment_id AND p.invoice_id = i.id
+WHERE o.order_code = ?;
+```
+
 ## Biến môi trường
 
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (Base64, ≥ 256 bit), `JWT_EXPIRATION_MINUTES`,

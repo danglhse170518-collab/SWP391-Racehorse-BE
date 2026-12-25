@@ -50,6 +50,10 @@ public class PackageSettings {
         return Math.max(1, value(PAYMENT_DUE_DAYS, 3));
     }
 
+    public int invoiceDueDays() {
+        return Math.max(1, value("invoice.due_days", 15));
+    }
+
     void save(String key, int value, String description) {
         int n = jdbc.update("update system_settings set setting_value = ? where setting_key = ?", String.valueOf(value), key);
         if (n == 0) {

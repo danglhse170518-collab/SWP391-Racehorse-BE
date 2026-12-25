@@ -47,6 +47,7 @@ public class PackageDueService {
     private final CostEntryService costEntryService;
     private final PackagePaymentRepository payments;
     private final PackagePaymentService paymentService;
+    private final PackageBilling billing;
     private final PackageSettings settings;
     private final NotificationService notifications;
     private final HorseDepartureService departures;
@@ -73,7 +74,7 @@ public class PackageDueService {
     /** Chủ ngựa chọn (hoặc đổi) gói rồi nhận lệnh QR thanh toán tháng đầu. */
     @Transactional
     public PackagePaymentResponse choose(Long horseId, ServicePackage target, AuthUser owner) {
-        Horse horse = horses.findById(horseId)
+        Horse horse = horses.findForUpdate(horseId)
                 .filter(h -> h.getOwner() != null && h.getOwner().getId().equals(owner.id()))
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy ngựa."));
         if (horse.getLifeStatus() != LifeStatus.ACTIVE || horse.getPackageDueDate() == null) {
@@ -92,11 +93,10 @@ public class PackageDueService {
             fee = firstFee(horse);
         } else if (fee.getAmount().compareTo(amount) != 0 || !description.equals(fee.getDescription())) {
             // Đổi gói: lệnh QR cũ mang số tiền cũ, cho hết hạn để tạo lệnh mới.
-            fee.setAmount(amount);
-            fee.setDescription(description);
             for (PackagePayment p : payments.findByCostEntry_IdAndStatus(fee.getId(), PackagePaymentStatus.PENDING)) {
-                p.setStatus(PackagePaymentStatus.EXPIRED);
+                billing.close(p, PackagePaymentStatus.EXPIRED);
             }
+            billing.reprice(fee, amount, description);
         }
         return paymentService.pay(fee.getId(), owner);
     }
@@ -108,7 +108,12 @@ public class PackageDueService {
         for (Horse horse : horses.findPackageOverdue(today)) {
             CostEntry fee = firstFee(horse);
             if (fee != null) {
-                payments.deleteAll(payments.findByCostEntry_IdInOrderByCreatedAtDesc(List.of(fee.getId())));
+                var orders = payments.findByCostEntry_IdInOrderByCreatedAtDesc(List.of(fee.getId()));
+                if (orders.stream().anyMatch(p -> p.getStatus() == PackagePaymentStatus.PAID)) continue;
+                orders.stream().filter(p -> p.getStatus() == PackagePaymentStatus.PENDING)
+                        .forEach(p -> billing.close(p, PackagePaymentStatus.EXPIRED));
+                billing.withdraw(fee);
+                payments.deleteAll(orders);
                 costEntries.delete(fee);
             }
             String note = "Chưa chọn gói và thanh toán tháng đầu trước hết ngày " + horse.getPackageDueDate().format(DATE) + ".";

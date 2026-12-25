@@ -2,6 +2,9 @@ package com.rtms.service;
 
 import com.rtms.dto.request.UpdatePackageSettingsRequest;
 import com.rtms.entity.Horse;
+import com.rtms.entity.PaymentOrder;
+import com.rtms.entity.enums.PackagePaymentStatus;
+import jakarta.persistence.EntityManager;
 import com.rtms.entity.enums.DepartureType;
 import com.rtms.entity.enums.HealthStatus;
 import com.rtms.entity.enums.LifeStatus;
@@ -32,6 +35,8 @@ class PackageDueTest extends TrainingTestBase {
     @Autowired PackageService packages;
     @Autowired PackageDueService due;
     @Autowired PackagePaymentService payments;
+    @Autowired EntityManager em;
+    @Autowired TestClock clock;
     @MockitoBean PayOsClient payOs;
 
     @BeforeEach
@@ -84,6 +89,13 @@ class PackageDueTest extends TrainingTestBase {
         var second = due.choose(horse.getId(), ServicePackage.BASIC, auth(owner));
         assertThat(second.amount().intValue()).isEqualTo(12_000);
         assertThat(second.orderCode()).isNotEqualTo(first.orderCode());
+        var original = em.find(PaymentOrder.class, first.orderCode());
+        var replacement = em.find(PaymentOrder.class, second.orderCode());
+        assertThat(original.getStatus()).isEqualTo(PackagePaymentStatus.EXPIRED);
+        assertThat(original.getAmount()).isEqualByComparingTo("20000");
+        assertThat(original.getInvoice()).isEqualTo(replacement.getInvoice());
+        assertThat(replacement.getInvoice().getTotalAmount()).isEqualByComparingTo("12000");
+        assertThat(replacement.getInvoice().getDueDate()).isEqualTo(today.plusDays(3));
         verify(payOs, times(1)).createLink(anyLong(), eq(12_000L), anyString(), anyString(), anyString(), anyLong());
 
         var stranger = user("stranger.owner@rtms.test", RoleCode.HORSE_OWNER);
@@ -92,11 +104,35 @@ class PackageDueTest extends TrainingTestBase {
 
         when(payOs.getStatus(second.orderCode())).thenReturn(new PayOsClient.Status("PAID", 12_000, "FT1"));
         assertThat(payments.sync(second.orderCode(), auth(owner)).status()).isEqualTo("PAID");
+        assertThat(replacement.getInvoice().getPaidAmount()).isEqualByComparingTo("12000");
+        assertThat(original.getPayment()).isNull();
         assertThat(horse.getPackageDueDate()).isNull();
         assertThat(horse.getServicePackage()).isEqualTo(ServicePackage.BASIC);
         assertThat(due.due(auth(owner))).isEmpty();
         assertThat(due.cancelOverdue(today.plusDays(10))).isZero();
         assertThat(horse.getLifeStatus()).isEqualTo(LifeStatus.ACTIVE);
+    }
+
+    @Test
+    void overdueAdmissionExpiresTheQrWithoutLeavingDebtOrRecordingMoney() {
+        var today = LocalDate.now();
+        horse.setAdmittedAt(today);
+        horse.setPackageDueDate(today.plusDays(3));
+        var qr = due.choose(horse.getId(), ServicePackage.BASIC, auth(owner));
+        clock.moveTo(today.plusDays(4));
+        try {
+            assertThat(due.cancelOverdue(today.plusDays(4))).isOne();
+        } finally {
+            clock.reset();
+        }
+        em.flush();
+        em.clear();
+        var order = em.find(PaymentOrder.class, qr.orderCode());
+        assertThat(order.getStatus()).isEqualTo(PackagePaymentStatus.EXPIRED);
+        assertThat(order.getPayment()).isNull();
+        assertThat(order.getInvoice().getPaidAmount()).isZero();
+        assertThat(order.getInvoice().getTotalAmount()).isZero();
+        assertThat(payments.myFees(auth(owner))).isEmpty();
     }
 
     @Test
